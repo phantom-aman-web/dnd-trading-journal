@@ -47,7 +47,7 @@ export interface InlineKeyboardMarkup {
 }
 
 export interface SendMessageOptions {
-  parse_mode?: "HTML" | "MarkdownV2";
+  parse_mode?: "HTML" | "MarkdownV2" | null;
   reply_to_message_id?: number;
   reply_markup?: InlineKeyboardMarkup;
   disable_web_page_preview?: boolean;
@@ -55,7 +55,7 @@ export interface SendMessageOptions {
 
 export interface SendPhotoOptions {
   caption?: string;
-  parse_mode?: "HTML" | "MarkdownV2";
+  parse_mode?: "HTML" | "MarkdownV2" | null;
   reply_to_message_id?: number;
   reply_markup?: InlineKeyboardMarkup;
 }
@@ -65,7 +65,7 @@ export interface MediaGroupItem {
   media: Buffer | string; // Buffer or existing URL / file_id
   filename?: string;
   caption?: string;
-  parse_mode?: "HTML" | "MarkdownV2";
+  parse_mode?: "HTML" | "MarkdownV2" | null;
 }
 
 export interface TelegramApiErrorDetails {
@@ -266,14 +266,17 @@ export async function sendMessage(
   text: string,
   options: SendMessageOptions = {}
 ): Promise<TelegramMessage> {
-  return makeTelegramRequest<TelegramMessage>(token, "sendMessage", {
+  const payload: Record<string, unknown> = {
     chat_id: chatId,
     text,
-    parse_mode: options.parse_mode ?? "HTML",
     reply_to_message_id: options.reply_to_message_id,
     reply_markup: options.reply_markup,
     disable_web_page_preview: options.disable_web_page_preview ?? true,
-  });
+  };
+  if (options.parse_mode !== null) {
+    payload.parse_mode = options.parse_mode ?? "HTML";
+  }
+  return makeTelegramRequest<TelegramMessage>(token, "sendMessage", payload);
 }
 
 /**
@@ -307,14 +310,17 @@ export async function sendPhoto(
   }
 
   // URL or file_id string
-  return makeTelegramRequest<TelegramMessage>(token, "sendPhoto", {
+  const urlPayload: Record<string, unknown> = {
     chat_id: chatId,
     photo,
     caption: options.caption,
-    parse_mode: options.parse_mode ?? "HTML",
     reply_to_message_id: options.reply_to_message_id,
     reply_markup: options.reply_markup,
-  });
+  };
+  if (options.parse_mode !== null) {
+    urlPayload.parse_mode = options.parse_mode ?? "HTML";
+  }
+  return makeTelegramRequest<TelegramMessage>(token, "sendPhoto", urlPayload);
 }
 
 /**
@@ -339,6 +345,10 @@ export async function sendMediaGroup(
 
   const mediaPayload = items.map((item, index) => {
     const attachKey = `photo_${index}`;
+    const resolvedParseMode =
+      item.parse_mode === null
+        ? undefined
+        : item.parse_mode || (item.caption ? "HTML" : undefined);
     if (Buffer.isBuffer(item.media)) {
       const blob = new Blob([new Uint8Array(item.media as Buffer)], { type: "image/png" });
       formData.append(attachKey, blob, item.filename || `screenshot_${index + 1}.png`);
@@ -346,7 +356,7 @@ export async function sendMediaGroup(
         type: "photo",
         media: `attach://${attachKey}`,
         caption: item.caption,
-        parse_mode: item.parse_mode || (item.caption ? "HTML" : undefined),
+        ...(resolvedParseMode ? { parse_mode: resolvedParseMode } : {}),
       };
     }
 
@@ -354,7 +364,7 @@ export async function sendMediaGroup(
       type: "photo",
       media: item.media,
       caption: item.caption,
-      parse_mode: item.parse_mode || (item.caption ? "HTML" : undefined),
+      ...(resolvedParseMode ? { parse_mode: resolvedParseMode } : {}),
     };
   });
 

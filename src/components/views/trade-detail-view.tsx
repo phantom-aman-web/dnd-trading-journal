@@ -85,6 +85,7 @@ import { ImageViewer } from "@/components/trade/image-viewer";
 import { CloseTradeModal } from "@/components/trade/close-trade-modal";
 import { ExecuteTradeModal } from "@/components/trade/execute-trade-modal";
 import { TradeReplay } from "@/components/trade/trade-replay";
+import { TradeTelegramComposerDialog } from "@/components/telegram/trade-telegram-composer-dialog";
 import { useRouter } from "next/navigation";
 import { TIMEFRAME_GROUPS, getTimeframeGroup, getTimeframeLabel } from "@/lib/timeframes";
 import { extractCustomFields, extractAllCustomFieldsForDisplay } from "@/lib/strategy-custom-fields";
@@ -112,7 +113,7 @@ export function TradeDetailView({ tradeId, onBack }: { tradeId?: string; onBack?
   const [viewerIndex, setViewerIndex] = useState(0);
   const [closeTradeOpen, setCloseTradeOpen] = useState(false);
   const [executeTradeOpen, setExecuteTradeOpen] = useState(false);
-  const [publishingTelegram, setPublishingTelegram] = useState(false);
+  const [telegramComposerOpen, setTelegramComposerOpen] = useState(false);
   const [duplicating, setDuplicating] = useState(false);
   const [archiving, setArchiving] = useState(false);
   const [evidenceViewMode, setEvidenceViewMode] = useState<"timeframe" | "stage" | "compare">("timeframe");
@@ -207,52 +208,8 @@ export function TradeDetailView({ tradeId, onBack }: { tradeId?: string; onBack?
     }
   };
 
-  const handlePublishTelegram = async () => {
-    // Generate one unique request ID for this intentional publishing action
-    const requestId =
-      typeof crypto !== "undefined" && crypto.randomUUID
-        ? crypto.randomUUID()
-        : `pub_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
-
-    setPublishingTelegram(true);
-
-    // Reuse the same request ID if an HTTP attempt fails transiently and needs retry
-    const executeAttempt = async (attempt = 1): Promise<any> => {
-      try {
-        const res = await fetch("/api/telegram/publish", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "x-request-id": requestId,
-          },
-          body: JSON.stringify({ tradeId: id, requestId }),
-        });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error || "Failed to publish to Telegram");
-        return data;
-      } catch (err: any) {
-        if (
-          attempt === 1 &&
-          !err.message?.includes("Draft") &&
-          !err.message?.includes("not found") &&
-          !err.message?.includes("not configured")
-        ) {
-          await new Promise((r) => setTimeout(r, 600));
-          return executeAttempt(2);
-        }
-        throw err;
-      }
-    };
-
-    try {
-      await executeAttempt(1);
-      toast.success("Trade publication queued for Telegram channel!");
-      qc.invalidateQueries({ queryKey: ["telegram-deliveries"] });
-    } catch (err: any) {
-      toast.error(err.message);
-    } finally {
-      setPublishingTelegram(false);
-    }
+  const handlePublishTelegram = () => {
+    setTelegramComposerOpen(true);
   };
 
   const handleDeleteMedia = async (mediaId: string) => {
@@ -526,11 +483,10 @@ export function TradeDetailView({ tradeId, onBack }: { tradeId?: string; onBack?
             </DropdownMenuItem>
             <DropdownMenuItem
               onClick={handlePublishTelegram}
-              disabled={publishingTelegram}
-              className="cursor-pointer text-xs py-2 text-sky-500 hover:text-sky-400"
+              className="cursor-pointer text-xs py-2 text-primary hover:text-primary"
             >
               <Send className="h-3.5 w-3.5 mr-2" />
-              <span>{publishingTelegram ? "Publishing..." : "Publish to Telegram"}</span>
+              <span>Publish to Telegram</span>
             </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem
@@ -630,12 +586,11 @@ export function TradeDetailView({ tradeId, onBack }: { tradeId?: string; onBack?
         <Button
           variant="outline"
           size="sm"
-          disabled={publishingTelegram}
           onClick={handlePublishTelegram}
-          className="text-sky-500 border-sky-500/30 hover:bg-sky-500/10 gap-1.5"
-          title="Publish or republish this trade to your Telegram channel"
+          className="text-primary border-primary/30 hover:bg-primary/10 gap-1.5"
+          title="Compose and publish this trade to your Telegram channel"
         >
-          <Send className="h-4 w-4" /> {publishingTelegram ? "Publishing..." : "Telegram"}
+          <Send className="h-4 w-4" /> Telegram
         </Button>
         <Button
           variant="outline"
@@ -1852,6 +1807,12 @@ export function TradeDetailView({ tradeId, onBack }: { tradeId?: string; onBack?
       <ExecuteTradeModal
         tradeId={executeTradeOpen ? id : null}
         onClose={() => setExecuteTradeOpen(false)}
+      />
+
+      {/* Custom Per-Trade Telegram Post Composer */}
+      <TradeTelegramComposerDialog
+        tradeId={telegramComposerOpen ? id : null}
+        onClose={() => setTelegramComposerOpen(false)}
       />
     </div>
   );

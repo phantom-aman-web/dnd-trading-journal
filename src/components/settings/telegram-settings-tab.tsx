@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -30,37 +30,16 @@ import {
   Eye,
   EyeOff,
   Bell,
-  MessageSquare,
-  Sparkles,
   ShieldAlert,
   HelpCircle,
   Copy,
   Check,
   Activity,
-  Bold,
-  Italic,
-  Underline,
-  Code,
-  Link2,
-  Minus,
-  Heading,
-  CornerDownLeft,
-  RotateCcw,
-  Image as ImageIcon,
-  Layers,
 } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
-import {
-  renderStandardTemplate,
-  renderIctTemplate,
-  renderCustomTemplate,
-  formatTradeClosureUpdateMessage,
-  formatTradePartialExitMessage,
-  DEFAULT_NEW_TRADE_TEMPLATE,
-  DEFAULT_CLOSURE_TEMPLATE,
-  DEFAULT_PARTIAL_EXIT_TEMPLATE,
-} from "@/lib/telegram/formatter";
+import { SUPPORTED_CURRENCIES } from "@/lib/economic-calendar";
+import { TimezoneSelect } from "@/components/common/timezone-select";
 
 export function TelegramSettingsTab() {
   const queryClient = useQueryClient();
@@ -71,15 +50,6 @@ export function TelegramSettingsTab() {
   const [showToken, setShowToken] = useState(false);
   const [linkModalOpen, setLinkModalOpen] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
-  const [selectedTemplate, setSelectedTemplate] = useState<"standard" | "ict2022" | "custom">("standard");
-  const [selectedEventTab, setSelectedEventTab] = useState<"newTrade" | "tradeClosure" | "partialExit">("newTrade");
-  const [eventPatterns, setEventPatterns] = useState<Record<"newTrade" | "tradeClosure" | "partialExit", string>>({
-    newTrade: DEFAULT_NEW_TRADE_TEMPLATE,
-    tradeClosure: DEFAULT_CLOSURE_TEMPLATE,
-    partialExit: DEFAULT_PARTIAL_EXIT_TEMPLATE,
-  });
-  const [mockImageCount, setMockImageCount] = useState<0 | 1 | 2 | 3 | 4>(2);
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   // Queries
   const { data: connection, isLoading: loadingConn } = useQuery({
@@ -144,22 +114,6 @@ export function TelegramSettingsTab() {
       setChannelIdInput(connection.channelId);
     }
   }, [connection?.channelId, channelIdInput]);
-
-  useEffect(() => {
-    if (settings?.publishing?.templateType) {
-      setSelectedTemplate(settings.publishing.templateType);
-    }
-    if (settings?.publishing?.customTemplateJson) {
-      try {
-        const parsed = JSON.parse(settings.publishing.customTemplateJson);
-        setEventPatterns({
-          newTrade: parsed.events?.newTrade || parsed.templateText || DEFAULT_NEW_TRADE_TEMPLATE,
-          tradeClosure: parsed.events?.tradeClosure || DEFAULT_CLOSURE_TEMPLATE,
-          partialExit: parsed.events?.partialExit || DEFAULT_PARTIAL_EXIT_TEMPLATE,
-        });
-      } catch {}
-    }
-  }, [settings]);
 
   // Mutations
   const saveConnectionMutation = useMutation({
@@ -332,213 +286,6 @@ export function TelegramSettingsTab() {
     }
   };
 
-  // Helper handlers for template editor
-  const handleSavePattern = () => {
-    updateSettingsMutation.mutate({
-      publishing: {
-        templateType: selectedTemplate,
-        customTemplateJson: JSON.stringify({
-          templateText: eventPatterns.newTrade,
-          events: eventPatterns,
-        }),
-      },
-    });
-  };
-
-  const insertPlaceholder = (token: string) => {
-    const textarea = textareaRef.current;
-    const currentText = eventPatterns[selectedEventTab] || "";
-    if (!textarea) {
-      setEventPatterns((prev) => ({
-        ...prev,
-        [selectedEventTab]: `${currentText}\n${token}`,
-      }));
-      return;
-    }
-
-    const start = textarea.selectionStart ?? currentText.length;
-    const end = textarea.selectionEnd ?? currentText.length;
-    const nextText = currentText.substring(0, start) + token + currentText.substring(end);
-    setEventPatterns((prev) => ({
-      ...prev,
-      [selectedEventTab]: nextText,
-    }));
-
-    setTimeout(() => {
-      textarea.focus();
-      textarea.setSelectionRange(start + token.length, start + token.length);
-    }, 0);
-  };
-
-  const insertFormatting = (tag: "b" | "i" | "u" | "code" | "a" | "separator" | "heading" | "linebreak") => {
-    const textarea = textareaRef.current;
-    const currentText = eventPatterns[selectedEventTab] || "";
-
-    if (tag === "separator") {
-      const sep = "\n───────────────\n";
-      if (!textarea) {
-        setEventPatterns((prev) => ({ ...prev, [selectedEventTab]: `${currentText}${sep}` }));
-        return;
-      }
-      const start = textarea.selectionStart ?? currentText.length;
-      const end = textarea.selectionEnd ?? currentText.length;
-      const nextText = currentText.substring(0, start) + sep + currentText.substring(end);
-      setEventPatterns((prev) => ({ ...prev, [selectedEventTab]: nextText }));
-      setTimeout(() => {
-        textarea.focus();
-        textarea.setSelectionRange(start + sep.length, start + sep.length);
-      }, 0);
-      return;
-    }
-
-    if (tag === "heading") {
-      const hd = "\n<b>🔷 SECTION HEADING</b>\n";
-      if (!textarea) {
-        setEventPatterns((prev) => ({ ...prev, [selectedEventTab]: `${currentText}${hd}` }));
-        return;
-      }
-      const start = textarea.selectionStart ?? currentText.length;
-      const end = textarea.selectionEnd ?? currentText.length;
-      const nextText = currentText.substring(0, start) + hd + currentText.substring(end);
-      setEventPatterns((prev) => ({ ...prev, [selectedEventTab]: nextText }));
-      setTimeout(() => {
-        textarea.focus();
-        textarea.setSelectionRange(start + 4, start + 24);
-      }, 0);
-      return;
-    }
-
-    if (tag === "linebreak") {
-      const lb = "\n";
-      if (!textarea) {
-        setEventPatterns((prev) => ({ ...prev, [selectedEventTab]: `${currentText}${lb}` }));
-        return;
-      }
-      const start = textarea.selectionStart ?? currentText.length;
-      const end = textarea.selectionEnd ?? currentText.length;
-      const nextText = currentText.substring(0, start) + lb + currentText.substring(end);
-      setEventPatterns((prev) => ({ ...prev, [selectedEventTab]: nextText }));
-      setTimeout(() => {
-        textarea.focus();
-        textarea.setSelectionRange(start + lb.length, start + lb.length);
-      }, 0);
-      return;
-    }
-
-    const openTag = tag === "a" ? `<a href="https://alphapips.com">` : `<${tag}>`;
-    const closeTag = tag === "a" ? `</a>` : `</${tag}>`;
-
-    if (!textarea) {
-      setEventPatterns((prev) => ({
-        ...prev,
-        [selectedEventTab]: `${currentText}\n${openTag}text${closeTag}`,
-      }));
-      return;
-    }
-
-    const start = textarea.selectionStart ?? 0;
-    const end = textarea.selectionEnd ?? 0;
-    const selected = currentText.substring(start, end) || "text";
-    const replacement = `${openTag}${selected}${closeTag}`;
-    const nextText = currentText.substring(0, start) + replacement + currentText.substring(end);
-
-    setEventPatterns((prev) => ({
-      ...prev,
-      [selectedEventTab]: nextText,
-    }));
-
-    setTimeout(() => {
-      textarea.focus();
-      textarea.setSelectionRange(
-        start + openTag.length,
-        start + openTag.length + selected.length
-      );
-    }, 0);
-  };
-
-  const resetToDefault = () => {
-    const def =
-      selectedEventTab === "newTrade"
-        ? DEFAULT_NEW_TRADE_TEMPLATE
-        : selectedEventTab === "tradeClosure"
-        ? DEFAULT_CLOSURE_TEMPLATE
-        : DEFAULT_PARTIAL_EXIT_TEMPLATE;
-    setEventPatterns((prev) => ({
-      ...prev,
-      [selectedEventTab]: def,
-    }));
-    toast.info("Reset template to default.");
-  };
-
-  // Mock trade data for Live Preview
-  const mockTrade = {
-    instrumentSymbol: "EURUSD",
-    direction: "long",
-    market: "Forex",
-    status: selectedEventTab === "newTrade" ? "open" : "win",
-    session: "london",
-    timeframe: "15m",
-    entryPriceAvg: "1.08520",
-    exitPriceAvg: selectedEventTab === "newTrade" ? null : "1.09240",
-    plannedEntryPrice: "1.08500",
-    plannedStopPrice: "1.08250",
-    plannedTargetPrice: "1.09250",
-    plannedRiskPct: "1.0",
-    plannedRiskAmountCents: 50000,
-    plannedRR: "3.0",
-    actualR: selectedEventTab === "newTrade" ? null : selectedEventTab === "partialExit" ? "+1.50" : "+2.88",
-    netPnlCents: selectedEventTab === "newTrade" ? null : selectedEventTab === "partialExit" ? 75000 : 144000,
-    grossPnlCents: selectedEventTab === "newTrade" ? null : 145200,
-    feesCents: 1200,
-    positionSize: selectedEventTab === "partialExit" ? "1.0 Lot (1.5 Lots Secured)" : "2.5 Lots",
-    pnlPercent: selectedEventTab === "newTrade" ? null : "1.44",
-    accountName: "FTMO $100K Challenge",
-    accountCurrency: "USD",
-    strategyName: "London Silver Bullet",
-    setupGrade: "A+",
-    setupScore: "95/100",
-    entryTime: "08:15 UTC",
-    exitTime: selectedEventTab === "newTrade" ? null : "10:42 UTC",
-    duration: selectedEventTab === "newTrade" ? "Ongoing" : "2h 27m",
-    notes: "Clean liquidity sweep of Asian Range Low into 15m bullish FVG. Rapid displacement.",
-    lessons: "Patience paid off; waited for confirmation candle rather than anticipating.",
-    description: "London Open execution targeting previous day high.",
-    tags: ["Forex", "EURUSD", "SilverBullet", "LondonSession"],
-    setupJson: JSON.stringify({
-      htfContext: { dol: "Previous Day High (PDH)", pdArray: "1H Bullish FVG", bias: "Bullish" },
-      liquidity: { sweep: "Asian Range Low swept" },
-      structure: { mss: "5m Market Structure Shift with displacement" },
-      entryModel: { fvg: "5m Fair Value Gap tap" },
-    }),
-  };
-
-  const previewOptions = {
-    templateType: selectedTemplate,
-    includeScreenshots: settings?.publishing?.includeScreenshots ?? true,
-    includeTags: settings?.publishing?.includeTags ?? true,
-    includeDescription: settings?.publishing?.includeDescription ?? true,
-    includeRisk: settings?.publishing?.includeRisk ?? true,
-    includePerformance: settings?.publishing?.includePerformance ?? true,
-    includeAccountName: settings?.publishing?.includeAccountName ?? false,
-    customTemplateJson: JSON.stringify({
-      templateText: eventPatterns.newTrade,
-      events: eventPatterns,
-    }),
-  };
-
-  let renderedPreview = "";
-  if (selectedTemplate === "custom") {
-    renderedPreview = renderCustomTemplate(mockTrade, eventPatterns[selectedEventTab], previewOptions);
-  } else if (selectedEventTab === "tradeClosure") {
-    renderedPreview = formatTradeClosureUpdateMessage(mockTrade, previewOptions);
-  } else if (selectedEventTab === "partialExit") {
-    renderedPreview = formatTradePartialExitMessage(mockTrade, previewOptions);
-  } else if (selectedTemplate === "ict2022") {
-    renderedPreview = renderIctTemplate(mockTrade, previewOptions);
-  } else {
-    renderedPreview = renderStandardTemplate(mockTrade, previewOptions);
-  }
-
   const pub = settings?.publishing;
   const rem = settings?.reminders;
 
@@ -549,7 +296,7 @@ export function TelegramSettingsTab() {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
             <div className="flex items-center gap-2">
-              <div className="p-1.5 rounded-md bg-sky-500/10 text-sky-500">
+              <div className="p-1.5 rounded-md bg-primary/10 text-primary">
                 <Send className="h-5 w-5" />
               </div>
               <h3 className="text-base font-semibold text-foreground">Telegram Integration</h3>
@@ -879,496 +626,7 @@ export function TelegramSettingsTab() {
         </div>
       </div>
 
-      {/* ── 3. ADVANCED MESSAGE TEMPLATES & LIVE PREVIEW ──────────────────── */}
-      <div className="rounded-lg border border-border bg-card p-6 space-y-6">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-          <div>
-            <h3 className="text-base font-semibold text-foreground flex items-center gap-2">
-              <MessageSquare className="h-4 w-4 text-primary" />
-              Advanced Message Templates &amp; Album Publishing
-            </h3>
-            <p className="text-xs text-muted-foreground mt-0.5">
-              Customizable section-based formatting, HTML styling tools, and multi-image Telegram album previews.
-            </p>
-          </div>
-          <div className="flex items-center gap-2">
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={handleSavePattern}
-              className="text-xs h-8 gap-1.5"
-            >
-              <Check className="h-3.5 w-3.5 text-profit" /> Save All Templates
-            </Button>
-          </div>
-        </div>
-
-        {/* Event Tabs Switcher */}
-        <div className="flex items-center border-b border-border gap-2 pb-2">
-          <span className="text-xs font-semibold text-muted-foreground mr-1">Trigger Event:</span>
-          <Button
-            size="sm"
-            variant={selectedEventTab === "newTrade" ? "default" : "ghost"}
-            onClick={() => setSelectedEventTab("newTrade")}
-            className="text-xs h-7 rounded-full"
-          >
-            🚀 New Trade Entry
-          </Button>
-          <Button
-            size="sm"
-            variant={selectedEventTab === "tradeClosure" ? "default" : "ghost"}
-            onClick={() => setSelectedEventTab("tradeClosure")}
-            className="text-xs h-7 rounded-full"
-          >
-            🎯 Trade Closure
-          </Button>
-          <Button
-            size="sm"
-            variant={selectedEventTab === "partialExit" ? "default" : "ghost"}
-            onClick={() => setSelectedEventTab("partialExit")}
-            className="text-xs h-7 rounded-full"
-          >
-            ✂️ Partial Exit
-          </Button>
-        </div>
-
-        {/* Template Style Selector */}
-        <div className="flex flex-wrap items-center justify-between gap-3 bg-muted/20 p-3 rounded-lg border border-border/70">
-          <div className="flex items-center gap-2">
-            <span className="text-xs font-medium text-foreground">Template Preset:</span>
-            <div className="flex items-center gap-1.5">
-              <Button
-                size="sm"
-                variant={selectedTemplate === "standard" ? "default" : "outline"}
-                onClick={() => {
-                  setSelectedTemplate("standard");
-                  updateSettingsMutation.mutate({ publishing: { templateType: "standard" } });
-                }}
-                className="text-xs h-7"
-              >
-                Standard Trading
-              </Button>
-
-              <Button
-                size="sm"
-                variant={selectedTemplate === "ict2022" ? "default" : "outline"}
-                onClick={() => {
-                  setSelectedTemplate("ict2022");
-                  updateSettingsMutation.mutate({ publishing: { templateType: "ict2022" } });
-                }}
-                className="text-xs h-7"
-              >
-                ICT 2022 Model
-              </Button>
-
-              <Button
-                size="sm"
-                variant={selectedTemplate === "custom" ? "default" : "outline"}
-                onClick={() => {
-                  setSelectedTemplate("custom");
-                  updateSettingsMutation.mutate({ publishing: { templateType: "custom" } });
-                }}
-                className="text-xs h-7"
-              >
-                Custom Editor
-              </Button>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2 text-xs text-muted-foreground">
-            <Layers className="h-3.5 w-3.5 text-primary" />
-            <span>Editing: <strong className="text-foreground capitalize">{selectedEventTab.replace(/([A-Z])/g, ' $1')}</strong></span>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
-          {/* Left: Custom Template Editor & Placeholders Toolbar */}
-          <div className="space-y-3">
-            {/* Formatting Toolbar */}
-            <div className="flex flex-wrap items-center justify-between gap-1.5 p-1.5 rounded-md border border-border/70 bg-muted/30">
-              <div className="flex items-center gap-1">
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => insertFormatting("b")}
-                  className="h-7 w-7 p-0"
-                  title="Bold (<b>text</b>)"
-                >
-                  <Bold className="h-3.5 w-3.5" />
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => insertFormatting("i")}
-                  className="h-7 w-7 p-0"
-                  title="Italic (<i>text</i>)"
-                >
-                  <Italic className="h-3.5 w-3.5" />
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => insertFormatting("u")}
-                  className="h-7 w-7 p-0"
-                  title="Underline (<u>text</u>)"
-                >
-                  <Underline className="h-3.5 w-3.5" />
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => insertFormatting("code")}
-                  className="h-7 w-7 p-0"
-                  title="Code (<code>text</code>)"
-                >
-                  <Code className="h-3.5 w-3.5" />
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => insertFormatting("a")}
-                  className="h-7 w-7 p-0"
-                  title="Link (<a href='...'>text</a>)"
-                >
-                  <Link2 className="h-3.5 w-3.5" />
-                </Button>
-                <div className="h-4 w-px bg-border/70 mx-0.5" />
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => insertFormatting("heading")}
-                  className="h-7 px-1.5 text-[11px] font-semibold gap-1"
-                  title="Insert Section Heading (<b>🔷 HEADING</b>)"
-                >
-                  <Heading className="h-3.5 w-3.5" /> Head
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => insertFormatting("separator")}
-                  className="h-7 px-1.5 text-[11px] font-semibold gap-1"
-                  title="Insert Divider Separator (───────────────)"
-                >
-                  <Minus className="h-3.5 w-3.5" /> Div
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => insertFormatting("linebreak")}
-                  className="h-7 w-7 p-0"
-                  title="Insert Line Break (↵)"
-                >
-                  <CornerDownLeft className="h-3.5 w-3.5" />
-                </Button>
-              </div>
-
-              <div className="flex items-center gap-1.5">
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  onClick={resetToDefault}
-                  className="text-xs h-7 gap-1 text-muted-foreground hover:text-foreground"
-                  title="Reset to default template"
-                >
-                  <RotateCcw className="h-3 w-3" /> Reset Default
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={handleSavePattern}
-                  className="text-xs h-7 gap-1"
-                >
-                  <Check className="h-3 w-3 text-profit" /> Save
-                </Button>
-              </div>
-            </div>
-
-            {/* Template Editor Textarea */}
-            <div className="relative">
-              <textarea
-                ref={textareaRef}
-                value={eventPatterns[selectedEventTab] || ""}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  setEventPatterns((prev) => ({
-                    ...prev,
-                    [selectedEventTab]: val,
-                  }));
-                }}
-                rows={13}
-                placeholder="Enter custom Telegram message template..."
-                className="w-full text-xs font-mono rounded-md border border-border bg-muted/20 p-3 text-foreground focus:outline-none focus:ring-1 focus:ring-primary leading-relaxed resize-y"
-              />
-            </div>
-
-            {/* Categorized Placeholder Chips */}
-            <div className="space-y-2 pt-1">
-              <div className="flex items-center justify-between text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
-                <span>Dynamic Placeholders (Click to insert)</span>
-                <span className="text-[10px] lowercase text-muted-foreground/80 font-normal">empty values are auto-suppressed</span>
-              </div>
-
-              <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
-                {/* Core */}
-                <div>
-                  <div className="text-[10px] text-muted-foreground font-medium mb-1">Asset &amp; Setup:</div>
-                  <div className="flex flex-wrap gap-1">
-                    {[
-                      { tag: "{{asset}}", label: "Asset Symbol" },
-                      { tag: "{{direction}}", label: "Direction" },
-                      { tag: "{{market}}", label: "Market" },
-                      { tag: "{{session}}", label: "Session" },
-                      { tag: "{{timeframe}}", label: "Timeframe" },
-                      { tag: "{{strategy}}", label: "Strategy" },
-                      { tag: "{{account}}", label: "Account" },
-                    ].map((chip) => (
-                      <button
-                        key={chip.tag}
-                        type="button"
-                        onClick={() => insertPlaceholder(chip.tag)}
-                        title={chip.label}
-                        className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-muted/60 text-muted-foreground hover:text-foreground hover:bg-muted transition-colors border border-border/40"
-                      >
-                        {chip.tag}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Levels & Sizing */}
-                <div>
-                  <div className="text-[10px] text-muted-foreground font-medium mb-1">Levels &amp; Position:</div>
-                  <div className="flex flex-wrap gap-1">
-                    {[
-                      { tag: "{{entry}}", label: "Entry Price" },
-                      { tag: "{{exit}}", label: "Exit Price" },
-                      { tag: "{{stop_loss}}", label: "Stop Loss" },
-                      { tag: "{{take_profit}}", label: "Take Profit" },
-                      { tag: "{{position_size}}", label: "Position Size" },
-                    ].map((chip) => (
-                      <button
-                        key={chip.tag}
-                        type="button"
-                        onClick={() => insertPlaceholder(chip.tag)}
-                        title={chip.label}
-                        className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-muted/60 text-muted-foreground hover:text-foreground hover:bg-muted transition-colors border border-border/40"
-                      >
-                        {chip.tag}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Risk, R-Multiple & Financial */}
-                <div>
-                  <div className="text-[10px] text-muted-foreground font-medium mb-1">Risk &amp; Performance:</div>
-                  <div className="flex flex-wrap gap-1">
-                    {[
-                      { tag: "{{risk_percent}}", label: "Risk %" },
-                      { tag: "{{risk_reward}}", label: "Planned RR" },
-                      { tag: "{{actual_r}}", label: "Realized R" },
-                      { tag: "{{outcome}}", label: "Outcome Emoji" },
-                      { tag: "{{net_pnl}}", label: "Net P&L" },
-                      { tag: "{{gross_pnl}}", label: "Gross P&L" },
-                      { tag: "{{fees}}", label: "Commissions/Fees" },
-                      { tag: "{{pnl_percent}}", label: "Return %" },
-                      { tag: "{{grade}}", label: "Setup Grade" },
-                      { tag: "{{score}}", label: "Score" },
-                    ].map((chip) => (
-                      <button
-                        key={chip.tag}
-                        type="button"
-                        onClick={() => insertPlaceholder(chip.tag)}
-                        title={chip.label}
-                        className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-muted/60 text-muted-foreground hover:text-foreground hover:bg-muted transition-colors border border-border/40"
-                      >
-                        {chip.tag}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Journal & Notes */}
-                <div>
-                  <div className="text-[10px] text-muted-foreground font-medium mb-1">Time &amp; Journal:</div>
-                  <div className="flex flex-wrap gap-1">
-                    {[
-                      { tag: "{{entry_time}}", label: "Entry Time" },
-                      { tag: "{{exit_time}}", label: "Exit Time" },
-                      { tag: "{{duration}}", label: "Trade Duration" },
-                      { tag: "{{notes}}", label: "Trade Notes" },
-                      { tag: "{{lessons}}", label: "Lessons Learned" },
-                      { tag: "{{tags}}", label: "Formatted #Hashtags" },
-                    ].map((chip) => (
-                      <button
-                        key={chip.tag}
-                        type="button"
-                        onClick={() => insertPlaceholder(chip.tag)}
-                        title={chip.label}
-                        className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-muted/60 text-muted-foreground hover:text-foreground hover:bg-muted transition-colors border border-border/40"
-                      >
-                        {chip.tag}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Right: Realistic Telegram Card Mockup & Multi-Image Album Preview */}
-          <div className="space-y-3 w-full">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-foreground flex items-center gap-1.5">
-                <Eye className="h-3.5 w-3.5 text-primary" /> Live Channel Mockup
-              </span>
-
-              {/* Album Image Count Switcher */}
-              <div className="flex items-center gap-1 bg-muted/30 p-1 rounded-md border border-border/50 text-[11px]">
-                <span className="text-[10px] text-muted-foreground px-1">Attached Media:</span>
-                {[0, 1, 2, 3, 4].map((count) => (
-                  <button
-                    key={count}
-                    type="button"
-                    onClick={() => setMockImageCount(count as any)}
-                    className={cn(
-                      "px-2 py-0.5 rounded text-[10px] transition-colors",
-                      mockImageCount === count
-                        ? "bg-primary text-primary-foreground font-medium"
-                        : "text-muted-foreground hover:text-foreground"
-                    )}
-                  >
-                    {count === 0 ? "None" : count === 1 ? "1 Img" : `${count} Album`}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Telegram Channel Post Container */}
-            <div className="rounded-xl border border-border bg-[#18222d] text-white p-4 shadow-md space-y-3.5 w-full">
-              {/* Telegram Header */}
-              <div className="flex items-center justify-between border-b border-white/10 pb-2.5">
-                <div className="flex items-center gap-2.5">
-                  <div className="w-8 h-8 rounded-full bg-sky-500 flex items-center justify-center font-bold text-xs text-white shadow-xs">
-                    AP
-                  </div>
-                  <div>
-                    <div className="text-xs font-semibold text-white flex items-center gap-1.5">
-                      {connection?.channelTitle || "AlphaPips Trading Channel"}
-                      <CheckCircle2 className="h-3 w-3 text-sky-400" />
-                    </div>
-                    <div className="text-[10px] text-sky-400/90 font-mono">
-                      bot delivery • {selectedEventTab.replace(/([A-Z])/g, ' $1').toLowerCase()}
-                    </div>
-                  </div>
-                </div>
-                <Badge variant="outline" className="text-[9px] border-white/20 text-white/70 uppercase">
-                  {selectedTemplate}
-                </Badge>
-              </div>
-
-              {/* Multi-Image Telegram Album Grid Layout */}
-              {previewOptions.includeScreenshots && mockImageCount > 0 && (
-                <div className="space-y-1.5">
-                  {mockImageCount === 1 && (
-                    <div className="rounded-lg overflow-hidden border border-white/10 bg-slate-900 aspect-[16/9] flex flex-col items-center justify-center text-xs text-white/70 relative">
-                      <Sparkles className="h-5 w-5 text-sky-400 mb-1" />
-                      <span className="font-medium text-[11px]">Primary Chart Screenshot (16:9 Single Photo)</span>
-                      <Badge variant="outline" className="text-[9px] border-white/20 text-white/60 absolute bottom-2 right-2">
-                        1 Photo
-                      </Badge>
-                    </div>
-                  )}
-
-                  {mockImageCount === 2 && (
-                    <div className="grid grid-cols-2 gap-1.5">
-                      <div className="rounded-lg overflow-hidden border border-white/10 bg-slate-900 aspect-square flex flex-col items-center justify-center text-xs text-white/70 p-2 text-center">
-                        <ImageIcon className="h-5 w-5 text-sky-400 mb-1" />
-                        <span className="text-[10px] font-medium">1. HTF 1H Market Context</span>
-                        <span className="text-[9px] text-white/50 mt-0.5">High Timeframe Bias</span>
-                      </div>
-                      <div className="rounded-lg overflow-hidden border border-white/10 bg-slate-900 aspect-square flex flex-col items-center justify-center text-xs text-white/70 p-2 text-center">
-                        <ImageIcon className="h-5 w-5 text-emerald-400 mb-1" />
-                        <span className="text-[10px] font-medium">2. 5m Execution Trigger</span>
-                        <span className="text-[9px] text-white/50 mt-0.5">FVG Tap &amp; Entry</span>
-                      </div>
-                    </div>
-                  )}
-
-                  {mockImageCount === 3 && (
-                    <div className="space-y-1.5">
-                      <div className="rounded-lg overflow-hidden border border-white/10 bg-slate-900 aspect-[2/1] flex flex-col items-center justify-center text-xs text-white/70">
-                        <ImageIcon className="h-5 w-5 text-sky-400 mb-1" />
-                        <span className="text-[11px] font-medium">1. Daily / 4H Market Structure Overview</span>
-                      </div>
-                      <div className="grid grid-cols-2 gap-1.5">
-                        <div className="rounded-lg overflow-hidden border border-white/10 bg-slate-900 aspect-square flex flex-col items-center justify-center text-xs text-white/70 p-2 text-center">
-                          <ImageIcon className="h-4 w-4 text-amber-400 mb-1" />
-                          <span className="text-[10px] font-medium">2. 15m FVG Sweep</span>
-                        </div>
-                        <div className="rounded-lg overflow-hidden border border-white/10 bg-slate-900 aspect-square flex flex-col items-center justify-center text-xs text-white/70 p-2 text-center">
-                          <ImageIcon className="h-4 w-4 text-emerald-400 mb-1" />
-                          <span className="text-[10px] font-medium">3. 1m Trigger Confirmation</span>
-                        </div>
-                      </div>
-                    </div>
-                  )}
-
-                  {mockImageCount === 4 && (
-                    <div className="grid grid-cols-2 gap-1.5">
-                      <div className="rounded-lg overflow-hidden border border-white/10 bg-slate-900 aspect-square flex flex-col items-center justify-center text-xs text-white/70 p-2 text-center">
-                        <ImageIcon className="h-4 w-4 text-sky-400 mb-1" />
-                        <span className="text-[10px] font-medium">1. 4H HTF Bias</span>
-                      </div>
-                      <div className="rounded-lg overflow-hidden border border-white/10 bg-slate-900 aspect-square flex flex-col items-center justify-center text-xs text-white/70 p-2 text-center">
-                        <ImageIcon className="h-4 w-4 text-amber-400 mb-1" />
-                        <span className="text-[10px] font-medium">2. 15m Liquidity Sweep</span>
-                      </div>
-                      <div className="rounded-lg overflow-hidden border border-white/10 bg-slate-900 aspect-square flex flex-col items-center justify-center text-xs text-white/70 p-2 text-center">
-                        <ImageIcon className="h-4 w-4 text-emerald-400 mb-1" />
-                        <span className="text-[10px] font-medium">3. 1m Entry Trigger</span>
-                      </div>
-                      <div className="rounded-lg overflow-hidden border border-white/10 bg-slate-900 aspect-square flex flex-col items-center justify-center text-xs text-white/70 p-2 text-center relative">
-                        <ImageIcon className="h-4 w-4 text-purple-400 mb-1" />
-                        <span className="text-[10px] font-medium">4. Trade Outcome</span>
-                        <Badge className="absolute bottom-1.5 right-1.5 bg-sky-500/80 hover:bg-sky-500 text-[8px] py-0 px-1 font-mono">
-                          +4 Album
-                        </Badge>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* Formatted Message Caption Content */}
-              <div
-                className="text-xs leading-relaxed space-y-1 font-sans text-slate-100 whitespace-pre-line bg-black/20 p-3 rounded-lg border border-white/5"
-                dangerouslySetInnerHTML={{ __html: renderedPreview }}
-              />
-
-              {/* Telegram Footer Meta */}
-              <div className="flex items-center justify-between text-[10px] text-white/40 pt-1">
-                <span>AlphaPips Bot v2.4</span>
-                <span className="flex items-center gap-1 font-mono">
-                  <Clock className="h-2.5 w-2.5" /> 10:42 AM
-                </span>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* ── 4. TRADING TO-DO REMINDERS ───────────────────────────────────── */}
+      {/* ── 3. TRADING TO-DO REMINDERS ───────────────────────────────────── */}
       <div className="rounded-lg border border-border bg-card p-6 space-y-6">
         <div className="flex items-center justify-between">
           <div>
@@ -1474,6 +732,9 @@ export function TelegramSettingsTab() {
           </div>
         </div>
       </div>
+
+      {/* ── 4B. DAILY MAJOR ECONOMIC NEWS ALERTS & SAVED COMPOSER TEMPLATES ── */}
+      <DailyNewsAlertsAndTemplatesPanel />
 
       {/* ── 5. DELIVERY HISTORY & RETRIES ────────────────────────────────── */}
       <div className="rounded-lg border border-border bg-card p-6 space-y-4">
@@ -1584,7 +845,7 @@ export function TelegramSettingsTab() {
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
-              <Send className="h-5 w-5 text-sky-500" /> Link Personal Telegram
+              <Send className="h-5 w-5 text-primary" /> Link Personal Telegram
             </DialogTitle>
             <DialogDescription className="text-xs">
               Follow these steps to connect private Trading To-Do reminders to your Telegram conversation.
@@ -1696,3 +957,213 @@ export function TelegramSettingsTab() {
     </div>
   );
 }
+
+function DailyNewsAlertsAndTemplatesPanel() {
+  const queryClient = useQueryClient();
+
+  const { data: newsData, isLoading: loadingNews } = useQuery({
+    queryKey: ["telegram-news-alerts-config"],
+    queryFn: async () => {
+      const res = await fetch("/api/telegram/news-alerts", { cache: "no-store" });
+      if (!res.ok) return null;
+      return res.json();
+    },
+  });
+
+  const [savingAlert, setSavingAlert] = useState(false);
+  const [sendingTestAlert, setSendingTestAlert] = useState(false);
+
+  const settings = newsData?.settings;
+  const selectedCurrencies: string[] = settings?.currencies || [];
+
+  async function patchNewsSettings(patch: Record<string, unknown>) {
+    setSavingAlert(true);
+    try {
+      const res = await fetch("/api/telegram/news-alerts", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(patch),
+      });
+      if (!res.ok) throw new Error("Failed updating daily news alert settings.");
+      await queryClient.invalidateQueries({ queryKey: ["telegram-news-alerts-config"] });
+      await queryClient.invalidateQueries({ queryKey: ["telegram-news-alerts-status"] });
+      toast.success("Daily news alert preferences updated.");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed saving alert settings.");
+    } finally {
+      setSavingAlert(false);
+    }
+  }
+
+  async function sendManualBriefingNow() {
+    setSendingTestAlert(true);
+    try {
+      const res = await fetch("/api/telegram/news-alerts", { method: "POST" });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json?.error || "Failed sending news briefing.");
+      await queryClient.invalidateQueries({ queryKey: ["telegram-news-alerts-config"] });
+      toast.success(
+        json.result?.delivered > 0
+          ? "Today's Major News briefing delivered to Telegram!"
+          : json.result?.skippedNoEvents > 0
+            ? "No matching confirmed news events found for today."
+            : "Check your Telegram channel verification before sending.",
+      );
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed triggering news briefing.");
+    } finally {
+      setSendingTestAlert(false);
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      {/* Daily Major Economic News Telegram Alert Settings */}
+      <div className="rounded-lg border border-border bg-card p-6 space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="text-base font-semibold text-foreground flex items-center gap-2">
+              <Bell className="h-4 w-4 text-primary" />
+              Daily Major Economic News Alerts
+            </h3>
+            <p className="text-xs text-muted-foreground mt-0.5">
+              Automatically deliver a daily morning briefing of your verified OCR-imported high-impact news events in your chosen timezone.
+            </p>
+          </div>
+          <div className="flex items-center gap-3">
+            <span className="text-xs font-medium text-foreground">Enable Daily Briefing</span>
+            <Switch
+              disabled={loadingNews || savingAlert}
+              checked={Boolean(settings?.enabled)}
+              onCheckedChange={(v) => void patchNewsSettings({ enabled: v })}
+            />
+          </div>
+        </div>
+
+        {settings && (
+          <div className="space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium">Alert Delivery Time</label>
+                <Input
+                  type="time"
+                  value={settings.alertTime || "07:00"}
+                  onChange={(e) => {
+                    if (e.target.value) void patchNewsSettings({ alertTime: e.target.value });
+                  }}
+                  className="h-9 text-xs font-mono"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium">Alert Timezone (DST-aware)</label>
+                <TimezoneSelect
+                  value={settings.timezone || "America/New_York"}
+                  onChange={(tz) => void patchNewsSettings({ timezone: tz })}
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium">Minimum Impact Level</label>
+                <Select
+                  value={settings.impactThreshold || "high"}
+                  onValueChange={(v) => void patchNewsSettings({ impactThreshold: v })}
+                >
+                  <SelectTrigger className="h-9 text-xs">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="high">High Impact Only (Red)</SelectItem>
+                    <SelectItem value="medium_and_high">Medium + High Impact</SelectItem>
+                    <SelectItem value="all">All Imported News Events</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="text-xs font-medium">
+                Currency Filter{" "}
+                <span className="text-muted-foreground font-normal">
+                  (leave empty to include all currencies)
+                </span>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {SUPPORTED_CURRENCIES.map((cur) => {
+                  const active = selectedCurrencies.includes(cur);
+                  return (
+                    <button
+                      key={cur}
+                      type="button"
+                      onClick={() => {
+                        const next = active
+                          ? selectedCurrencies.filter((c) => c !== cur)
+                          : [...selectedCurrencies, cur];
+                        void patchNewsSettings({ currencies: next });
+                      }}
+                      className={cn(
+                        "px-2.5 py-1 rounded-md border text-xs font-mono transition-colors",
+                        active
+                          ? "border-primary bg-primary text-primary-foreground font-semibold"
+                          : "border-border bg-background text-muted-foreground hover:text-foreground",
+                      )}
+                    >
+                      {cur}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1 text-xs">
+              <div className="flex items-center justify-between rounded-md border border-border p-3 bg-muted/20">
+                <div>
+                  <div className="font-medium text-foreground">Catch Up Late Imports</div>
+                  <div className="text-[11px] text-muted-foreground">
+                    If you import today&apos;s calendar after the alert hour, send today&apos;s briefing once confirmed.
+                  </div>
+                </div>
+                <Switch
+                  checked={Boolean(settings.catchUpLateImports)}
+                  onCheckedChange={(v) => void patchNewsSettings({ catchUpLateImports: v })}
+                />
+              </div>
+
+              <div className="flex items-center justify-between rounded-md border border-border p-3 bg-muted/20">
+                <div>
+                  <div className="font-medium text-foreground">Send &quot;No High-Impact News&quot; Notice</div>
+                  <div className="text-[11px] text-muted-foreground">
+                    Notify even on quiet macro days when zero events match your filter.
+                  </div>
+                </div>
+                <Switch
+                  checked={Boolean(settings.sendNoNewsNotice)}
+                  onCheckedChange={(v) => void patchNewsSettings({ sendNoNewsNotice: v })}
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border text-xs">
+              <span className="text-muted-foreground">
+                Confirmed events today ({newsData?.todayLocal}):{" "}
+                <span className="font-semibold text-foreground">{newsData?.todayEventsCount ?? 0}</span>
+              </span>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={sendingTestAlert || !newsData?.channelConnected}
+                onClick={sendManualBriefingNow}
+                className="h-8 text-xs gap-1.5"
+              >
+                <Send className="h-3.5 w-3.5" />
+                {sendingTestAlert ? "Sending Briefing..." : "Send Today's News Briefing Now"}
+              </Button>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+

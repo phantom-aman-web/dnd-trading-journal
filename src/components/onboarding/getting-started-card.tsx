@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { useQuery } from "@tanstack/react-query";
-import { Check, Loader2, ChevronRight, Sparkles } from "lucide-react";
+import { Check, ChevronRight, Sparkles } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useNav } from "@/lib/nav-store";
 import { useOnboarding, type SetupStep } from "@/lib/onboarding-store";
@@ -14,6 +14,7 @@ interface MeResponse {
   instruments?: unknown[];
   strategies?: unknown[];
   tradeCount?: number;
+  onboardingVersion?: number;
 }
 
 async function fetchMe(): Promise<MeResponse> {
@@ -26,52 +27,50 @@ interface Item {
   key: SetupStep;
   label: string;
   onClick: () => void;
-  /** Returns true if this item is satisfied by real data. */
   isRealDone: () => boolean;
 }
 
 export function GettingStartedCard() {
-  const { state, completedSteps } = useOnboarding();
+  const { state, completedSteps, replaySetup } = useOnboarding();
   const { navigate } = useNav();
   const { data: meData } = useQuery({ queryKey: ["me"], queryFn: fetchMe });
   const [hidden, setHidden] = useState(false);
 
   const realData = {
     account: (meData?.accounts?.length ?? 0) > 0,
-    instrument: (meData?.instruments?.length ?? 0) > 0,
+    instruments: (meData?.instruments?.length ?? 0) > 0,
     strategy: (meData?.strategies?.length ?? 0) > 0,
-    plan: false, // No me endpoint exposes plans; rely on completedSteps.
     trade: (meData?.tradeCount ?? 0) > 0,
   };
 
   const items: Item[] = [
     {
+      key: "welcome",
+      label: "Workspace Theme & Timezone",
+      onClick: () => replaySetup(),
+      isRealDone: () => (meData?.onboardingVersion ?? 0) >= 2,
+    },
+    {
+      key: "instruments",
+      label: "Favorite Markets & Instruments",
+      onClick: () => navigate("settings", { tab: "trading" }),
+      isRealDone: () => realData.instruments,
+    },
+    {
       key: "account",
-      label: "Trading Account",
-      onClick: () => navigate("settings"),
+      label: "Connect or Add Trading Account",
+      onClick: () => navigate("accounts"),
       isRealDone: () => realData.account,
     },
     {
-      key: "instrument",
-      label: "Instrument",
-      onClick: () => navigate("settings"),
-      isRealDone: () => realData.instrument,
-    },
-    {
-      key: "strategy",
-      label: "Setup",
+      key: "preferences",
+      label: "Create Setup or Strategy Rules",
       onClick: () => navigate("setups"),
       isRealDone: () => realData.strategy,
     },
     {
-      key: "plan",
-      label: "Daily Plan",
-      onClick: () => navigate("dashboard"),
-      isRealDone: () => realData.plan,
-    },
-    {
-      key: "trade",
-      label: "First Trade",
+      key: "alerts",
+      label: "Log First Executed Trade",
       onClick: () => navigate("tradeNew"),
       isRealDone: () => realData.trade,
     },
@@ -83,24 +82,19 @@ export function GettingStartedCard() {
   const total = items.length;
   const allDone = doneCount === total;
 
-  // Auto-hide after all items are checked.
   useEffect(() => {
     if (!allDone) return;
     const t = setTimeout(() => setHidden(true), 1500);
     return () => clearTimeout(t);
   }, [allDone]);
 
-  // Once onboarding has reached "completed" or "skipped", the user has
-  // finished their setup. Never show the Getting Started card again —
-  // it's only for the active onboarding phase.
-  // Also hide during "tour" so the guidance walkthrough has a clean
-  // background without the checklist distracting from the spotlight.
   if (
     state === "completed" ||
     state === "skipped" ||
     state === "tour"
-  )
+  ) {
     return null;
+  }
   if (hidden) return null;
 
   const pct = Math.round((doneCount / total) * 100);
@@ -114,7 +108,7 @@ export function GettingStartedCard() {
             <h2 className="text-sm font-semibold tracking-tight">Getting Started</h2>
           </div>
           <p className="mt-1 text-xs text-muted-foreground">
-            Complete these steps to get the most out of AlphaPips.
+            Finish these milestones to unlock full AlphaPips workflows.
           </p>
         </div>
         <div className="text-right shrink-0">
@@ -125,7 +119,6 @@ export function GettingStartedCard() {
         </div>
       </div>
 
-      {/* Progress bar */}
       <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-muted">
         <div
           className="h-full rounded-full bg-primary transition-all duration-300"
@@ -137,7 +130,6 @@ export function GettingStartedCard() {
         />
       </div>
 
-      {/* Items */}
       <ul className="mt-3 space-y-0.5">
         {items.map((it) => {
           const done = completedSteps.includes(it.key) || it.isRealDone();
@@ -159,7 +151,7 @@ export function GettingStartedCard() {
                   )}
                   aria-hidden="true"
                 >
-                  {done ? <Check className="h-3 w-3" /> : <Loader2 className="hidden" />}
+                  {done && <Check className="h-3 w-3" />}
                 </span>
                 <span
                   className={cn(
@@ -169,7 +161,7 @@ export function GettingStartedCard() {
                 >
                   {it.label}
                 </span>
-                <ChevronRight className="h-3.5 w-3.5 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
+                <ChevronRight className="h-3.5 w-3.5 text-muted-foreground opacity-70 sm:opacity-0 transition-opacity sm:group-hover:opacity-100" />
               </button>
             </li>
           );

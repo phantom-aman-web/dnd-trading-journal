@@ -38,9 +38,24 @@ export async function PATCH(req: NextRequest) {
     "dateFormat", "timeFormat", "weekStartsOn",
     "privacyModeEnabled",
     "normalRiskMaxPct", "warningRiskMaxPct", "criticalRiskMaxPct",
+    "onboardingVersion", "walkthroughVersion",
   ];
   for (const f of fields) {
     if (f in body) allowed[f] = body[f];
+  }
+  if (typeof body.onboardingCompletedAt === "string" || body.onboardingCompletedAt === null) {
+    allowed.onboardingCompletedAt = body.onboardingCompletedAt
+      ? new Date(body.onboardingCompletedAt)
+      : null;
+  } else if (body.onboardingCompletedAt === true) {
+    allowed.onboardingCompletedAt = new Date();
+  }
+  if (typeof body.walkthroughCompletedAt === "string" || body.walkthroughCompletedAt === null) {
+    allowed.walkthroughCompletedAt = body.walkthroughCompletedAt
+      ? new Date(body.walkthroughCompletedAt)
+      : null;
+  } else if (body.walkthroughCompletedAt === true) {
+    allowed.walkthroughCompletedAt = new Date();
   }
   // `name` lives on the User model (not UserSettings). Persist it separately
   // so the Profile tab can edit the user's display name. Empty strings are

@@ -82,7 +82,11 @@ export async function saveUpload(
 }
 
 export async function deleteStored(stored: string): Promise<void> {
-  await getSupabase().storage.from(BUCKET_NAME).remove([stored]);
+  if (!stored) return;
+  const { error } = await getSupabase().storage.from(BUCKET_NAME).remove([stored]);
+  if (error) {
+    throw new Error(`Failed to delete stored file ${stored}: ${error.message}`);
+  }
 }
 
 /** Download and return a stored file as a Node.js Buffer. */

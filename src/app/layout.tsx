@@ -35,7 +35,7 @@ export const metadata: Metadata = {
  *
  * Runs synchronously in <head>, before any body content or CSS renders.
  */
-const themeInitScript = `(function(){try{var t=localStorage.getItem('dnd-theme')||'nordic';var d=document.documentElement;d.setAttribute('data-theme',t);d.classList.toggle('dark',t!=='nordic');d.style.colorScheme=t==='nordic'?'light':'dark';var f=localStorage.getItem('alphapips-font');if(f)d.setAttribute('data-font',f);var den=localStorage.getItem('dnd-density');if(den)d.setAttribute('data-density',den);if(localStorage.getItem('dnd-larger-text')==='true')d.setAttribute('data-larger-text','true');}catch(e){}})();`;
+const themeInitScript = `(function(){try{var raw=localStorage.getItem('dnd-theme')||'nordic';var t=(raw==='terminal'||raw==='sleek-terminal')?'terminal':(raw==='institutional'||raw==='slate'||raw==='slate-contrast')?'institutional':'nordic';var d=document.documentElement;d.setAttribute('data-theme',t);var isDark=t==='institutional';d.classList.toggle('dark',isDark);d.style.colorScheme=isDark?'dark':'light';var f=localStorage.getItem('alphapips-font');if(f)d.setAttribute('data-font',f);var den=localStorage.getItem('dnd-density');if(den)d.setAttribute('data-density',den);if(localStorage.getItem('dnd-larger-text')==='true')d.setAttribute('data-larger-text','true');}catch(e){}})();`;
 
 export default function RootLayout({
   children,

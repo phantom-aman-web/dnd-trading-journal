@@ -62,6 +62,12 @@ import {
 import { useConsent } from "@/lib/consent-store";
 import { useAuth } from "@/lib/auth-store";
 import { useNav } from "@/lib/nav-store";
+import { useFavorites } from "@/lib/favorites-store";
+import { useDashboardLayout } from "@/lib/dashboard-layout-store";
+import { useFloatingWidgetsStore } from "@/lib/floating-widgets-store";
+import { useWorkspaceStore } from "@/lib/workspace-store";
+import { useOnboarding } from "@/lib/onboarding-store";
+import { offlineDb } from "@/lib/offline-db";
 import { TimezoneSelect } from "@/components/common/timezone-select";
 import { toast } from "sonner";
 import { PreferencesCenterTab } from "@/components/settings/preferences-center-tab";
@@ -213,7 +219,18 @@ export function SettingsView() {
   // Dialog state for Clear Data / Delete Account (website-built popups,
   // not browser confirm() dialogs).
   const [clearDataOpen, setClearDataOpen] = useState(false);
-  const [clearDataConfirmOpen, setClearDataConfirmOpen] = useState(false);
+  const [clearDataConfirmPhrase, setClearDataConfirmPhrase] = useState("");
+  const [clearDataRunning, setClearDataRunning] = useState(false);
+  const [clearDataResult, setClearDataResult] = useState<{
+    cleared: boolean;
+    storageFilesTargeted: number;
+    storageFilesDeleted: number;
+    failedStoragePaths: Array<{ storedPath: string; error: string }>;
+    deletedTotal: number;
+    preservedCategories?: string[];
+    externalLimitations?: string[];
+    error?: string;
+  } | null>(null);
   const [deleteAccountOpen, setDeleteAccountOpen] = useState(false);
   const [deleteAccountConfirmOpen, setDeleteAccountConfirmOpen] = useState(false);
 
@@ -596,6 +613,31 @@ export function SettingsView() {
               </div>
             </SettingsCard>
 
+            <SettingsCard>
+              <SettingsSectionHeading>Guided Setup &amp; Product Walkthrough</SettingsSectionHeading>
+              <p className="text-xs text-muted-foreground mt-1">
+                Revisit the 5-step workspace setup or replay the interactive tour across all current AlphaPips features.
+              </p>
+              <div className="mt-4 flex flex-wrap gap-2.5">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => useOnboarding.getState().replaySetup()}
+                  className="rounded-lg text-xs"
+                >
+                  Run 5-Step Setup Wizard
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => useOnboarding.getState().replayTour()}
+                  className="rounded-lg text-xs"
+                >
+                  Replay Product Walkthrough
+                </Button>
+              </div>
+            </SettingsCard>
+
             <div className="flex justify-end">
               <Button
                 onClick={saveSettings}
@@ -910,7 +952,7 @@ export function SettingsView() {
                     <div className="p-3 rounded-lg bg-muted/30 border border-border/50 flex items-center justify-between">
                       <div className="space-y-0.5">
                         <div className="font-semibold text-foreground flex items-center gap-1.5">
-                          <Send className="h-3.5 w-3.5 text-sky-500" /> Telegram Bot
+                          <Send className="h-3.5 w-3.5 text-primary" /> Telegram Bot
                         </div>
                         <div className="text-[11px] text-muted-foreground">Automated publishing &amp; notifications</div>
                       </div>
@@ -998,73 +1040,242 @@ export function SettingsView() {
               </div>
             </SettingsCard>
 
-            {/* Clear User Data Confirmation Dialog */}
-            <AlertDialog open={clearDataOpen} onOpenChange={setClearDataOpen}>
-              <AlertDialogContent className="max-w-md">
-                <AlertDialogHeader>
-                  <AlertDialogTitle className="flex items-center gap-2">
-                    <AlertTriangle className="h-5 w-5 text-loss" />
-                    Clear All User Data?
-                  </AlertDialogTitle>
-                  <AlertDialogDescription className="text-sm text-muted-foreground leading-relaxed">
-                    This will permanently delete ALL your data — trades, strategies, accounts, media, settings, and everything else.
-                    <br /><br />
-                    <span className="font-semibold text-foreground">This cannot be undone.</span> Are you sure you want to continue?
-                  </AlertDialogDescription>
-                </AlertDialogHeader>
-                <AlertDialogFooter className="gap-2">
-                  <AlertDialogCancel className="rounded-lg">Cancel</AlertDialogCancel>
-                  <AlertDialogAction
-                    onClick={async () => {
-                      setClearDataOpen(false);
-                      setClearDataConfirmOpen(true);
-                    }}
-                    className="rounded-lg bg-loss text-white hover:bg-loss/90"
-                  >
-                    Yes, continue
-                  </AlertDialogAction>
-                </AlertDialogFooter>
-              </AlertDialogContent>
-            </AlertDialog>
+            {/* Clear User Data — Comprehensive Scope, Phrase Confirmation & Verification Dialog */}
+            <Dialog
+              open={clearDataOpen}
+              onOpenChange={(open) => {
+                if (clearDataRunning) return;
+                setClearDataOpen(open);
+                if (!open) {
+                  setClearDataConfirmPhrase("");
+                  setClearDataResult(null);
+                }
+              }}
+            >
+              <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
+                <DialogHeader>
+                  <DialogTitle className="flex items-center gap-2 text-loss">
+                    <AlertTriangle className="h-5 w-5" />
+                    Clear All AlphaPips Workspace Data
+                  </DialogTitle>
+                  <DialogDescription className="text-xs text-muted-foreground">
+                    This action permanently erases your workspace data and stored files while keeping your login account active.
+                  </DialogDescription>
+                </DialogHeader>
 
-            {/* Clear User Data — Final Warning */}
-            <AlertDialog open={clearDataConfirmOpen} onOpenChange={setClearDataConfirmOpen}>
-              <AlertDialogContent className="max-w-md">
-                <AlertDialogHeader>
-                  <AlertDialogTitle className="flex items-center gap-2">
-                    <AlertTriangle className="h-5 w-5 text-loss" />
-                    Final Warning
-                  </AlertDialogTitle>
-                  <AlertDialogDescription className="text-sm text-muted-foreground leading-relaxed">
-                    ALL your trading data will be permanently deleted. This includes every trade, strategy, account, screenshot, and setting.
-                    <br /><br />
-                    <span className="font-semibold text-foreground">There is no recovery from this action.</span>
-                  </AlertDialogDescription>
-                </AlertDialogHeader>
-                <AlertDialogFooter className="gap-2">
-                  <AlertDialogCancel className="rounded-lg">Cancel</AlertDialogCancel>
-                  <AlertDialogAction
-                    onClick={async () => {
-                      setClearDataConfirmOpen(false);
-                      try {
-                        const res = await fetch("/api/clear-data", { method: "DELETE" });
-                        if (res.ok) {
-                          toast.success("All user data has been cleared.");
-                          qc.invalidateQueries();
-                        } else {
-                          toast.error("Failed to clear data. Please try again.");
-                        }
-                      } catch {
-                        toast.error("Network error while clearing data.");
-                      }
-                    }}
-                    className="rounded-lg bg-loss text-white hover:bg-loss/90"
-                  >
-                    Yes, delete everything
-                  </AlertDialogAction>
-                </AlertDialogFooter>
-              </AlertDialogContent>
-            </AlertDialog>
+                {!clearDataResult ? (
+                  <div className="space-y-4 text-xs">
+                    <div className="rounded-lg border border-loss/25 bg-loss/5 p-3 space-y-2">
+                      <div className="font-semibold text-foreground">What will be permanently deleted:</div>
+                      <ul className="list-disc pl-4 space-y-1 text-muted-foreground">
+                        <li>Trading accounts, executed trades, executions, targets, and no-trade observations</li>
+                        <li>Strategies, versions, experiments, checklists, evaluations, and dictionary entries</li>
+                        <li>Prop firm challenges, trading to-dos, goals, daily plans, reviews, and saved filters</li>
+                        <li>Uploaded screenshots, chart annotations, CSV/XLSX import batches, and backup archives</li>
+                        <li>Economic Calendar OCR imports, uploaded screenshots, and confirmed news events</li>
+                        <li>Telegram bot connection, encrypted tokens, custom templates, drafts, and alert history</li>
+                        <li>Workspace preferences, theme/layout overrides, and local offline cache</li>
+                      </ul>
+                    </div>
+
+                    <div className="rounded-lg border border-border bg-muted/30 p-3 space-y-2">
+                      <div className="font-semibold text-foreground">What remains &amp; external limitations:</div>
+                      <ul className="list-disc pl-4 space-y-1 text-muted-foreground">
+                        <li>Your login email, password, and active session remain so you can stay signed in.</li>
+                        <li>Legally required Terms &amp; Privacy acceptance records are retained for compliance.</li>
+                        <li>Messages already sent to external Telegram channels or data held by external brokers cannot be recalled by AlphaPips.</li>
+                      </ul>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label htmlFor="clear-data-confirm-input" className="text-xs font-semibold text-foreground block">
+                        Type <span className="font-mono text-loss select-all">CLEAR MY DATA</span> to confirm (irreversible):
+                      </label>
+                      <Input
+                        id="clear-data-confirm-input"
+                        value={clearDataConfirmPhrase}
+                        onChange={(e) => setClearDataConfirmPhrase(e.target.value)}
+                        placeholder="CLEAR MY DATA"
+                        disabled={clearDataRunning}
+                        className="font-mono text-xs"
+                      />
+                    </div>
+
+                    <div className="flex items-center justify-end gap-2 pt-2">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={clearDataRunning}
+                        onClick={() => setClearDataOpen(false)}
+                      >
+                        Cancel
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="destructive"
+                        size="sm"
+                        disabled={clearDataRunning || clearDataConfirmPhrase.trim() !== "CLEAR MY DATA"}
+                        onClick={async () => {
+                          setClearDataRunning(true);
+                          try {
+                            const res = await fetch("/api/clear-data", { method: "DELETE" });
+                            const payload = await res.json().catch(() => null);
+                            if (!res.ok || !payload) {
+                              setClearDataResult({
+                                cleared: false,
+                                storageFilesTargeted: 0,
+                                storageFilesDeleted: 0,
+                                failedStoragePaths: [],
+                                deletedTotal: 0,
+                                error: payload?.error || "Server failed to clear workspace data.",
+                              });
+                              toast.error(payload?.error || "Failed to clear data.");
+                              return;
+                            }
+
+                            const deletedTotal = Object.values(
+                              (payload.deletedCounts || {}) as Record<string, number>
+                            ).reduce((sum, n) => sum + (Number(n) || 0), 0);
+
+                            setClearDataResult({
+                              cleared: Boolean(payload.cleared),
+                              storageFilesTargeted: payload.storageFilesTargeted ?? 0,
+                              storageFilesDeleted: payload.storageFilesDeleted ?? 0,
+                              failedStoragePaths: payload.failedStoragePaths ?? [],
+                              deletedTotal,
+                              preservedCategories: payload.preservedCategories,
+                              externalLimitations: payload.externalLimitations,
+                            });
+
+                            if (payload.cleared) {
+                              // Wipe client-side workspace caches & stores
+                              useFavorites.getState().clearFavorites();
+                              useDashboardLayout.getState().resetToDefault();
+                              useFloatingWidgetsStore.getState().resetAll();
+                              useWorkspaceStore.getState().resetWorkspace();
+                              useOnboarding.getState().reset();
+                              if (user?.id) {
+                                await offlineDb.wipeUserData(user.id).catch(() => {});
+                              }
+                              setTheme("nordic");
+                              setDensity("comfortable");
+                              qc.invalidateQueries();
+                              toast.success("All workspace data and files cleared and verified.");
+                            } else {
+                              qc.invalidateQueries();
+                              toast.warning("Database records cleared, but some stored files failed cleanup.");
+                            }
+                          } catch {
+                            setClearDataResult({
+                              cleared: false,
+                              storageFilesTargeted: 0,
+                              storageFilesDeleted: 0,
+                              failedStoragePaths: [],
+                              deletedTotal: 0,
+                              error: "Network error while clearing data.",
+                            });
+                            toast.error("Network error while clearing data.");
+                          } finally {
+                            setClearDataRunning(false);
+                          }
+                        }}
+                      >
+                        {clearDataRunning ? "Deleting & Verifying..." : "Permanently Delete Workspace Data"}
+                      </Button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="space-y-4 text-xs">
+                    <div
+                      className={cn(
+                        "rounded-lg border p-3 space-y-1.5",
+                        clearDataResult.cleared
+                          ? "border-emerald-500/30 bg-emerald-500/10"
+                          : "border-amber-500/30 bg-amber-500/10"
+                      )}
+                    >
+                      <div className="font-semibold text-foreground flex items-center gap-1.5">
+                        {clearDataResult.cleared ? (
+                          <Check className="h-4 w-4 text-emerald-500" />
+                        ) : (
+                          <AlertTriangle className="h-4 w-4 text-amber-500" />
+                        )}
+                        {clearDataResult.cleared
+                          ? "Workspace Data Completely Cleared & Verified"
+                          : clearDataResult.error || "Partial Cleanup — File Storage Retry Required"}
+                      </div>
+                      <p className="text-muted-foreground">
+                        Removed {clearDataResult.deletedTotal} database record(s) and{" "}
+                        {clearDataResult.storageFilesDeleted} of {clearDataResult.storageFilesTargeted} stored file(s).
+                      </p>
+                    </div>
+
+                    {clearDataResult.failedStoragePaths.length > 0 && (
+                      <div className="rounded-lg border border-loss/30 bg-loss/5 p-3 space-y-2">
+                        <div className="font-semibold text-loss">
+                          {clearDataResult.failedStoragePaths.length} file(s) pending storage cleanup:
+                        </div>
+                        <ul className="space-y-1 font-mono text-[11px] text-muted-foreground max-h-28 overflow-y-auto">
+                          {clearDataResult.failedStoragePaths.map((f) => (
+                            <li key={f.storedPath} className="truncate">
+                              {f.storedPath} — {f.error}
+                            </li>
+                          ))}
+                        </ul>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={clearDataRunning}
+                          onClick={async () => {
+                            setClearDataRunning(true);
+                            try {
+                              const res = await fetch("/api/clear-data", { method: "POST" });
+                              const retryData = await res.json();
+                              setClearDataResult((prev) =>
+                                prev
+                                  ? {
+                                      ...prev,
+                                      cleared: Boolean(retryData.verified),
+                                      storageFilesDeleted:
+                                        prev.storageFilesDeleted + (retryData.deletedCount ?? 0),
+                                      failedStoragePaths: retryData.failures ?? [],
+                                    }
+                                  : prev
+                              );
+                              if (retryData.verified) {
+                                toast.success("All remaining stored files deleted.");
+                              } else {
+                                toast.error("Some files still failed cleanup.");
+                              }
+                            } finally {
+                              setClearDataRunning(false);
+                            }
+                          }}
+                        >
+                          Retry Failed File Cleanup
+                        </Button>
+                      </div>
+                    )}
+
+                    <div className="flex justify-end">
+                      <Button
+                        type="button"
+                        size="sm"
+                        onClick={() => {
+                          setClearDataOpen(false);
+                          setClearDataConfirmPhrase("");
+                          setClearDataResult(null);
+                        }}
+                      >
+                        Done
+                      </Button>
+                    </div>
+                  </div>
+                )}
+              </DialogContent>
+            </Dialog>
 
             {/* Delete Account Confirmation Dialog */}
             <AlertDialog open={deleteAccountOpen} onOpenChange={setDeleteAccountOpen}>

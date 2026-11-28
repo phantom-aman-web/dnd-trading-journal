@@ -17,7 +17,7 @@ import {
   type ChecklistAnswer,
 } from "@/lib/checklist-evaluation";
 import { audit } from "@/lib/audit";
-import { queueTradePublication } from "@/lib/telegram/delivery-engine";
+import { persistAndQueueTradeTelegramPost, type TradeSaveTelegramResult } from "@/lib/telegram/delivery-engine";
 import { triggerChallengeRuleAlertsForAccount } from "@/lib/prop-simulator-engine";
 import {
   computeTradePayloadHash,
@@ -699,18 +699,32 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  // Telegram Auto-Publish Hook (Spec Part 4)
-  // Non-fatal: failures never roll back or disrupt trade creation.
-  if (!trade.isDraft && (body as any)?.publishToTelegram !== false) {
-    try {
-      await queueTradePublication({
-        tradeId: trade.id,
-        userId: user.id,
-        isNewTrade: true,
-      });
-    } catch (telegramErr) {
-      console.warn("Non-fatal: Telegram trade publishing queue failed:", telegramErr);
-    }
+  // Telegram Save-Then-Publish Hook
+  // Runs strictly after trade creation and media attachment.
+  // Non-fatal: Telegram failure or missing channel never rolls back the saved trade.
+  let telegramStatus: TradeSaveTelegramResult = {
+    status: trade.isDraft ? "skipped_draft" : "skipped_disabled",
+    queued: false,
+    message: trade.isDraft
+      ? "Trade saved as draft; Telegram publishing skipped."
+      : "Telegram publishing toggle is off.",
+  };
+  const shouldAttemptTelegram =
+    (body as any)?.publishToTelegram === true ||
+    (trade.isDraft && Boolean((body as any)?.telegramPost));
+  if (shouldAttemptTelegram) {
+    telegramStatus = await persistAndQueueTradeTelegramPost({
+      tradeId: trade.id,
+      userId: user.id,
+      isDraft: Boolean(trade.isDraft),
+      publishToTelegram: (body as any)?.publishToTelegram === true,
+      telegramPost: (body as any)?.telegramPost ?? null,
+      telegramRequestId:
+        typeof (body as any)?.telegramRequestId === "string"
+          ? (body as any).telegramRequestId
+          : null,
+      sendImmediately: (body as any)?.telegramSendNow !== false,
+    });
   }
 
   // Rule Alerts Hook (Feature 73)
@@ -719,5 +733,5 @@ export async function POST(req: NextRequest) {
     triggerChallengeRuleAlertsForAccount(user.id, trade.accountId).catch(() => {});
   }
 
-  return ok(trade);
+  return ok({ ...trade, telegramStatus });
 }

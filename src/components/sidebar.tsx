@@ -13,96 +13,21 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import {
-  LayoutDashboard,
-  CalendarDays,
-  Wallet,
-  ListChecks,
   PlusCircle,
   Plus,
-  BookOpen,
-  BarChart3,
-  Settings as SettingsIcon,
-  DatabaseBackup,
   LogOut,
   X,
   PanelLeftClose,
   PanelLeftOpen,
-  Trophy,
-  Calculator,
-  CheckSquare,
   ChevronDown,
   Star,
   Keyboard,
   EyeOff,
-  Archive,
 } from "lucide-react";
+import { APP_NAV_GROUPS, type AppNavItem } from "@/lib/navigation-config";
 import { cn } from "@/lib/utils";
 
-interface NavItem {
-  view: ViewKey;
-  label: string;
-  icon: React.ComponentType<{ className?: string }>;
-  dataTour?: string;
-  isFavorites?: boolean;
-  shortcut?: string;
-}
-
-interface NavGroup {
-  id: string;
-  label: string;
-  items: NavItem[];
-}
-
-const NAV_GROUPS: NavGroup[] = [
-  {
-    id: "overview",
-    label: "OVERVIEW",
-    items: [
-      { view: "dashboard", label: "Dashboard", icon: LayoutDashboard, dataTour: "dashboard", shortcut: "G D" },
-    ],
-  },
-  {
-    id: "journal",
-    label: "JOURNAL",
-    items: [
-      { view: "tradesLog", label: "Trades Log", icon: BookOpen, dataTour: "trades-log", shortcut: "G T" },
-      { view: "calendar", label: "Trading Calendar", icon: CalendarDays, dataTour: "calendar", shortcut: "G C" },
-    ],
-  },
-  {
-    id: "analyze",
-    label: "ANALYZE",
-    items: [
-      { view: "analytics", label: "Analytics Engine", icon: BarChart3, dataTour: "analytics", shortcut: "G A" },
-      { view: "setups", label: "Setups & Checklists", icon: ListChecks, dataTour: "setups", shortcut: "G S" },
-    ],
-  },
-  {
-    id: "risk",
-    label: "RISK & ACCOUNTS",
-    items: [
-      { view: "accounts", label: "Accounts", icon: Wallet, dataTour: "accounts" },
-      { view: "propChallenges", label: "Prop Challenges", icon: Trophy, dataTour: "prop-challenges", shortcut: "G P" },
-      { view: "riskCalculator", label: "Risk Calculator", icon: Calculator, dataTour: "risk-calculator", shortcut: "G R" },
-    ],
-  },
-  {
-    id: "tasks",
-    label: "TASKS",
-    items: [
-      { view: "tradingTodo", label: "Trading To-Do", icon: CheckSquare, dataTour: "trading-todo", shortcut: "G W" },
-    ],
-  },
-  {
-    id: "manage",
-    label: "MANAGE",
-    items: [
-      { view: "settings", label: "Preferences", icon: SettingsIcon, dataTour: "settings", shortcut: "G ," },
-      { view: "archived", label: "Archived Records", icon: Archive },
-      { view: "backup", label: "Backup / Restore", icon: DatabaseBackup },
-    ],
-  },
-];
+const NAV_GROUPS = APP_NAV_GROUPS;
 
 const COLLAPSED_GROUPS_KEY = "alphapips-collapsed-sidebar-groups";
 
@@ -135,8 +60,8 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
     });
   }
 
-  function handleNav(item: NavItem) {
-    navigate(item.view);
+  function handleNav(item: AppNavItem) {
+    navigate(item.view, item.params);
     onNavigate?.();
   }
 

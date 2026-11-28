@@ -19,6 +19,7 @@ import {
   formatTradePublicationMessage,
   formatTradeClosureUpdateMessage,
   formatTradingTodoReminderMessage,
+  renderMessagePlaceholders,
   FormatterTradeInput,
   FormatterTaskInput,
   TemplateConfigOptions,
@@ -32,6 +33,46 @@ export interface QueueTradePublishOptions {
   isManual?: boolean;
   requestId?: string;
   idempotencyKey?: string;
+  customPostId?: string;
+  customMessageText?: string;
+  parseMode?: "plain" | "HTML";
+  selectedMediaIds?: string[];
+  skipBackgroundTick?: boolean;
+}
+
+export interface TradeSaveTelegramPostInput {
+  messageText?: string;
+  parseMode?: "plain" | "HTML";
+  selectedMediaIds?: string[];
+  templateId?: string | null;
+}
+
+export interface TradeSaveTelegramInput {
+  tradeId: string;
+  userId: string;
+  isDraft: boolean;
+  publishToTelegram?: boolean;
+  telegramPost?: TradeSaveTelegramPostInput | null;
+  telegramRequestId?: string | null;
+  sendImmediately?: boolean;
+}
+
+export interface TradeSaveTelegramResult {
+  status:
+    | "skipped_disabled"
+    | "skipped_draft"
+    | "skipped_empty"
+    | "not_connected"
+    | "published"
+    | "partial_failed"
+    | "queued"
+    | "failed";
+  queued: boolean;
+  message: string;
+  postId?: string | null;
+  deliveryId?: string | null;
+  resolvedMessageText?: string;
+  selectedMediaCount?: number;
 }
 
 export interface QueueTradeClosureOptions {
@@ -83,19 +124,29 @@ export async function queueTradePublication(
       include: { publishingSettings: true },
     });
 
-    if (
-      !integration ||
-      !integration.channelId ||
-      !integration.publishingSettings?.enabled
-    ) {
+    const hasCustomPost = options.customMessageText !== undefined;
+    if (!integration || !integration.channelId) {
+      return null;
+    }
+    if (!hasCustomPost && !options.isManual && !integration.publishingSettings?.enabled) {
       return null;
     }
 
     const idempotencyKey =
       options.idempotencyKey ||
-      (options.isManual
+      (options.isManual || hasCustomPost
         ? `pub:trade:${tradeId}:manual:${options.requestId || crypto.randomUUID()}`
         : `pub:trade:${tradeId}:publish`);
+
+    const payloadJson = hasCustomPost
+      ? JSON.stringify({
+          customPost: true,
+          customPostId: options.customPostId || null,
+          messageText: options.customMessageText || "",
+          parseMode: options.parseMode === "HTML" ? "HTML" : "plain",
+          mediaIds: Array.isArray(options.selectedMediaIds) ? options.selectedMediaIds : [],
+        })
+      : null;
 
     // Upsert or create delivery job
     const delivery = await db.telegramDelivery.upsert({
@@ -108,21 +159,358 @@ export async function queueTradePublication(
         idempotencyKey,
         tradeId,
         channelId: integration.channelId,
+        payloadJson,
         scheduledFor: new Date(),
       },
       update: {
-        // If it was previously failed or pending, reset for retry
+        payloadJson,
         scheduledFor: new Date(),
       },
     });
 
-    // Trigger immediate background worker tick without awaiting
-    triggerWorkerProcessing().catch(() => {});
+    // Trigger immediate background worker tick without awaiting (unless caller dispatches inline)
+    if (!options.skipBackgroundTick) {
+      triggerWorkerProcessing().catch(() => {});
+    }
 
     return delivery.id;
   } catch (err) {
     console.error("Non-fatal: Failed to queue Telegram trade publication:", err);
     return null;
+  }
+}
+
+function tradeToFormatterInput(trade: any): FormatterTradeInput {
+  return {
+    instrumentSymbol: trade.instrumentSymbol,
+    direction: trade.direction,
+    status: trade.status,
+    market: trade.market,
+    session: trade.session,
+    timeframe: trade.timeframe,
+    entryPriceAvg: trade.entryPriceAvg,
+    exitPriceAvg: trade.exitPriceAvg,
+    plannedEntryPrice: trade.plannedEntryPrice,
+    plannedStopPrice: trade.plannedStopPrice,
+    plannedTargetPrice: trade.plannedTargetPrice,
+    plannedRiskPct: trade.plannedRiskPct,
+    plannedRiskAmountCents: trade.plannedRiskAmountCents,
+    plannedRR: trade.plannedRR,
+    actualR: trade.actualR,
+    netPnlCents: trade.netPnlCents,
+    grossPnlCents: trade.grossPnlCents,
+    feesCents: trade.feesCents,
+    positionSize: trade.positionSize,
+    accountName: trade.account?.name ?? null,
+    accountCurrency: trade.account?.currency ?? null,
+    strategyName: trade.strategy?.name ?? null,
+    setupGrade: trade.setupGrade,
+    setupScore: trade.setupScore,
+    entryTime: trade.entryTime ? new Date(trade.entryTime).toISOString() : null,
+    exitTime: trade.exitTime ? new Date(trade.exitTime).toISOString() : null,
+    notes: trade.notes,
+    lessons: trade.lessons,
+    tags: trade.tagsJson ? JSON.parse(trade.tagsJson) : [],
+    setupJson: trade.setupJson,
+    thesisJson: trade.thesisJson,
+  };
+}
+
+/**
+ * Save-then-publish coordinator invoked strictly AFTER trade creation/update and media attachment.
+ * Resolves placeholders against the persisted trade, verifies channel ownership & media scoping,
+ * persists TelegramTradePost, queues delivery, and never throws or rolls back the saved trade.
+ */
+export async function persistAndQueueTradeTelegramPost(
+  input: TradeSaveTelegramInput
+): Promise<TradeSaveTelegramResult> {
+  try {
+    const customInput = input.telegramPost ?? null;
+
+    if (input.isDraft) {
+      if (customInput && (customInput.messageText?.trim() || (customInput.selectedMediaIds?.length ?? 0) > 0)) {
+        const requestedIds = Array.isArray(customInput.selectedMediaIds)
+          ? customInput.selectedMediaIds.filter((x): x is string => typeof x === "string")
+          : [];
+        let validDraftMediaIds: string[] = [];
+        if (requestedIds.length > 0) {
+          const ownedMedia = await db.tradeMedia.findMany({
+            where: { userId: input.userId, tradeId: input.tradeId, id: { in: requestedIds }, kind: "image" },
+            select: { id: true },
+          });
+          const ownedSet = new Set(ownedMedia.map((m) => m.id));
+          validDraftMediaIds = requestedIds.filter((id) => ownedSet.has(id));
+        }
+
+        const draftPost = await db.telegramTradePost.upsert({
+          where: { userId_tradeId: { userId: input.userId, tradeId: input.tradeId } },
+          create: {
+            userId: input.userId,
+            tradeId: input.tradeId,
+            sourceTemplate: customInput.templateId || null,
+            messageText: String(customInput.messageText || ""),
+            parseMode: customInput.parseMode === "HTML" ? "HTML" : "plain",
+            selectedMediaIdsJson: JSON.stringify(validDraftMediaIds),
+            status: "draft",
+          },
+          update: {
+            sourceTemplate: customInput.templateId || null,
+            messageText: String(customInput.messageText || ""),
+            parseMode: customInput.parseMode === "HTML" ? "HTML" : "plain",
+            selectedMediaIdsJson: JSON.stringify(validDraftMediaIds),
+            status: "draft",
+          },
+        });
+        return {
+          status: "skipped_draft",
+          queued: false,
+          postId: draftPost.id,
+          message: "Trade saved as draft; Telegram post draft preserved without publishing.",
+        };
+      }
+      return {
+        status: "skipped_draft",
+        queued: false,
+        message: "Trade saved as draft; Telegram publishing skipped.",
+      };
+    }
+
+    if (input.publishToTelegram !== true) {
+      return {
+        status: "skipped_disabled",
+        queued: false,
+        message: "Telegram publishing toggle is off.",
+      };
+    }
+
+    const trade = await db.trade.findFirst({
+      where: { id: input.tradeId, userId: input.userId },
+      include: {
+        account: { select: { name: true, currency: true } },
+        strategy: { select: { name: true } },
+        media: {
+          where: { kind: "image" },
+          orderBy: { createdAt: "asc" },
+          select: { id: true },
+        },
+      },
+    });
+
+    if (!trade) {
+      return {
+        status: "failed",
+        queued: false,
+        message: "Saved trade record could not be loaded for Telegram publishing.",
+      };
+    }
+
+    const ownedMediaSet = new Set(trade.media.map((m) => m.id));
+    const isCustom = Boolean(customInput);
+    const parseMode: "plain" | "HTML" = customInput?.parseMode === "HTML" ? "HTML" : "plain";
+
+    let validSelectedIds: string[] = [];
+    if (isCustom && Array.isArray(customInput?.selectedMediaIds)) {
+      const seen = new Set<string>();
+      for (const rawId of customInput.selectedMediaIds) {
+        if (typeof rawId === "string" && ownedMediaSet.has(rawId) && !seen.has(rawId)) {
+          seen.add(rawId);
+          validSelectedIds.push(rawId);
+        }
+      }
+    }
+
+    const formatterInput = tradeToFormatterInput(trade);
+    const resolvedMessageText = isCustom
+      ? renderMessagePlaceholders(String(customInput?.messageText || ""), formatterInput, {
+          parseMode,
+          missingFallback: "",
+        }).trim()
+      : "";
+
+    if (isCustom && !resolvedMessageText && validSelectedIds.length === 0) {
+      return {
+        status: "skipped_empty",
+        queued: false,
+        message: "No Telegram message or screenshots selected; trade saved without publishing.",
+      };
+    }
+
+    const integration = await db.telegramIntegration.findUnique({
+      where: { userId: input.userId },
+      include: { publishingSettings: true },
+    });
+
+    const isConnectedAndVerified = Boolean(
+      integration && integration.channelId && integration.channelVerified
+    );
+
+    if (!isConnectedAndVerified) {
+      let postId: string | null = null;
+      if (isCustom) {
+        const failedDraft = await db.telegramTradePost.upsert({
+          where: { userId_tradeId: { userId: input.userId, tradeId: trade.id } },
+          create: {
+            userId: input.userId,
+            tradeId: trade.id,
+            sourceTemplate: customInput?.templateId || null,
+            messageText: resolvedMessageText,
+            parseMode,
+            selectedMediaIdsJson: JSON.stringify(validSelectedIds),
+            status: "failed",
+            lastError: "Telegram channel is not connected and verified.",
+          },
+          update: {
+            sourceTemplate: customInput?.templateId || null,
+            messageText: resolvedMessageText,
+            parseMode,
+            selectedMediaIdsJson: JSON.stringify(validSelectedIds),
+            status: "failed",
+            lastError: "Telegram channel is not connected and verified.",
+          },
+        });
+        postId = failedDraft.id;
+      }
+
+      return {
+        status: "not_connected",
+        queued: false,
+        postId,
+        resolvedMessageText,
+        selectedMediaCount: validSelectedIds.length,
+        message: "Trade saved, but Telegram channel is not connected and verified.",
+      };
+    }
+
+    let savedPostId: string | null = null;
+    if (isCustom) {
+      const savedPost = await db.telegramTradePost.upsert({
+        where: { userId_tradeId: { userId: input.userId, tradeId: trade.id } },
+        create: {
+          userId: input.userId,
+          tradeId: trade.id,
+          sourceTemplate: customInput?.templateId || null,
+          messageText: resolvedMessageText,
+          parseMode,
+          selectedMediaIdsJson: JSON.stringify(validSelectedIds),
+          status: "publishing",
+          lastError: null,
+        },
+        update: {
+          sourceTemplate: customInput?.templateId || null,
+          messageText: resolvedMessageText,
+          parseMode,
+          selectedMediaIdsJson: JSON.stringify(validSelectedIds),
+          status: "publishing",
+          lastError: null,
+        },
+      });
+      savedPostId = savedPost.id;
+    }
+
+    const requestId =
+      typeof input.telegramRequestId === "string" && input.telegramRequestId.trim()
+        ? input.telegramRequestId.trim()
+        : crypto.randomUUID();
+    const idempotencyKey = isCustom
+      ? `pub:trade:${trade.id}:custom:${requestId}`
+      : `pub:trade:${trade.id}:publish`;
+
+    const deliveryId = await queueTradePublication({
+      tradeId: trade.id,
+      userId: input.userId,
+      isNewTrade: !isCustom,
+      isManual: isCustom,
+      requestId,
+      idempotencyKey,
+      customPostId: savedPostId || undefined,
+      customMessageText: isCustom ? resolvedMessageText : undefined,
+      parseMode: isCustom ? parseMode : undefined,
+      selectedMediaIds: isCustom ? validSelectedIds : undefined,
+      skipBackgroundTick: input.sendImmediately !== false,
+    });
+
+    if (!deliveryId) {
+      return {
+        status: "failed",
+        queued: false,
+        postId: savedPostId,
+        resolvedMessageText,
+        selectedMediaCount: validSelectedIds.length,
+        message: "Trade saved, but Telegram delivery could not be queued.",
+      };
+    }
+
+    if (input.sendImmediately === false) {
+      return {
+        status: "queued",
+        queued: true,
+        postId: savedPostId,
+        deliveryId,
+        resolvedMessageText,
+        selectedMediaCount: validSelectedIds.length,
+        message: "Trade saved and Telegram post queued for delivery.",
+      };
+    }
+
+    await processDueJobs(5, input.userId);
+
+    const [delivery, latestPost] = await Promise.all([
+      db.telegramDelivery.findUnique({ where: { id: deliveryId } }),
+      savedPostId ? db.telegramTradePost.findUnique({ where: { id: savedPostId } }) : Promise.resolve(null),
+    ]);
+
+    if (latestPost?.status === "published" || (!latestPost && delivery?.status === "delivered" && !delivery.lastError)) {
+      return {
+        status: "published",
+        queued: true,
+        postId: savedPostId,
+        deliveryId,
+        resolvedMessageText,
+        selectedMediaCount: validSelectedIds.length,
+        message: "Trade saved and published to Telegram.",
+      };
+    }
+
+    if (latestPost?.status === "partial_failed" || (delivery?.status === "delivered" && Boolean(delivery?.lastError))) {
+      return {
+        status: "partial_failed",
+        queued: true,
+        postId: savedPostId,
+        deliveryId,
+        resolvedMessageText,
+        selectedMediaCount: validSelectedIds.length,
+        message: latestPost?.lastError || delivery?.lastError || "Trade saved; Telegram post partially delivered.",
+      };
+    }
+
+    if (latestPost?.status === "failed" || delivery?.status === "failed") {
+      return {
+        status: "failed",
+        queued: false,
+        postId: savedPostId,
+        deliveryId,
+        resolvedMessageText,
+        selectedMediaCount: validSelectedIds.length,
+        message: latestPost?.lastError || delivery?.lastError || "Trade saved, but Telegram delivery failed.",
+      };
+    }
+
+    return {
+      status: "queued",
+      queued: true,
+      postId: savedPostId,
+      deliveryId,
+      resolvedMessageText,
+      selectedMediaCount: validSelectedIds.length,
+      message: "Trade saved and Telegram post queued for retry.",
+    };
+  } catch (err: any) {
+    console.warn("Non-fatal: persistAndQueueTradeTelegramPost failed:", err);
+    return {
+      status: "failed",
+      queued: false,
+      message: err?.message || "Trade saved, but Telegram dispatch encountered an error.",
+    };
   }
 }
 
@@ -394,8 +782,24 @@ async function executeSingleJob(jobId: string): Promise<void> {
     return;
   }
 
+  let customPayload: {
+    customPost?: boolean;
+    customPostId?: string | null;
+    messageText?: string;
+    parseMode?: "plain" | "HTML";
+    mediaIds?: string[];
+  } | null = null;
+  if (job.payloadJson) {
+    try {
+      customPayload = JSON.parse(job.payloadJson);
+    } catch {
+      customPayload = null;
+    }
+  }
+
   try {
     let sentMessageIds: number[] = [];
+    let partialFailureReason: string | null = null;
 
     // --- JOB TYPE 1: TRADE PUBLISH ---
     if (job.jobType === "trade_publish") {
@@ -410,61 +814,88 @@ async function executeSingleJob(jobId: string): Promise<void> {
 
       const trade = job.trade;
       const pubSettings = integration.publishingSettings;
-      const templateOpts: TemplateConfigOptions = {
-        templateType: (pubSettings?.templateType as any) || "standard",
-        customTemplateJson: pubSettings?.customTemplateJson,
-        includeScreenshots: pubSettings?.includeScreenshots ?? true,
-        includeTags: pubSettings?.includeTags ?? true,
-        includeDescription: pubSettings?.includeDescription ?? true,
-        includeRisk: pubSettings?.includeRisk ?? true,
-        includePerformance: pubSettings?.includePerformance ?? true,
-        includeAccountName: pubSettings?.includeAccountName ?? false,
-      };
+      const isCustom = Boolean(customPayload?.customPost);
+      const tgParseMode: "HTML" | null =
+        isCustom && customPayload?.parseMode !== "HTML" ? null : "HTML";
 
-      const tradeInput: FormatterTradeInput = {
-        instrumentSymbol: trade.instrumentSymbol,
-        direction: trade.direction,
-        status: trade.status,
-        market: trade.market,
-        session: trade.session,
-        timeframe: (trade as any).timeframe,
-        entryPriceAvg: trade.entryPriceAvg,
-        exitPriceAvg: trade.exitPriceAvg,
-        plannedEntryPrice: trade.plannedEntryPrice,
-        plannedStopPrice: trade.plannedStopPrice,
-        plannedTargetPrice: trade.plannedTargetPrice,
-        plannedRiskPct: trade.plannedRiskPct,
-        plannedRiskAmountCents: trade.plannedRiskAmountCents,
-        plannedRR: trade.plannedRR,
-        actualR: trade.actualR,
-        netPnlCents: trade.netPnlCents,
-        grossPnlCents: trade.grossPnlCents,
-        feesCents: trade.feesCents,
-        positionSize: trade.positionSize,
-        accountName: trade.account?.name,
-        accountCurrency: trade.account?.currency,
-        strategyName: trade.strategy?.name,
-        setupGrade: trade.setupGrade,
-        setupScore: trade.setupScore,
-        notes: trade.notes,
-        lessons: trade.lessons,
-        tags: trade.tagsJson ? JSON.parse(trade.tagsJson) : [],
-        setupJson: trade.setupJson,
-        thesisJson: trade.thesisJson,
-      };
+      let messageText = "";
+      let eligibleMedia = (trade.media || []).filter((m) => m.kind === "image");
 
-      const messageText = formatTradePublicationMessage(tradeInput, templateOpts);
+      if (isCustom) {
+        messageText = String(customPayload?.messageText ?? "");
+        const selectedOrder = Array.isArray(customPayload?.mediaIds) ? customPayload.mediaIds : [];
+        if (selectedOrder.length === 0) {
+          eligibleMedia = [];
+        } else {
+          const mediaById = new Map(eligibleMedia.map((m) => [m.id, m]));
+          eligibleMedia = selectedOrder
+            .map((mid) => mediaById.get(mid))
+            .filter((m): m is (typeof eligibleMedia)[number] => Boolean(m));
+        }
+      } else {
+        const templateOpts: TemplateConfigOptions = {
+          templateType: (pubSettings?.templateType as any) || "standard",
+          customTemplateJson: pubSettings?.customTemplateJson,
+          includeScreenshots: pubSettings?.includeScreenshots ?? true,
+          includeTags: pubSettings?.includeTags ?? true,
+          includeDescription: pubSettings?.includeDescription ?? true,
+          includeRisk: pubSettings?.includeRisk ?? true,
+          includePerformance: pubSettings?.includePerformance ?? true,
+          includeAccountName: pubSettings?.includeAccountName ?? false,
+        };
 
-      // Check for screenshots if enabled
-      const eligibleMedia = (trade.media || []).filter((m) => m.kind === "image");
-      if (templateOpts.includeScreenshots === false || eligibleMedia.length === 0) {
-        // Send pure text message
-        const msg = await sendMessage(botToken, job.channelId, messageText);
+        const tradeInput: FormatterTradeInput = {
+          instrumentSymbol: trade.instrumentSymbol,
+          direction: trade.direction,
+          status: trade.status,
+          market: trade.market,
+          session: trade.session,
+          timeframe: (trade as any).timeframe,
+          entryPriceAvg: trade.entryPriceAvg,
+          exitPriceAvg: trade.exitPriceAvg,
+          plannedEntryPrice: trade.plannedEntryPrice,
+          plannedStopPrice: trade.plannedStopPrice,
+          plannedTargetPrice: trade.plannedTargetPrice,
+          plannedRiskPct: trade.plannedRiskPct,
+          plannedRiskAmountCents: trade.plannedRiskAmountCents,
+          plannedRR: trade.plannedRR,
+          actualR: trade.actualR,
+          netPnlCents: trade.netPnlCents,
+          grossPnlCents: trade.grossPnlCents,
+          feesCents: trade.feesCents,
+          positionSize: trade.positionSize,
+          accountName: trade.account?.name,
+          accountCurrency: trade.account?.currency,
+          strategyName: trade.strategy?.name,
+          setupGrade: trade.setupGrade,
+          setupScore: trade.setupScore,
+          notes: trade.notes,
+          lessons: trade.lessons,
+          tags: trade.tagsJson ? JSON.parse(trade.tagsJson) : [],
+          setupJson: trade.setupJson,
+          thesisJson: trade.thesisJson,
+        };
+
+        messageText = formatTradePublicationMessage(tradeInput, templateOpts);
+        if (templateOpts.includeScreenshots === false) {
+          eligibleMedia = [];
+        }
+      }
+
+      if (!messageText.trim() && eligibleMedia.length === 0) {
+        await markJobPermanentlyFailed(jobId, "Post content and selected media cannot both be empty.");
+        return;
+      }
+
+      if (eligibleMedia.length === 0) {
+        const msg = await sendMessage(botToken, job.channelId, messageText, {
+          parse_mode: tgParseMode,
+        });
         sentMessageIds = [msg.message_id];
       } else {
-        // Fetch media buffers (supports Supabase storage, local disk, and URLs)
         const mediaBuffers: Array<{ buffer: Buffer; filename: string }> = [];
         const seenStored = new Set<string>();
+        let unreadableMediaCount = 0;
 
         for (const m of eligibleMedia) {
           if (!m.storedPath || seenStored.has(m.storedPath)) continue;
@@ -488,57 +919,75 @@ async function executeSingleJob(jobId: string): Promise<void> {
                 buffer: buf,
                 filename: m.filename || `screenshot_${mediaBuffers.length + 1}.png`,
               });
+            } else {
+              unreadableMediaCount++;
             }
           } catch (storageErr) {
+            unreadableMediaCount++;
             console.warn(`Could not read stored screenshot ${m.storedPath}:`, storageErr);
           }
         }
 
+        if (unreadableMediaCount > 0) {
+          partialFailureReason = `${unreadableMediaCount} screenshot(s) could not be read from storage.`;
+        }
+
         if (mediaBuffers.length === 0) {
-          // Fallback to text message
-          const msg = await sendMessage(botToken, job.channelId, messageText);
+          if (!messageText.trim()) {
+            throw new Error(partialFailureReason || "Selected screenshots could not be loaded.");
+          }
+          const msg = await sendMessage(botToken, job.channelId, messageText, {
+            parse_mode: tgParseMode,
+          });
           sentMessageIds = [msg.message_id];
         } else if (mediaBuffers.length === 1) {
-          // Send single photo with caption or companion text
           const first = mediaBuffers[0];
+          const trimmedText = messageText.trim();
           try {
-            if (messageText.length <= 1024) {
+            if (!trimmedText) {
+              const msg = await sendPhoto(botToken, job.channelId, first.buffer, first.filename);
+              sentMessageIds = [msg.message_id];
+            } else if (trimmedText.length <= 1024) {
               const msg = await sendPhoto(botToken, job.channelId, first.buffer, first.filename, {
-                caption: messageText,
-                parse_mode: "HTML",
+                caption: trimmedText,
+                parse_mode: tgParseMode,
               });
               sentMessageIds = [msg.message_id];
             } else {
               const photoMsg = await sendPhoto(botToken, job.channelId, first.buffer, first.filename);
               sentMessageIds = [photoMsg.message_id];
-              const textMsg = await sendMessage(botToken, job.channelId, messageText, {
+              const textMsg = await sendMessage(botToken, job.channelId, trimmedText, {
+                parse_mode: tgParseMode,
                 reply_to_message_id: photoMsg.message_id,
               });
               sentMessageIds.push(textMsg.message_id);
             }
           } catch (singlePhotoErr) {
             console.warn("Single photo dispatch failed, falling back to text:", singlePhotoErr);
-            const textMsg = await sendMessage(botToken, job.channelId, messageText);
+            if (!trimmedText) throw singlePhotoErr;
+            partialFailureReason = "Image upload failed; text message delivered without photo.";
+            const textMsg = await sendMessage(botToken, job.channelId, trimmedText, {
+              parse_mode: tgParseMode,
+            });
             sentMessageIds = [textMsg.message_id];
           }
         } else {
-          // Send media group (album), supporting 2-10 items or 11+ items across multiple albums
+          const trimmedText = messageText.trim();
           try {
             const chunks = chunkArray(mediaBuffers, 10);
-            const captionPlaced = messageText.length <= 1024;
+            const captionPlaced = trimmedText.length > 0 && trimmedText.length <= 1024;
 
             for (let cIdx = 0; cIdx < chunks.length; cIdx++) {
               const currentChunk = chunks[cIdx];
               const replyToId = sentMessageIds.length > 0 ? sentMessageIds[0] : undefined;
 
               if (currentChunk.length >= 2) {
-                // Chunk has 2-10 items: sendMediaGroup
                 const albumItems: MediaGroupItem[] = currentChunk.map((item, idx) => ({
                   type: "photo",
                   media: item.buffer,
                   filename: item.filename,
-                  caption: cIdx === 0 && idx === 0 && captionPlaced ? messageText : undefined,
-                  parse_mode: "HTML",
+                  caption: cIdx === 0 && idx === 0 && captionPlaced ? trimmedText : undefined,
+                  parse_mode: tgParseMode,
                 }));
 
                 const msgs = await sendMediaGroup(botToken, job.channelId, albumItems, {
@@ -548,7 +997,6 @@ async function executeSingleJob(jobId: string): Promise<void> {
                   sentMessageIds.push(m.message_id);
                 }
               } else if (currentChunk.length === 1) {
-                // Single item remainder: sendPhoto
                 const singleItem = currentChunk[0];
                 const msg = await sendPhoto(
                   botToken,
@@ -556,8 +1004,8 @@ async function executeSingleJob(jobId: string): Promise<void> {
                   singleItem.buffer,
                   singleItem.filename,
                   {
-                    caption: cIdx === 0 && captionPlaced ? messageText : undefined,
-                    parse_mode: "HTML",
+                    caption: cIdx === 0 && captionPlaced ? trimmedText : undefined,
+                    parse_mode: tgParseMode,
                     reply_to_message_id: replyToId,
                   }
                 );
@@ -565,9 +1013,9 @@ async function executeSingleJob(jobId: string): Promise<void> {
               }
             }
 
-            // If message was too long for album caption, send companion text replying to first album photo
-            if (!captionPlaced && sentMessageIds.length > 0) {
-              const textMsg = await sendMessage(botToken, job.channelId, messageText, {
+            if (trimmedText.length > 1024 && sentMessageIds.length > 0) {
+              const textMsg = await sendMessage(botToken, job.channelId, trimmedText, {
+                parse_mode: tgParseMode,
                 reply_to_message_id: sentMessageIds[0],
               });
               sentMessageIds.push(textMsg.message_id);
@@ -576,39 +1024,46 @@ async function executeSingleJob(jobId: string): Promise<void> {
             console.warn("Album media dispatch encountered an error, falling back to sequential delivery:", albumErr);
             if (sentMessageIds.length === 0) {
               try {
-                // Sequential photo delivery fallback
                 for (let i = 0; i < mediaBuffers.length; i++) {
                   const item = mediaBuffers[i];
                   const replyToId = sentMessageIds.length > 0 ? sentMessageIds[0] : undefined;
-                  const caption = i === 0 && messageText.length <= 1024 ? messageText : undefined;
+                  const caption = i === 0 && trimmedText.length > 0 && trimmedText.length <= 1024 ? trimmedText : undefined;
                   const photoMsg = await sendPhoto(botToken, job.channelId, item.buffer, item.filename, {
                     caption,
-                    parse_mode: "HTML",
+                    parse_mode: tgParseMode,
                     reply_to_message_id: replyToId,
                   });
                   sentMessageIds.push(photoMsg.message_id);
                 }
-                if (messageText.length > 1024 && sentMessageIds.length > 0) {
-                  const textMsg = await sendMessage(botToken, job.channelId, messageText, {
+                if (trimmedText.length > 1024 && sentMessageIds.length > 0) {
+                  const textMsg = await sendMessage(botToken, job.channelId, trimmedText, {
+                    parse_mode: tgParseMode,
                     reply_to_message_id: sentMessageIds[0],
                   });
                   sentMessageIds.push(textMsg.message_id);
                 }
               } catch (fallbackErr) {
                 console.warn("Sequential photo fallback also failed, falling back to text:", fallbackErr);
-                if (sentMessageIds.length === 0) {
-                  const textMsg = await sendMessage(botToken, job.channelId, messageText);
+                if (sentMessageIds.length === 0 && trimmedText.length > 0) {
+                  partialFailureReason = "Media upload failed; text message delivered without images.";
+                  const textMsg = await sendMessage(botToken, job.channelId, trimmedText, {
+                    parse_mode: tgParseMode,
+                  });
                   sentMessageIds = [textMsg.message_id];
+                } else {
+                  throw fallbackErr;
                 }
               }
-            } else if (messageText.length > 1024) {
-              // Try to ensure companion text was sent
+            } else if (trimmedText.length > 1024) {
               try {
-                const textMsg = await sendMessage(botToken, job.channelId, messageText, {
+                const textMsg = await sendMessage(botToken, job.channelId, trimmedText, {
+                  parse_mode: tgParseMode,
                   reply_to_message_id: sentMessageIds[0],
                 });
                 sentMessageIds.push(textMsg.message_id);
-              } catch {}
+              } catch {
+                partialFailureReason = "Photos sent, but companion message exceeded limit or failed.";
+              }
             }
           }
         }
@@ -784,18 +1239,31 @@ async function executeSingleJob(jobId: string): Promise<void> {
       sentMessageIds = [msg.message_id];
     }
 
-    // Mark successfully delivered
+    // Mark successfully delivered (or partial failure if some attachments skipped)
     await db.telegramDelivery.update({
       where: { id: jobId },
       data: {
         status: "delivered",
         deliveredAt: new Date(),
         telegramMessageIds: JSON.stringify(sentMessageIds),
-        lastError: null,
+        lastError: partialFailureReason,
       },
     });
+    if (customPayload?.customPostId) {
+      await db.telegramTradePost
+        .updateMany({
+          where: { id: customPayload.customPostId, userId: job.userId },
+          data: {
+            status: partialFailureReason ? "partial_failed" : "published",
+            publishedAt: new Date(),
+            deliveryId: jobId,
+            lastError: partialFailureReason,
+          },
+        })
+        .catch(() => {});
+    }
   } catch (err: any) {
-    await handleJobExecutionError(jobId, job.attempts, err);
+    await handleJobExecutionError(jobId, job.attempts, err, customPayload?.customPostId, job.userId);
     throw err;
   }
 }
@@ -803,7 +1271,13 @@ async function executeSingleJob(jobId: string): Promise<void> {
 /**
  * Handles error during job execution: determines backoff or permanent failure.
  */
-async function handleJobExecutionError(jobId: string, currentAttempts: number, err: any) {
+async function handleJobExecutionError(
+  jobId: string,
+  currentAttempts: number,
+  err: any,
+  customPostId?: string | null,
+  userId?: string
+) {
   const isApiError = err instanceof TelegramApiError;
   const isRetryable = isApiError ? err.isRetryable : true;
   const maxAttempts = 5;
@@ -813,7 +1287,7 @@ async function handleJobExecutionError(jobId: string, currentAttempts: number, e
     : err?.message || "Unknown delivery failure";
 
   if (!isRetryable || currentAttempts >= maxAttempts) {
-    await markJobPermanentlyFailed(jobId, errorMessage);
+    await markJobPermanentlyFailed(jobId, errorMessage, customPostId, userId);
     return;
   }
 
@@ -834,12 +1308,25 @@ async function handleJobExecutionError(jobId: string, currentAttempts: number, e
       leaseExpiresAt: null,
     },
   });
+  if (customPostId && userId) {
+    await db.telegramTradePost
+      .updateMany({
+        where: { id: customPostId, userId },
+        data: { status: "failed", lastError: errorMessage },
+      })
+      .catch(() => {});
+  }
 }
 
 /**
  * Marks a job permanently failed.
  */
-async function markJobPermanentlyFailed(jobId: string, error: string): Promise<void> {
+async function markJobPermanentlyFailed(
+  jobId: string,
+  error: string,
+  customPostId?: string | null,
+  userId?: string
+): Promise<void> {
   await db.telegramDelivery.update({
     where: { id: jobId },
     data: {
@@ -848,6 +1335,14 @@ async function markJobPermanentlyFailed(jobId: string, error: string): Promise<v
       leaseExpiresAt: null,
     },
   });
+  if (customPostId && userId) {
+    await db.telegramTradePost
+      .updateMany({
+        where: { id: customPostId, userId },
+        data: { status: "failed", lastError: error },
+      })
+      .catch(() => {});
+  }
 }
 
 /**

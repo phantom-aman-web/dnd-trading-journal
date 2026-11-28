@@ -206,7 +206,7 @@ export function MobileNav() {
                   className="flex items-center justify-between cursor-pointer py-1.5"
                 >
                   <div className="flex items-center gap-2">
-                    <span className="h-3 w-3 rounded-full bg-emerald-500 border border-emerald-600" />
+                    <span className="h-3 w-3 rounded-full bg-[#3C6E71] border border-[#BBE6E4]" />
                     <span className="text-xs font-medium">Terminal</span>
                   </div>
                   {theme === "terminal" && <Check className="h-3.5 w-3.5 text-primary" />}

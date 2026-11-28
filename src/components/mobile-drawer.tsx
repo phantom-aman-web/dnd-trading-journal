@@ -5,21 +5,10 @@ import { useNav, type ViewKey } from "@/lib/nav-store";
 import { useAuth } from "@/lib/auth-store";
 import { cn } from "@/lib/utils";
 import { BrandLogo } from "@/components/brand/brand-logo";
+import { APP_NAV_GROUPS } from "@/lib/navigation-config";
 import {
-  LayoutDashboard,
-  CalendarDays,
-  Wallet,
-  ListChecks,
-  BookOpen,
-  BarChart3,
-  Settings as SettingsIcon,
-  DatabaseBackup,
   LogOut,
   X,
-  Trophy,
-  Calculator,
-  CheckSquare,
-  Archive,
   ChevronRight,
 } from "lucide-react";
 
@@ -28,67 +17,7 @@ interface MobileDrawerProps {
   onClose: () => void;
 }
 
-interface NavGroup {
-  id: string;
-  label: string;
-  items: {
-    view: ViewKey;
-    label: string;
-    icon: React.ComponentType<{ className?: string }>;
-    params?: Record<string, string>;
-  }[];
-}
-
-const DRAWER_GROUPS: NavGroup[] = [
-  {
-    id: "overview",
-    label: "Overview",
-    items: [
-      { view: "dashboard", label: "Dashboard", icon: LayoutDashboard },
-    ],
-  },
-  {
-    id: "journal",
-    label: "Journal",
-    items: [
-      { view: "tradesLog", label: "Trades Log", icon: BookOpen },
-      { view: "calendar", label: "Trading Calendar", icon: CalendarDays },
-    ],
-  },
-  {
-    id: "analyze",
-    label: "Analyze",
-    items: [
-      { view: "analytics", label: "Analytics Engine", icon: BarChart3 },
-      { view: "setups", label: "Setups & Checklists", icon: ListChecks },
-    ],
-  },
-  {
-    id: "risk",
-    label: "Risk & Accounts",
-    items: [
-      { view: "accounts", label: "Accounts", icon: Wallet },
-      { view: "propChallenges", label: "Prop Challenges", icon: Trophy },
-      { view: "riskCalculator", label: "Risk Calculator", icon: Calculator },
-    ],
-  },
-  {
-    id: "tasks",
-    label: "Tasks",
-    items: [
-      { view: "tradingTodo", label: "Trading To-Do", icon: CheckSquare },
-    ],
-  },
-  {
-    id: "manage",
-    label: "Manage",
-    items: [
-      { view: "settings", label: "Preferences", icon: SettingsIcon },
-      { view: "archived", label: "Archived Records", icon: Archive },
-      { view: "backup", label: "Backup / Restore", icon: DatabaseBackup },
-    ],
-  },
-];
+const DRAWER_GROUPS = APP_NAV_GROUPS;
 
 export function MobileDrawer({ open, onClose }: MobileDrawerProps) {
   const { view, params, navigate } = useNav();
@@ -155,7 +84,7 @@ export function MobileDrawer({ open, onClose }: MobileDrawerProps) {
           {DRAWER_GROUPS.map((group) => (
             <div key={group.id} className="space-y-1">
               <div className="px-2.5 text-[10px] font-mono uppercase tracking-wider text-sidebar-foreground/40 font-semibold">
-                {group.label}
+                {group.mobileLabel}
               </div>
               <div className="space-y-0.5">
                 {group.items.map((item) => {

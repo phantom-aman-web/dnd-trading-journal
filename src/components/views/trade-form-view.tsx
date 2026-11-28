@@ -115,6 +115,12 @@ import {
   distanceInUnits,
   type InstrumentDef,
 } from "@/lib/instrument-catalog";
+import {
+  TelegramPostComposer,
+  type TelegramPostDraftValue,
+  type ComposerMediaItem,
+} from "@/components/telegram/telegram-post-composer";
+import type { FormatterTradeInput } from "@/lib/telegram/formatter";
 
 /* ------------------------------------------------------------------ */
 /* Constants                                                           */
@@ -313,6 +319,59 @@ export function TradeFormView() {
     enabled: !!editingId,
   });
 
+  const { data: telegramSettingsData } = useQuery({
+    queryKey: ["telegram-settings"],
+    queryFn: async () => {
+      const res = await fetch("/api/telegram/settings", { cache: "no-store" });
+      if (!res.ok) return null;
+      return res.json();
+    },
+  });
+
+  const { data: existingTelegramPostData } = useQuery({
+    queryKey: ["telegram-trade-post", editingId],
+    queryFn: async () => {
+      const res = await fetch(`/api/telegram/trade-post?tradeId=${editingId}`, { cache: "no-store" });
+      if (!res.ok) return null;
+      return res.json();
+    },
+    enabled: !!editingId,
+  });
+
+  const tgConnectedAndVerified = Boolean(
+    telegramSettingsData?.connection?.channelConfigured &&
+      telegramSettingsData?.connection?.channelVerified,
+  );
+  const tgChannelTitle: string | null = telegramSettingsData?.connection?.channelTitle ?? null;
+  const tgAutoPublishDefault = Boolean(
+    telegramSettingsData?.publishing?.enabled &&
+      telegramSettingsData?.connection?.canPublishTrades,
+  );
+
+  // Respect saved/default auto-publish preference only for fresh unsaved trades unless user toggled manually.
+  useEffect(() => {
+    if (editingId) return;
+    if (telegramToggleTouchedRef.current) return;
+    if (tgAutoPublishDefault) {
+      setPublishToTelegram(true);
+    }
+  }, [editingId, tgAutoPublishDefault]);
+
+  // Hydrate existing saved/draft Telegram post when editing a trade.
+  useEffect(() => {
+    const saved = existingTelegramPostData?.post;
+    if (!editingId || !saved) return;
+    if (telegramToggleTouchedRef.current) return;
+    const savedIds = Array.isArray(saved.selectedMediaIds) ? saved.selectedMediaIds : [];
+    for (const mid of savedIds) knownUploadedMediaIdsRef.current.add(mid);
+    setTelegramPost({
+      messageText: typeof saved.messageText === "string" ? saved.messageText : "",
+      parseMode: saved.parseMode === "HTML" ? "HTML" : "plain",
+      selectedMediaIds: savedIds,
+      templateId: typeof saved.templateId === "string" ? saved.templateId : null,
+    });
+  }, [editingId, existingTelegramPostData]);
+
   /* ---------- Form state ---------- */
   const today = new Date();
   const [form, setForm] = useState<any>({
@@ -373,7 +432,16 @@ export function TradeFormView() {
   const [entryMode, setEntryMode] = useState<"quick" | "advanced">(editingId ? "advanced" : "quick");
   const [activeStep, setActiveStep] = useState<StepKey>("trade-info");
   const [saving, setSaving] = useState(false);
-  const [publishToTelegram, setPublishToTelegram] = useState(true);
+  const [publishToTelegram, setPublishToTelegram] = useState(false);
+  const [telegramPost, setTelegramPost] = useState<TelegramPostDraftValue>({
+    messageText: "",
+    parseMode: "plain",
+    selectedMediaIds: [],
+    templateId: null,
+  });
+  const telegramToggleTouchedRef = useRef(false);
+  const knownUploadedMediaIdsRef = useRef<Set<string>>(new Set());
+  const quickMediaInputRef = useRef<HTMLInputElement>(null);
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [autosaveState, setAutosaveState] = useState<"idle" | "saving" | "saved" | "error">("idle");
   const [lastSavedAt, setLastSavedAt] = useState<Date | null>(null);
@@ -772,6 +840,8 @@ export function TradeFormView() {
           ...form,
           entryMode,
           activeStep,
+          publishToTelegram,
+          telegramPost,
           _savedAt: new Date().toISOString(),
         };
         const key = getDraftKey(meta?.user?.id, editingId);
@@ -783,7 +853,7 @@ export function TradeFormView() {
       }
     }, 600);
     return () => clearTimeout(t);
-  }, [form, entryMode, activeStep, editingId, meta?.user?.id]);
+  }, [form, entryMode, activeStep, publishToTelegram, telegramPost, editingId, meta?.user?.id]);
 
   // Restore draft on mount (new trades only).
   useEffect(() => {
@@ -811,6 +881,22 @@ export function TradeFormView() {
       if (parsed.activeStep) {
         setActiveStep(parsed.activeStep);
       }
+      if (typeof parsed.publishToTelegram === "boolean") {
+        telegramToggleTouchedRef.current = true;
+        setPublishToTelegram(parsed.publishToTelegram);
+      }
+      if (parsed.telegramPost && typeof parsed.telegramPost === "object") {
+        const restoredMedia = Array.isArray(parsed.telegramPost.selectedMediaIds)
+          ? parsed.telegramPost.selectedMediaIds.filter((x: unknown): x is string => typeof x === "string")
+          : [];
+        for (const mid of restoredMedia) knownUploadedMediaIdsRef.current.add(mid);
+        setTelegramPost({
+          messageText: typeof parsed.telegramPost.messageText === "string" ? parsed.telegramPost.messageText : "",
+          parseMode: parsed.telegramPost.parseMode === "HTML" ? "HTML" : "plain",
+          selectedMediaIds: restoredMedia,
+          templateId: typeof parsed.telegramPost.templateId === "string" ? parsed.telegramPost.templateId : null,
+        });
+      }
       const timeStr = parsed._savedAt
         ? new Date(parsed._savedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
         : undefined;
@@ -835,6 +921,15 @@ export function TradeFormView() {
     setRestoredDraftInfo(null);
     setLastSavedAt(null);
     setAutosaveState("idle");
+    telegramToggleTouchedRef.current = false;
+    setPublishToTelegram(tgAutoPublishDefault);
+    knownUploadedMediaIdsRef.current = new Set();
+    setTelegramPost({
+      messageText: "",
+      parseMode: "plain",
+      selectedMediaIds: [],
+      templateId: null,
+    });
     const curToday = new Date();
     const defaultAcc = accounts.find((a: any) => a.isDefault) ?? accounts[0];
     setForm({
@@ -1364,6 +1459,201 @@ export function TradeFormView() {
     });
   }, [form, riskAmountDollars, balanceCents]);
 
+  /* ---------- Live Telegram Composer Model & Media Sync ---------- */
+  const composerFormatterInput = useMemo<FormatterTradeInput>(() => {
+    const selectedStrategy = strategies.find((s: any) => s.id === form.strategyId);
+    const isClosedStatus = form.status === "closed";
+    const entryIso =
+      form.tradeDate && form.tradeTime
+        ? new Date(`${form.tradeDate}T${form.tradeTime}`).toISOString()
+        : null;
+    return {
+      instrumentSymbol: normalizeSymbol(form.instrumentSymbol || "SYMBOL"),
+      direction: form.direction,
+      status: form.status,
+      market: selectedInstrument?.market ?? null,
+      session: form.session,
+      timeframe: form.timeframe,
+      entryPriceAvg: effEntry || null,
+      exitPriceAvg: isClosedStatus ? effTarget || null : null,
+      plannedEntryPrice: form.plannedEntryPrice || null,
+      plannedStopPrice: form.plannedStopPrice || null,
+      plannedTargetPrice: form.plannedTargetPrice || null,
+      plannedRiskPct: form.riskPct || null,
+      plannedRiskAmountCents: riskAmountDollars != null ? Math.round(riskAmountDollars * 100) : null,
+      plannedRR: plannedRR != null ? plannedRR.toFixed(2) : null,
+      actualR: isClosedStatus
+        ? (quickMetrics?.actualR ??
+            (planAdherencePreview?.actualRR != null ? String(Number(planAdherencePreview.actualRR).toFixed(2)) : null))
+        : null,
+      netPnlCents: isClosedStatus
+        ? (quickMetrics?.convertedNetPnlCents ?? quickMetrics?.netPnlNativeCents ?? null)
+        : null,
+      positionSize: effLot || null,
+      accountName: account?.name ?? null,
+      accountCurrency,
+      strategyName: selectedStrategy?.name ?? null,
+      setupGrade: form.strategyId && checklistItems.length > 0 ? evaluation.grade : null,
+      setupScore: form.strategyId && checklistItems.length > 0 ? String(evaluation.score) : null,
+      entryTime: entryIso,
+      exitTime: isClosedStatus ? entryIso : null,
+      notes: form.notes || null,
+      lessons: form.lessons || null,
+      tags: Array.isArray(form.tags) ? form.tags : [],
+    };
+  }, [
+    strategies,
+    form.strategyId,
+    form.status,
+    form.tradeDate,
+    form.tradeTime,
+    form.instrumentSymbol,
+    form.direction,
+    form.session,
+    form.timeframe,
+    form.plannedEntryPrice,
+    form.plannedStopPrice,
+    form.plannedTargetPrice,
+    form.riskPct,
+    form.notes,
+    form.lessons,
+    form.tags,
+    form.checklistAnswers,
+    selectedInstrument,
+    effEntry,
+    effTarget,
+    effLot,
+    riskAmountDollars,
+    plannedRR,
+    planAdherencePreview,
+    quickMetrics,
+    account,
+    accountCurrency,
+    checklistItems,
+    evaluation,
+  ]);
+
+  const composerAvailableMedia = useMemo<ComposerMediaItem[]>(() => {
+    const items = (form.uploadedMedia || []).filter((m: any) => m?.id && m?.status !== "failed");
+    return items.map((m: any) => ({
+      id: String(m.id),
+      filename: String(m.filename || "Screenshot"),
+      category: m.category || m.stage || null,
+      timeframe: m.timeframe || null,
+      caption: m.caption || null,
+      previewUrl: m.url || undefined,
+      uploading: m.status === "uploading",
+    }));
+  }, [form.uploadedMedia]);
+
+  // Automatically include newly uploaded screenshots in Telegram post selection unless user explicitly excluded them.
+  useEffect(() => {
+    const validIds = composerAvailableMedia.map((m) => m.id);
+    if (validIds.length === 0) return;
+
+    const validSet = new Set(validIds);
+    const newlyUploaded = validIds.filter((id) => !knownUploadedMediaIdsRef.current.has(id));
+    for (const id of validIds) knownUploadedMediaIdsRef.current.add(id);
+
+    setTelegramPost((prev) => {
+      const pruned = prev.selectedMediaIds.filter((id) => validSet.has(id));
+      const nextIds = newlyUploaded.length > 0 ? [...pruned, ...newlyUploaded.filter((id) => !pruned.includes(id))] : pruned;
+      if (
+        nextIds.length === prev.selectedMediaIds.length &&
+        nextIds.every((id, idx) => id === prev.selectedMediaIds[idx])
+      ) {
+        return prev;
+      }
+      return { ...prev, selectedMediaIds: nextIds };
+    });
+  }, [composerAvailableMedia]);
+
+  function renderTelegramPublishSection() {
+    return (
+      <div className="rounded-lg border border-border bg-card/80 p-3.5 sm:p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-start gap-2.5 min-w-0">
+            <div className="h-8 w-8 rounded-md bg-primary/10 text-primary flex items-center justify-center shrink-0 mt-0.5">
+              <Send className="h-4 w-4" />
+            </div>
+            <div className="space-y-0.5 min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <label
+                  htmlFor="publish-telegram-toggle"
+                  className="text-sm font-semibold text-foreground cursor-pointer"
+                >
+                  Post this trade to Telegram
+                </label>
+                {tgConnectedAndVerified ? (
+                  <Badge variant="outline" className="text-[11px]">
+                    {tgChannelTitle ? tgChannelTitle : "Channel verified"}
+                  </Badge>
+                ) : (
+                  <Badge variant="secondary" className="text-[11px]">
+                    No channel verified
+                  </Badge>
+                )}
+              </div>
+              <p className="text-xs text-muted-foreground">
+                {publishToTelegram
+                  ? "Compose your Telegram post and choose screenshots below. Delivery runs right after the trade is saved."
+                  : "Enable to customize the exact message and screenshots published to Telegram when you save this trade."}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <input
+              ref={quickMediaInputRef}
+              type="file"
+              accept={ACCEPTED_MEDIA}
+              multiple
+              className="hidden"
+              onChange={(e) => {
+                if (e.target.files) handleFileUpload(e.target.files);
+                e.target.value = "";
+              }}
+            />
+            {publishToTelegram && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-8 text-xs gap-1.5"
+                onClick={() => quickMediaInputRef.current?.click()}
+              >
+                <Upload className="h-3.5 w-3.5" />
+                Attach Image
+              </Button>
+            )}
+            <Switch
+              id="publish-telegram-toggle"
+              checked={publishToTelegram}
+              onCheckedChange={(checked) => {
+                telegramToggleTouchedRef.current = true;
+                setPublishToTelegram(checked);
+              }}
+            />
+          </div>
+        </div>
+
+        {publishToTelegram && (
+          <div className="pt-2 border-t border-border/70">
+            <TelegramPostComposer
+              value={telegramPost}
+              onChange={setTelegramPost}
+              formatterInput={composerFormatterInput}
+              availableMedia={composerAvailableMedia}
+              integrationConnected={tgConnectedAndVerified}
+              channelTitle={tgChannelTitle}
+              onOpenTelegramSettings={() => navigate("settings", { tab: "telegram" })}
+            />
+          </div>
+        )}
+      </div>
+    );
+  }
+
   /* ---------- Submit ---------- */
 
   async function submit(asDraft: boolean = false) {
@@ -1460,8 +1750,25 @@ export function TradeFormView() {
         }
       }
 
+      const telegramRequestId = !asDraft && publishToTelegram ? uid() + "-" + Date.now() : undefined;
+      const shouldSendCustomPost =
+        Boolean(telegramPost.messageText.trim()) ||
+        telegramPost.selectedMediaIds.length > 0 ||
+        Boolean(telegramPost.templateId);
+
       const payload: any = {
-        publishToTelegram,
+        publishToTelegram: asDraft ? false : publishToTelegram,
+        ...(telegramRequestId ? { telegramRequestId } : {}),
+        ...(publishToTelegram || (asDraft && shouldSendCustomPost)
+          ? {
+              telegramPost: {
+                messageText: telegramPost.messageText,
+                parseMode: telegramPost.parseMode,
+                selectedMediaIds: telegramPost.selectedMediaIds,
+                templateId: telegramPost.templateId,
+              },
+            }
+          : {}),
         accountId: form.accountId,
         instrumentSymbol: normalizeSymbol(form.instrumentSymbol),
         // Derive market from the static catalog when possible (covers
@@ -1544,7 +1851,120 @@ export function TradeFormView() {
         mediaIds,
       };
 
-      // 1. Generate temp ID and apply optimistic cache update immediately
+      // Synchronous save-then-publish path when Telegram publishing is ON:
+      // Ensures validation failures never clear the composed Telegram post and
+      // immediately surfaces exact Telegram delivery status after trade persistence.
+      if (publishToTelegram && !asDraft) {
+        if (deletedMediaIds.length > 0) {
+          Promise.allSettled(
+            deletedMediaIds.map((delId) => fetch(`/api/media/${delId}`, { method: "DELETE" })),
+          ).catch(() => {});
+        }
+
+        const url = editingId ? `/api/trades/${editingId}` : "/api/trades";
+        const method = editingId ? "PATCH" : "POST";
+        const res = await fetch(url, {
+          method,
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payloadWithMedia),
+        });
+
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          toast.error(data?.error ?? "Failed to save trade. Your Telegram draft was preserved.");
+          setSaving(false);
+          return;
+        }
+
+        const targetTradeId = editingId || data?.id;
+        if (params?.watchlistId && targetTradeId) {
+          fetch(`/api/watchlist-outcomes/${params.watchlistId}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ convertedTradeId: targetTradeId, status: "triggered" }),
+          }).catch(() => {});
+        }
+
+        if (form.uploadedMedia?.length > 0 && targetTradeId) {
+          Promise.allSettled(
+            form.uploadedMedia
+              .filter((m: any) => m.id && m.status !== "failed")
+              .map(async (m: any) => {
+                const patchBody: any = { tradeId: targetTradeId };
+                if (m.caption !== undefined && m.caption !== null) patchBody.caption = m.caption;
+                if (m.timeframe) patchBody.timeframe = m.timeframe;
+                await fetch(`/api/media/${m.id}`, {
+                  method: "PATCH",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify(patchBody),
+                }).catch(() => {});
+
+                if (Array.isArray(m.annotations) && m.annotations.length > 0) {
+                  await fetch(`/api/media/${m.id}`, {
+                    method: "PUT",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                      action: "setAnnotations",
+                      annotations: m.annotations.map((a: ImageAnnotation) => ({
+                        kind: a.kind,
+                        payload: { x1: a.x1, y1: a.y1, x2: a.x2, y2: a.y2, text: a.text, color: a.color },
+                      })),
+                    }),
+                  }).catch(() => {});
+                }
+              }),
+          ).catch(() => {});
+        }
+
+        const tgStatus = data?.telegramStatus;
+        if (tgStatus?.status === "published") {
+          toast.success(tgStatus.message || "Trade saved and published to Telegram.");
+        } else if (tgStatus?.status === "queued") {
+          toast.success(tgStatus.message || "Trade saved and Telegram post queued.");
+        } else if (
+          tgStatus?.status === "not_connected" ||
+          tgStatus?.status === "partial_failed" ||
+          tgStatus?.status === "failed"
+        ) {
+          toast.warning(tgStatus.message || "Trade saved, but Telegram delivery needs attention.");
+        } else if (tgStatus?.status === "skipped_empty") {
+          toast.success("Trade saved (no Telegram content or screenshots selected).");
+        } else {
+          toast.success("Trade saved.");
+        }
+
+        try {
+          const draftKey = getDraftKey(meta?.user?.id, editingId);
+          localStorage.removeItem(draftKey);
+          const legacyUserKey = `${DRAFT_KEY_PREFIX}-${meta?.user?.id || "local"}`;
+          localStorage.removeItem(legacyUserKey);
+          localStorage.removeItem("dnd-trade-draft-5step");
+        } catch {}
+
+        setDeletedMediaIds([]);
+        setSaving(false);
+
+        await Promise.all([
+          qc.invalidateQueries({ queryKey: ["trade", targetTradeId] }),
+          qc.invalidateQueries({ queryKey: ["trade"] }),
+          qc.invalidateQueries({ queryKey: ["trades"] }),
+          qc.invalidateQueries({ queryKey: ["dashboard"] }),
+          qc.invalidateQueries({ queryKey: ["analytics"] }),
+          qc.invalidateQueries({ queryKey: ["calendar"] }),
+          qc.invalidateQueries({ queryKey: ["prop-challenges"] }),
+          qc.invalidateQueries({ queryKey: ["telegram-trade-post", targetTradeId] }),
+          qc.invalidateQueries({ queryKey: ["me"] }),
+        ]);
+
+        if (editingId) {
+          navigate("tradeDetail", { id: editingId });
+        } else {
+          navigate("tradesLog");
+        }
+        return;
+      }
+
+      // 1. Generate temp ID and apply optimistic cache update immediately (Telegram OFF or Draft save)
       const tempId = !editingId ? generateTempId("trade") : null;
       const prevTradeDetail = editingId ? qc.getQueryData(["trade", editingId]) : null;
 
@@ -2156,6 +2576,8 @@ export function TradeFormView() {
               className="resize-none text-sm"
             />
           </div>
+
+          {renderTelegramPublishSection()}
 
           {/* Footer Actions */}
           <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-2">
@@ -4213,6 +4635,8 @@ export function TradeFormView() {
               </div>
             )}
 
+            {renderTelegramPublishSection()}
+
             {/* Confirmation verification status */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-3 border-t border-border text-xs text-muted-foreground">
               <span className="flex items-center gap-1.5">
@@ -4253,18 +4677,6 @@ export function TradeFormView() {
           </Button>
         ) : (
           <div className="flex items-center gap-2">
-            <div className="hidden sm:flex items-center gap-1.5 px-2 py-1 rounded bg-muted/30 border border-border/40 text-xs text-muted-foreground mr-1">
-              <Switch
-                id="publish-telegram-toggle"
-                checked={publishToTelegram}
-                onCheckedChange={setPublishToTelegram}
-                className="scale-75"
-              />
-              <label htmlFor="publish-telegram-toggle" className="cursor-pointer hover:text-foreground flex items-center gap-1">
-                <Send className="h-3 w-3 text-sky-500" />
-                <span>Telegram</span>
-              </label>
-            </div>
             <Button
               type="button"
               variant="outline"

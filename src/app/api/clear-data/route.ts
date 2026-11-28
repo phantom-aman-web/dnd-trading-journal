@@ -1,55 +1,66 @@
 import { NextRequest } from "next/server";
-import { db } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { ok, toApiError } from "@/lib/api";
-import { auditForUser } from "@/lib/audit";
+import {
+  clearUserWorkspaceData,
+  retryPendingStorageCleanup,
+  verifyUserWorkspaceCleared,
+} from "@/lib/user-data-deletion";
+
+/**
+ * GET /api/clear-data
+ * Returns current workspace clearance verification status and any pending file cleanups.
+ */
+export async function GET() {
+  let user;
+  try {
+    user = await requireUser();
+  } catch (e) {
+    return toApiError(e);
+  }
+
+  const verification = await verifyUserWorkspaceCleared(user.id);
+  return ok(verification);
+}
 
 /**
  * DELETE /api/clear-data
  *
- * Permanently deletes ALL user data (trades, strategies, accounts, media,
- * instruments, tags, daily plans, reviews, action items, goals, etc.)
- * while preserving the User account itself and LegalAcceptance records.
- *
- * This is a destructive, irreversible operation.
+ * Permanently deletes ALL user-owned workspace application data and stored files
+ * while preserving the User authentication identity and LegalAcceptance records.
+ * Verifies zero remaining workspace records and tracks any failed storage cleanup.
  */
-export async function DELETE(req: NextRequest) {
+export async function DELETE(_req: NextRequest) {
   let user;
-  try { user = await requireUser(); } catch (e) { return toApiError(e); }
+  try {
+    user = await requireUser();
+  } catch (e) {
+    return toApiError(e);
+  }
 
-  // Delete in dependency order (children first, parents last).
-  // TradeMedia and TradeChecklistEvaluation cascade from Trade, but
-  // we delete explicitly to be safe with SQLite.
-  await db.tradeChecklistEvaluation.deleteMany({ where: { trade: { userId: user.id } } });
-  await db.tradeExecution.deleteMany({ where: { trade: { userId: user.id } } });
-  await db.tradeTarget.deleteMany({ where: { trade: { userId: user.id } } });
-  await db.mediaAnnotation.deleteMany({ where: { media: { userId: user.id } } });
-  await db.tradeMedia.deleteMany({ where: { userId: user.id } });
-  await db.trade.deleteMany({ where: { userId: user.id } });
+  const result = await clearUserWorkspaceData(user.id);
+  return ok({
+    cleared: result.verified,
+    partial: !result.verified,
+    ...result,
+  });
+}
 
-  await db.strategyVersion.deleteMany({ where: { strategy: { userId: user.id } } });
-  await db.strategyExperiment.deleteMany({ where: { strategy: { userId: user.id } } });
-  await db.strategy.deleteMany({ where: { userId: user.id } });
+/**
+ * POST /api/clear-data
+ * Retries any previously failed storage cleanup objects for the authenticated user.
+ */
+export async function POST() {
+  let user;
+  try {
+    user = await requireUser();
+  } catch (e) {
+    return toApiError(e);
+  }
 
-  await db.checklistVersion.deleteMany({ where: { checklist: { userId: user.id } } });
-  await db.checklistConfig.deleteMany({ where: { userId: user.id } });
-
-  await db.instrument.deleteMany({ where: { userId: user.id } });
-  await db.tag.deleteMany({ where: { userId: user.id } });
-  await db.goal.deleteMany({ where: { userId: user.id } });
-  await db.notification.deleteMany({ where: { userId: user.id } });
-
-  await db.importRow.deleteMany({ where: { import: { userId: user.id } } });
-  await db.import.deleteMany({ where: { userId: user.id } });
-  await db.backup.deleteMany({ where: { userId: user.id } });
-
-  await db.tradingAccount.deleteMany({ where: { userId: user.id } });
-
-  // Reset analytics cache.
-  await db.analyticsCache.deleteMany({ where: { userId: user.id } });
-
-  // Audit the clear.
-  await auditForUser(user.id, "user.clear_data", "user", user.id);
-
-  return ok({ cleared: true });
+  const retryResult = await retryPendingStorageCleanup(user.id);
+  return ok({
+    cleared: retryResult.verified,
+    ...retryResult,
+  });
 }

@@ -36,6 +36,7 @@ import {
   ArrowDown,
   ArrowUpDown,
   SlidersHorizontal,
+  Send,
 } from "lucide-react";
 import {
   Sheet,
@@ -59,7 +60,9 @@ import { ExecuteTradeModal } from "@/components/trade/execute-trade-modal";
 import { SavedFilterPresets, type FilterState } from "@/components/trades/saved-filter-presets";
 import { useWorkspaceStore } from "@/lib/workspace-store";
 import { usePrivacyStore, maskSignedCents } from "@/lib/privacy-store";
+import { resolveTradesLogTab, type TradesLogTab } from "@/lib/trades-log-tabs";
 import { ObservationDetailDialog } from "@/components/no-trades/observation-detail-dialog";
+import { TradeTelegramComposerDialog } from "@/components/telegram/trade-telegram-composer-dialog";
 import { isSyntheticSampleTrade } from "@/lib/prop-firm-engine";
 
 /* ------------------------------------------------------------------ */
@@ -235,9 +238,7 @@ export function TradesLogView() {
   }, [params.accountId, selectedAccountId, setSelectedAccountId]);
   const { isFavorite, toggleFavorite, favoriteCount } = useFavorites();
   const isPrivate = usePrivacyStore((s) => s.isPrivate);
-  const [entryTab, setEntryTab] = useState<"all" | "trades" | "observations" | "favorites">(
-    params.tab === "observations" ? "observations" : params.favorites === "1" ? "favorites" : "all"
-  );
+  const [entryTab, setEntryTab] = useState<TradesLogTab>(() => resolveTradesLogTab(params));
   const [selectedObservation, setSelectedObservation] = useState<any | null>(null);
   const [observationModalOpen, setObservationModalOpen] = useState(false);
   const [setupFilter, setSetupFilter] = useState<string>(params.strategyId || "all");
@@ -252,6 +253,7 @@ export function TradesLogView() {
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
   const [closeTradeId, setCloseTradeId] = useState<string | null>(null);
   const [executeTradeId, setExecuteTradeId] = useState<string | null>(null);
+  const [telegramComposerTradeId, setTelegramComposerTradeId] = useState<string | null>(null);
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState<boolean>(false);
 
   function toggleSort(col: string) {
@@ -298,8 +300,11 @@ export function TradesLogView() {
     if (params.tab === "observations") {
       setEntryTab("observations");
       setPage(1);
-    } else if (params.favorites === "1") {
+    } else if (params.favorites === "1" || params.tab === "favorites") {
       setEntryTab("favorites");
+      setPage(1);
+    } else if (params.tab === "trades" || params.tab === "all") {
+      setEntryTab("trades");
       setPage(1);
     }
   }, [params.symbol, params.search, params.strategyId, params.direction, params.outcome, params.favorites, params.tab]);
@@ -382,7 +387,7 @@ export function TradesLogView() {
 
   const allEntries: UnifiedEntry[] = useMemo(() => {
     const list: UnifiedEntry[] = [];
-    if (entryTab === "all" || entryTab === "trades" || entryTab === "favorites") {
+    if (entryTab === "trades" || entryTab === "favorites") {
       trades.forEach((t) => {
         if (entryTab === "favorites" && !isFavorite(t.id)) return;
         list.push({
@@ -392,8 +397,7 @@ export function TradesLogView() {
           timestamp: new Date(t.entryTime || (t as any).createdAt || 0).getTime(),
         });
       });
-    }
-    if (entryTab === "all" || entryTab === "observations") {
+    } else if (entryTab === "observations") {
       observations.forEach((o) => {
         list.push({
           kind: "observation",
@@ -407,13 +411,11 @@ export function TradesLogView() {
   }, [trades, observations, entryTab, isFavorite]);
 
   const effectiveTotal =
-    entryTab === "all"
-      ? totalTrades + totalObservations
-      : entryTab === "trades"
-        ? totalTrades
-        : entryTab === "observations"
-          ? totalObservations
-          : favoriteCount;
+    entryTab === "trades"
+      ? totalTrades
+      : entryTab === "observations"
+        ? totalObservations
+        : favoriteCount;
 
   const totalPages: number = Math.max(1, Math.ceil(effectiveTotal / pageSize));
 
@@ -627,28 +629,8 @@ export function TradesLogView() {
         </div>
       </div>
 
-      {/* Segment Tabs: All Entries, Executed Trades, Observations, Favorite Trades */}
+      {/* Segment Tabs: Executed Trades (default), Observations, Favorites */}
       <div className="flex items-center gap-1.5 sm:gap-2 border-b border-border pb-2 overflow-x-auto no-scrollbar">
-        <button
-          type="button"
-          onClick={() => {
-            setEntryTab("all");
-            setPage(1);
-          }}
-          className={cn(
-            "flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs sm:text-sm font-medium transition-colors shrink-0",
-            entryTab === "all"
-              ? "bg-primary text-primary-foreground font-semibold shadow-xs"
-              : "text-muted-foreground hover:text-foreground hover:bg-muted"
-          )}
-        >
-          <BookOpen className="h-3.5 w-3.5" />
-          <span>All Entries</span>
-          <span className="text-[10px] font-mono opacity-80">
-            ({tradesLoading || noTradesLoading ? "—" : totalTrades + totalObservations})
-          </span>
-        </button>
-
         <button
           type="button"
           onClick={() => {
@@ -662,6 +644,7 @@ export function TradesLogView() {
               : "text-muted-foreground hover:text-foreground hover:bg-muted"
           )}
         >
+          <BookOpen className="h-3.5 w-3.5" />
           <span>Executed Trades</span>
           <span className="text-[10px] font-mono opacity-80">
             ({tradesLoading ? "—" : totalTrades})
@@ -1042,7 +1025,7 @@ export function TradesLogView() {
         {/* Count + clear */}
         <div className="flex items-center justify-between mt-3 pt-3 border-t border-border">
           <div className="text-sm text-muted-foreground">
-            {tradesLoading || (entryTab === "all" && noTradesLoading) ? (
+            {(entryTab === "observations" ? noTradesLoading : tradesLoading) ? (
               <span className="flex items-center gap-2">
                 <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />
                 <span>Loading entries...</span>
@@ -1053,7 +1036,7 @@ export function TradesLogView() {
                 <span className="font-semibold text-foreground tabular-nums">{startTradeIndex}–{endTradeIndex}</span>{" "}
                 of{" "}
                 <span className="font-semibold text-foreground tabular-nums">{effectiveTotal}</span>{" "}
-                {entryTab === "observations" ? "observations" : "entries"}
+                {entryTab === "observations" ? "observations" : entryTab === "favorites" ? "favorites" : "executed trades"}
               </p>
             )}
           </div>
@@ -1069,7 +1052,7 @@ export function TradesLogView() {
       </div>
 
       {/* Table */}
-      {(tradesLoading || (entryTab === "all" && noTradesLoading)) ? (
+      {(entryTab === "observations" ? noTradesLoading : tradesLoading) ? (
         <Skeleton className="h-96 w-full rounded-xl" />
       ) : allEntries.length === 0 ? (
         entryTab === "favorites" ? (
@@ -1081,8 +1064,8 @@ export function TradesLogView() {
             <p className="text-xs text-muted-foreground max-w-sm mx-auto">
               You haven't bookmarked any trades yet. Click the star icon on any trade in the log to pin and quickly access your best executions here.
             </p>
-            <Button variant="outline" size="sm" onClick={() => setEntryTab("all")} className="mt-2">
-              Browse All Entries
+            <Button variant="outline" size="sm" onClick={() => setEntryTab("trades")} className="mt-2">
+              Browse Executed Trades
             </Button>
           </div>
         ) : entryTab === "observations" ? (
@@ -1254,6 +1237,19 @@ export function TradesLogView() {
                           >
                             {isPrivate ? "••••••" : formatR(t.actualR)}
                           </span>
+                        )}
+                        {!t.isDraft && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setTelegramComposerTradeId(t.id);
+                            }}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-border bg-background hover:bg-muted text-[10px] font-medium text-primary"
+                            title="Compose custom Telegram post"
+                          >
+                            <Send className="h-3 w-3" /> Telegram
+                          </button>
                         )}
                         <ChevronRight className="h-4 w-4 text-muted-foreground/60" />
                       </div>
@@ -1525,6 +1521,21 @@ export function TradesLogView() {
                                 Close
                               </Button>
                             )}
+                            {!t.isDraft && (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                className="h-7 px-2 text-[11px] font-medium text-primary hover:bg-primary/10"
+                                title="Publish to Telegram"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setTelegramComposerTradeId(t.id);
+                                }}
+                              >
+                                <Send className="h-3 w-3 mr-1" />
+                                Telegram
+                              </Button>
+                            )}
                             <span className="inline-flex items-center text-muted-foreground/70">
                               <ChevronRight className="h-4 w-4" />
                             </span>
@@ -1547,8 +1558,8 @@ export function TradesLogView() {
                   {startTradeIndex}–{endTradeIndex}
                 </span>{" "}
                 of{" "}
-                <span className="font-semibold text-foreground tabular-nums">{totalTrades}</span>{" "}
-                trades
+                <span className="font-semibold text-foreground tabular-nums">{effectiveTotal}</span>{" "}
+                {entryTab === "observations" ? "observations" : entryTab === "favorites" ? "favorites" : "trades"}
               </span>
 
               {/* Page size selector */}
@@ -1719,6 +1730,12 @@ export function TradesLogView() {
       <ExecuteTradeModal
         tradeId={executeTradeId}
         onClose={() => setExecuteTradeId(null)}
+      />
+
+      {/* Custom Per-Trade Telegram Post Composer */}
+      <TradeTelegramComposerDialog
+        tradeId={telegramComposerTradeId}
+        onClose={() => setTelegramComposerTradeId(null)}
       />
     </div>
   );

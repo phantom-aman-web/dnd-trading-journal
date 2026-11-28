@@ -2,6 +2,7 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   output: "standalone",
+  serverExternalPackages: ["tesseract.js"],
   devIndicators: false,
   typescript: {
     ignoreBuildErrors: false,

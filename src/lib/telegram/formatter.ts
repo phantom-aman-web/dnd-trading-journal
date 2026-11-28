@@ -705,3 +705,183 @@ export function formatTradingTodoReminderMessage(
     replyMarkup,
   };
 }
+
+// ---------------------------------------------------------------------------
+// Custom Per-Trade Composer Placeholder Engine & Optional Starter Templates
+// ---------------------------------------------------------------------------
+
+export interface ComposerPlaceholderDefinition {
+  key: string;
+  token: string;
+  label: string;
+}
+
+export const TRADE_PLACEHOLDERS: ComposerPlaceholderDefinition[] = [
+  { key: "symbol", token: "{{symbol}}", label: "Symbol" },
+  { key: "asset", token: "{{asset}}", label: "Asset / Market" },
+  { key: "direction", token: "{{direction}}", label: "Direction" },
+  { key: "account", token: "{{account}}", label: "Account" },
+  { key: "entry", token: "{{entry}}", label: "Entry Price" },
+  { key: "stop_loss", token: "{{stop_loss}}", label: "Stop Loss" },
+  { key: "take_profit", token: "{{take_profit}}", label: "Take Profit" },
+  { key: "position_size", token: "{{position_size}}", label: "Position Size" },
+  { key: "risk_percent", token: "{{risk_percent}}", label: "Risk %" },
+  { key: "risk_reward", token: "{{risk_reward}}", label: "R:R" },
+  { key: "session", token: "{{session}}", label: "Session" },
+  { key: "strategy", token: "{{strategy}}", label: "Strategy" },
+  { key: "opened_at", token: "{{opened_at}}", label: "Opened Time" },
+  { key: "closed_at", token: "{{closed_at}}", label: "Closed Time" },
+  { key: "result", token: "{{result}}", label: "Outcome" },
+  { key: "net_pnl", token: "{{net_pnl}}", label: "Net P&L" },
+  { key: "r_multiple", token: "{{r_multiple}}", label: "R Multiple" },
+  { key: "notes", token: "{{notes}}", label: "Trade Notes" },
+];
+
+export const BUILT_IN_COMPOSER_TEMPLATES: Array<{
+  id: string;
+  name: string;
+  description: string;
+  parseMode: "plain" | "HTML";
+  content: string;
+}> = [
+  {
+    id: "builtin_new_trade",
+    name: "New Trade Setup",
+    description: "Clean entry, SL/TP & risk summary",
+    parseMode: "HTML",
+    content: [
+      "📊 <b>{{symbol}}</b> ({{direction}})",
+      "• Strategy: {{strategy}}",
+      "• Session: {{session}}",
+      "• Entry: {{entry}} | SL: {{stop_loss}} | TP: {{take_profit}}",
+      "• Risk: {{risk_percent}} | R:R {{risk_reward}}",
+      "",
+      "📝 {{notes}}",
+    ].join("\n"),
+  },
+  {
+    id: "builtin_closure",
+    name: "Trade Closure Recap",
+    description: "Result, Net P&L, R-multiple & takeaway",
+    parseMode: "HTML",
+    content: [
+      "🏁 <b>{{symbol}}</b> — {{result}}",
+      "• Direction: {{direction}} | Account: {{account}}",
+      "• Entry: {{entry}} → Exit / TP: {{take_profit}}",
+      "• Result: {{net_pnl}} ({{r_multiple}})",
+      "",
+      "📝 {{notes}}",
+    ].join("\n"),
+  },
+  {
+    id: "builtin_partial_exit",
+    name: "Partial Exit / Management",
+    description: "Concise update for active position scale-outs",
+    parseMode: "HTML",
+    content: [
+      "✂️ <b>{{symbol}}</b> ({{direction}}) Update",
+      "• Entry: {{entry}} | SL: {{stop_loss}} | TP: {{take_profit}}",
+      "• Realized / Current: {{net_pnl}} ({{r_multiple}})",
+      "",
+      "📝 {{notes}}",
+    ].join("\n"),
+  },
+];
+
+function formatMoneyValue(cents: number | null | undefined, currency?: string | null): string {
+  if (cents == null || !Number.isFinite(cents)) return "";
+  const sym = currency === "EUR" ? "€" : currency === "GBP" ? "£" : "$";
+  const sign = cents > 0 ? "+" : cents < 0 ? "-" : "";
+  const abs = (Math.abs(cents) / 100).toFixed(2);
+  return `${sign}${sym}${abs}`;
+}
+
+function formatDateValue(iso?: string | null): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return String(iso);
+  return d.toISOString().replace("T", " ").slice(0, 16) + " UTC";
+}
+
+export function buildTradePlaceholderValues(trade: FormatterTradeInput): Record<string, string> {
+  const entry = trade.entryPriceAvg ?? trade.plannedEntryPrice;
+  const sl = trade.plannedStopPrice;
+  const tp = trade.exitPriceAvg ?? trade.plannedTargetPrice;
+  const isClosed =
+    trade.status !== "open" &&
+    trade.status !== "planned" &&
+    trade.status !== "cancelled";
+  const riskPct =
+    trade.plannedRiskPct != null && String(trade.plannedRiskPct).trim() !== ""
+      ? `${trade.plannedRiskPct}%`
+      : "";
+  const rMult =
+    isClosed && trade.actualR != null && String(trade.actualR).trim() !== ""
+      ? `${Number(trade.actualR) > 0 ? "+" : ""}${trade.actualR}R`
+      : "";
+  const rr =
+    trade.plannedRR != null && String(trade.plannedRR).trim() !== ""
+      ? `${trade.plannedRR}R`
+      : "";
+
+  return {
+    symbol: String(trade.instrumentSymbol || "").toUpperCase(),
+    asset: String(trade.market || "").toUpperCase(),
+    direction: trade.direction ? trade.direction.toUpperCase() : "",
+    account: trade.accountName ? String(trade.accountName) : "",
+    entry: entry != null ? String(entry) : "",
+    stop_loss: sl != null ? String(sl) : "",
+    take_profit: tp != null ? String(tp) : "",
+    position_size: trade.positionSize != null ? String(trade.positionSize) : "",
+    risk_percent: riskPct,
+    risk_reward: rr,
+    session: trade.session ? String(trade.session).replace(/_/g, " ").toUpperCase() : "",
+    strategy: trade.strategyName ? String(trade.strategyName) : "",
+    opened_at: formatDateValue(trade.entryTime),
+    closed_at: isClosed ? formatDateValue(trade.exitTime) : "",
+    result: trade.status ? String(trade.status).replace(/_/g, " ").toUpperCase() : "",
+    net_pnl: isClosed ? formatMoneyValue(trade.netPnlCents, trade.accountCurrency) : "",
+    r_multiple: rMult,
+    timeframe: trade.timeframe ? String(trade.timeframe) : "",
+    grade: trade.setupGrade ? String(trade.setupGrade) : "",
+    notes: trade.notes ? String(trade.notes).trim() : "",
+  };
+}
+
+/**
+ * Renders a user-composed or template-inserted Telegram post containing `{{placeholder}}` tokens.
+ * When `parseMode === "HTML"`, substituted trade field values are HTML-escaped safely.
+ * Missing fields resolve cleanly to an empty string or fallback without crashing or leaking `undefined`.
+ */
+export function renderMessagePlaceholders(
+  templateText: string,
+  trade: FormatterTradeInput,
+  options: { parseMode?: "plain" | "HTML"; missingFallback?: string } = {}
+): string {
+  const values = buildTradePlaceholderValues(trade);
+  const parseMode = options.parseMode ?? "plain";
+  const fallback = options.missingFallback ?? "";
+
+  return String(templateText || "").replace(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g, (_match, rawKey) => {
+    const key = String(rawKey).toLowerCase();
+    const rawVal = values[key] ?? "";
+    const resolved = rawVal !== "" ? rawVal : fallback;
+    return parseMode === "HTML" ? escapeHtml(resolved) : resolved;
+  });
+}
+
+/**
+ * Sanitizes / normalizes user text for the selected Telegram parseMode.
+ */
+export function prepareOutgoingTelegramText(
+  messageText: string,
+  parseMode: "plain" | "HTML"
+): string {
+  const trimmed = String(messageText || "").trim();
+  if (!trimmed) return "";
+  if (parseMode === "plain") {
+    return trimmed;
+  }
+  return trimmed;
+}
+

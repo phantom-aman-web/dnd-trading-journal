@@ -40,11 +40,20 @@ function notifyFont(f: DndFont) {
   notifyPrefs();
 }
 
+export function normalizeTheme(value: unknown): DndTheme {
+  const s = typeof value === "string" ? value.trim().toLowerCase() : "";
+  if (s === "terminal" || s === "sleek-terminal") return "terminal";
+  if (s === "institutional" || s === "slate" || s === "slate-contrast") return "institutional";
+  return "nordic";
+}
+
 function applyThemeToDOM(t: DndTheme) {
   document.documentElement.setAttribute("data-theme", t);
-  document.documentElement.classList.toggle("dark", t === "terminal" || t === "institutional");
-  // Also set color-scheme so native form controls + scrollbars match.
-  document.documentElement.style.colorScheme = (t === "terminal" || t === "institutional") ? "dark" : "light";
+  // Only Slate Contrast (institutional) uses dark-mode content surfaces;
+  // Sleek Terminal is a hybrid theme (deep teal sidebar + bright white/aqua workspace).
+  const isDarkWorkspace = t === "institutional";
+  document.documentElement.classList.toggle("dark", isDarkWorkspace);
+  document.documentElement.style.colorScheme = isDarkWorkspace ? "dark" : "light";
 }
 
 function applyFontToDOM(f: DndFont) {
@@ -95,8 +104,7 @@ export function useTheme() {
 
   useEffect(() => {
     // Initialize from localStorage on mount
-    const stored = (localStorage.getItem("dnd-theme") as DndTheme) || "nordic";
-    const t: DndTheme = stored === "terminal" || stored === "institutional" ? stored : "nordic";
+    const t = normalizeTheme(localStorage.getItem("dnd-theme"));
     currentTheme = t;
     setThemeState(t);
 
@@ -121,8 +129,7 @@ export function useTheme() {
  */
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
-    const stored = (localStorage.getItem("dnd-theme") as DndTheme) || "nordic";
-    const t: DndTheme = stored === "terminal" || stored === "institutional" ? stored : "nordic";
+    const t = normalizeTheme(localStorage.getItem("dnd-theme"));
     applyThemeToDOM(t);
     notifyTheme(t);
 
@@ -203,16 +210,16 @@ export function setFinancialFont(f: DndFinancialFont) {
 }
 
 export function setTheme(theme: DndTheme) {
+  const canonical = normalizeTheme(theme);
   if (typeof window === "undefined") return;
-  localStorage.setItem("dnd-theme", theme);
-  applyThemeToDOM(theme);
-  notifyTheme(theme);
+  localStorage.setItem("dnd-theme", canonical);
+  applyThemeToDOM(canonical);
+  notifyTheme(canonical);
 }
 
 export function getTheme(): DndTheme {
   if (typeof window === "undefined") return "nordic";
-  const stored = localStorage.getItem("dnd-theme") as DndTheme;
-  return stored === "terminal" || stored === "institutional" ? stored : "nordic";
+  return normalizeTheme(localStorage.getItem("dnd-theme"));
 }
 
 export function setDensity(d: DndDensity) {

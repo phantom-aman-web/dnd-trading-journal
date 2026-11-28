@@ -94,44 +94,65 @@
   --chart-5: #64748B;
 }
 
-/* THEME B: SLEEK TERMINAL (dark technical aesthetic: cyan interaction accent, emerald profit, rose loss) */
-[data-theme="terminal"] {
-  --radius: 0.4rem;
-  --background: #0B0F14;
-  --foreground: #F1F5F9;
-  --card: #192431;
-  --card-foreground: #F1F5F9;
-  --popover: #192431;
-  --popover-foreground: #F1F5F9;
-  --primary: #55C8F2;
-  --primary-foreground: #0B0F14;
-  --secondary: #1F2D3D;
-  --secondary-foreground: #F1F5F9;
-  --muted: #1F2D3D;
-  --muted-foreground: #94A3B8;
-  --accent: #1F2D3D;
-  --accent-foreground: #F1F5F9;
-  --destructive: #FB7185;
+/* THEME B: SLEEK TERMINAL (hybrid light/dark: deep teal #3C6E71 sidebar & primary actions,
+   pure white #FFFFFF cards/tables/inputs, light aqua #BBE6E4 secondary & active states) */
+[data-theme="terminal"],
+[data-theme="sleek-terminal"] {
+  --terminal-canvas: #F3FAFA;
+  --terminal-sidebar: #3C6E71;
+  --terminal-sidebar-foreground: #FFFFFF;
+  --terminal-sidebar-active: #BBE6E4;
+  --terminal-sidebar-active-foreground: #1F4447;
+  --terminal-surface: #FFFFFF;
+  --terminal-surface-subtle: #E9F6F5;
+  --terminal-surface-hover: #F2FAFA;
+  --terminal-border: #CEE4E3;
+  --terminal-text-primary: #1F3F42;
+  --terminal-text-secondary: #3C6E71;
+  --terminal-text-muted: #52797C;
+  --terminal-accent: #BBE6E4;
+  --terminal-accent-soft: #E5F5F4;
+  --terminal-primary-action: #3C6E71;
+  --terminal-primary-action-text: #FFFFFF;
+  --terminal-chart-primary: #3C6E71;
+  --terminal-chart-secondary: #BBE6E4;
+
+  --radius: 0.45rem;
+  --background: var(--terminal-canvas);
+  --foreground: var(--terminal-text-primary);
+  --card: var(--terminal-surface);
+  --card-foreground: var(--terminal-text-primary);
+  --popover: var(--terminal-surface);
+  --popover-foreground: var(--terminal-text-primary);
+  --primary: var(--terminal-primary-action);
+  --primary-foreground: var(--terminal-primary-action-text);
+  --secondary: var(--terminal-surface-subtle);
+  --secondary-foreground: var(--terminal-text-secondary);
+  --muted: var(--terminal-accent-soft);
+  --muted-foreground: var(--terminal-text-muted);
+  --accent: var(--terminal-accent);
+  --accent-foreground: var(--terminal-sidebar-active-foreground);
+  --destructive: #DC2626;
   --destructive-foreground: #FFFFFF;
-  --border: #2E4052;
-  --input: #2E4052;
-  --ring: #55C8F2;
-  --profit: #34D399;
-  --loss: #FB7185;
-  --warning: #F59E0B;
-  --sidebar: #111923;
-  --sidebar-foreground: #F1F5F9;
-  --sidebar-primary: #55C8F2;
-  --sidebar-primary-foreground: #0B0F14;
-  --sidebar-accent: #192431;
-  --sidebar-accent-foreground: #F1F5F9;
-  --sidebar-border: #2E4052;
-  --sidebar-ring: #55C8F2;
-  --chart-1: #55C8F2;
-  --chart-2: #34D399;
-  --chart-3: #FB7185;
-  --chart-4: #F59E0B;
-  --chart-5: #64748B;
+  --border: var(--terminal-border);
+  --input: var(--terminal-border);
+  --ring: var(--terminal-primary-action);
+  --profit: #047857;
+  --loss: #DC2626;
+  --warning: #D97706;
+  --sidebar: var(--terminal-sidebar);
+  --sidebar-foreground: var(--terminal-sidebar-foreground);
+  --sidebar-primary: var(--terminal-accent);
+  --sidebar-primary-foreground: var(--terminal-sidebar-active-foreground);
+  --sidebar-accent: var(--terminal-sidebar-active);
+  --sidebar-accent-foreground: var(--terminal-sidebar-active-foreground);
+  --sidebar-border: #2F595C;
+  --sidebar-ring: var(--terminal-accent);
+  --chart-1: var(--terminal-chart-primary);
+  --chart-2: var(--terminal-chart-secondary);
+  --chart-3: #047857;
+  --chart-4: #D97706;
+  --chart-5: #52797C;
 }
 
 /* THEME C: SLATE CONTRAST (distinct deep slate dark workspace, dark sidebar, restrained soft blue accent) */
@@ -260,41 +281,110 @@
 
 /* Universal High-Contrast Rules: Make texts lighter whenever the background is darker */
 
-/* 1. Terminal (dark theme everywhere) */
-[data-theme="terminal"] .text-slate-900,
-[data-theme="terminal"] .text-slate-800,
-[data-theme="terminal"] .text-slate-700,
-[data-theme="terminal"] .text-gray-900,
-[data-theme="terminal"] .text-gray-800,
-[data-theme="terminal"] .text-gray-700,
-[data-theme="terminal"] .text-zinc-900,
-[data-theme="terminal"] .text-zinc-800,
-[data-theme="terminal"] .text-neutral-900,
-[data-theme="terminal"] .text-neutral-800 {
-  color: #F8FAFC !important;
+/* 1. Hybrid Sleek Terminal (#3C6E71 deep teal sidebar/CTA, #FFFFFF workspace cards/tables/inputs, #BBE6E4 aqua highlights) */
+[data-theme="terminal"] header,
+[data-theme="sleek-terminal"] header {
+  background-color: #FFFFFF !important;
+  color: #1F3F42 !important;
+  border-bottom-color: #CEE4E3 !important;
 }
 
-[data-theme="terminal"] .text-slate-600,
-[data-theme="terminal"] .text-slate-500,
-[data-theme="terminal"] .text-gray-600,
-[data-theme="terminal"] .text-gray-500,
-[data-theme="terminal"] .text-zinc-600,
-[data-theme="terminal"] .text-zinc-500 {
-  color: #CBD5E1 !important;
+[data-theme="terminal"] aside,
+[data-theme="sleek-terminal"] aside,
+[data-theme="terminal"] .bg-sidebar,
+[data-theme="sleek-terminal"] .bg-sidebar {
+  background-color: #3C6E71 !important;
+  color: #FFFFFF !important;
+  border-color: #2F595C !important;
 }
 
-[data-theme="terminal"] thead th {
-  color: #CBD5E1 !important;
+[data-theme="terminal"] aside .text-muted-foreground,
+[data-theme="sleek-terminal"] aside .text-muted-foreground {
+  color: rgba(255, 255, 255, 0.78) !important;
 }
 
-[data-theme="terminal"] .bg-muted,
-[data-theme="terminal"] .bg-card,
-[data-theme="terminal"] .bg-secondary,
-[data-theme="terminal"] .bg-accent,
-[data-theme="terminal"] table,
+[data-theme="terminal"] aside .bg-sidebar-accent,
+[data-theme="sleek-terminal"] aside .bg-sidebar-accent {
+  background-color: #BBE6E4 !important;
+  color: #1F4447 !important;
+}
+
+[data-theme="terminal"] aside .hover\:bg-sidebar-accent\/50:hover,
+[data-theme="sleek-terminal"] aside .hover\:bg-sidebar-accent\/50:hover {
+  background-color: rgba(187, 230, 228, 0.2) !important;
+  color: #FFFFFF !important;
+}
+
+[data-theme="terminal"] aside kbd,
+[data-theme="sleek-terminal"] aside kbd {
+  background-color: rgba(255, 255, 255, 0.16) !important;
+  color: #FFFFFF !important;
+  border-color: rgba(255, 255, 255, 0.25) !important;
+}
+
+[data-theme="terminal"] aside .bg-sidebar-accent kbd,
+[data-theme="sleek-terminal"] aside .bg-sidebar-accent kbd {
+  background-color: rgba(31, 68, 71, 0.14) !important;
+  color: #1F4447 !important;
+}
+
+[data-theme="terminal"] .text-primary,
+[data-theme="sleek-terminal"] .text-primary {
+  color: #3C6E71 !important;
+}
+
+[data-theme="terminal"] .bg-primary,
+[data-theme="sleek-terminal"] .bg-primary {
+  background-color: #3C6E71 !important;
+  color: #FFFFFF !important;
+}
+
+[data-theme="terminal"] .bg-primary\/10,
+[data-theme="sleek-terminal"] .bg-primary\/10 {
+  background-color: rgba(187, 230, 228, 0.45) !important;
+  color: #1F4447 !important;
+}
+
+[data-theme="terminal"] [data-slot="progress"],
+[data-theme="sleek-terminal"] [data-slot="progress"] {
+  background-color: #BBE6E4 !important;
+}
+
+[data-theme="terminal"] [data-slot="progress-indicator"],
+[data-theme="sleek-terminal"] [data-slot="progress-indicator"] {
+  background-color: #3C6E71 !important;
+}
+
+[data-theme="terminal"] thead,
+[data-theme="sleek-terminal"] thead {
+  background-color: #E9F6F5 !important;
+  color: #3C6E71 !important;
+}
+
+[data-theme="terminal"] thead th,
+[data-theme="sleek-terminal"] thead th {
+  color: #3C6E71 !important;
+  border-bottom-color: #CEE4E3 !important;
+}
+
+[data-theme="terminal"] tbody tr,
+[data-theme="sleek-terminal"] tbody tr {
+  background-color: #FFFFFF;
+}
+
+[data-theme="terminal"] tbody tr:hover,
+[data-theme="sleek-terminal"] tbody tr:hover {
+  background-color: #F2FAFA !important;
+}
+
+[data-theme="terminal"] input,
+[data-theme="terminal"] textarea,
 [data-theme="terminal"] select,
-[data-theme="terminal"] input {
-  color: #F8FAFC;
+[data-theme="sleek-terminal"] input,
+[data-theme="sleek-terminal"] textarea,
+[data-theme="sleek-terminal"] select {
+  background-color: #FFFFFF;
+  color: #1F3F42;
 }
 
 /* 2. Institutional Blue / Slate Theme (Dark surfaces & whenever background is dark) */
@@ -370,12 +460,12 @@
 }
 
 /* Badges on dark backgrounds */
-[data-theme="terminal"] .badge,
-[data-theme="terminal"] [data-slot="badge"],
+[data-theme="terminal"] aside [data-slot="badge"],
+[data-theme="sleek-terminal"] aside [data-slot="badge"],
 [data-theme="institutional"] header [data-slot="badge"],
 [data-theme="institutional"] aside [data-slot="badge"] {
   color: #F8FAFC;
-  border-color: rgba(255, 255, 255, 0.2);
+  border-color: rgba(255, 255, 255, 0.25);
 }
 
 /* Dark class is handled by data-theme above. No fallback needed — we always set data-theme explicitly. */

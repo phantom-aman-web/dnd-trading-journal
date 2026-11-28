@@ -17,7 +17,11 @@ import {
 import { buildSignedUrl } from "@/lib/storage";
 import { audit } from "@/lib/audit";
 import { invalidateCache, getCached, setCached } from "@/lib/server-cache";
-import { queueTradeClosure } from "@/lib/telegram/delivery-engine";
+import {
+  queueTradeClosure,
+  persistAndQueueTradeTelegramPost,
+  type TradeSaveTelegramResult,
+} from "@/lib/telegram/delivery-engine";
 import { triggerChallengeRuleAlertsForAccount } from "@/lib/prop-simulator-engine";
 
 export async function GET(_req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
@@ -396,9 +400,23 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
       }
     }
 
-    // Telegram Trade Closure Update Hook (Spec Part 4.5)
+    // Telegram Save-Then-Publish / Closure Hook
     // Non-fatal: failures never roll back or disrupt trade update.
-    if (trade.status === "open" && updated.status !== "open") {
+    let telegramStatus: TradeSaveTelegramResult | undefined;
+    if ((body as any)?.publishToTelegram === true || (updated.isDraft && Boolean((body as any)?.telegramPost))) {
+      telegramStatus = await persistAndQueueTradeTelegramPost({
+        tradeId: updated.id,
+        userId: user.id,
+        isDraft: Boolean(updated.isDraft),
+        publishToTelegram: (body as any)?.publishToTelegram === true,
+        telegramPost: (body as any)?.telegramPost ?? null,
+        telegramRequestId:
+          typeof (body as any)?.telegramRequestId === "string"
+            ? (body as any).telegramRequestId
+            : null,
+        sendImmediately: (body as any)?.telegramSendNow !== false,
+      });
+    } else if (trade.status === "open" && updated.status !== "open" && (body as any)?.publishToTelegram !== false) {
       try {
         await queueTradeClosure({
           tradeId: updated.id,
@@ -416,7 +434,7 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
       triggerChallengeRuleAlertsForAccount(user.id, targetAccountId).catch(() => {});
     }
 
-    return ok(updated);
+    return ok(telegramStatus ? { ...updated, telegramStatus } : updated);
   } catch (err: any) {
     if (err?.code === "P2003") {
       return bad("Invalid reference: one of the provided IDs (strategy, instrument, etc.) does not exist.");

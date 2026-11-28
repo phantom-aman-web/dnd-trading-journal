@@ -1,250 +1,288 @@
 /**
- * AlphaPips — Economic Calendar Engine (Feature 59)
- * High-impact macroeconomic calendar data, multi-asset risk guidance, and event filtering.
- * Strictly adheres to authentic market events across USD, EUR, GBP, JPY, CAD, AUD.
+ * AlphaPips — Economic Calendar Domain Engine
+ * Verified imported & manually curated macroeconomic events, timezone/DST conversion,
+ * filtering, and formatting utilities. Never injects static/fake placeholder events.
  */
 
-export type EconomicImpact = "high" | "medium" | "low";
-export type EconomicTimezone = "UTC" | "Local" | "London" | "New York";
+export type EconomicImpact = "high" | "medium" | "low" | "holiday" | "unknown";
+export type EconomicTimezone =
+  | "Local"
+  | "UTC"
+  | "America/New_York"
+  | "Europe/London"
+  | "Asia/Tokyo";
 
-export interface EconomicCalendarProviderMeta {
-  providerName: string;
-  providerStatus: "live" | "delayed" | "unconfigured" | "outage";
-  sourceAttribution: string;
-  lastUpdated: string;
-  isConfigured: boolean;
-  statusNotice: string;
-}
-
-export interface EconomicEvent {
+export interface VerifiedEconomicEvent {
   id: string;
-  currency: "USD" | "EUR" | "GBP" | "JPY" | "CAD" | "AUD";
-  country: string;
-  title: string;
-  scheduledTime: string; // ISO 8601 UTC
+  batchId?: string | null;
+  screenshotId?: string | null;
+  eventDate: string; // YYYY-MM-DD in sourceTimezone
+  eventTime: string; // HH:mm (24h) | "All Day" | "Tentative"
+  sourceTimezone: string;
+  scheduledAtUtc: string | null;
+  isAllDay: boolean;
+  isTentative: boolean;
+  currency: string;
   impact: EconomicImpact;
+  title: string;
+  normalizedTitle?: string;
+  actual: string | null;
   forecast: string | null;
   previous: string | null;
-  actual: string | null;
-  unit: string;
-  affectedInstruments: string[]; // e.g. ["EURUSD", "GBPUSD", "XAUUSD", "US30", "NQ"]
-  volatilityGuidance: string;
+  revisedPrevious?: string | null;
+  source: string;
+  confidence?: number | null;
+  warningsJson?: string;
+  isConfirmed: boolean;
+  isManuallyEdited: boolean;
+  dedupKey?: string;
 }
 
-/**
- * Returns macroeconomic calendar metadata indicating whether live institutional
- * feed credentials are configured or whether reference baseline data is displayed.
- */
-export function getCalendarProviderMeta(): EconomicCalendarProviderMeta {
-  const hasKey = Boolean(
-    typeof process !== "undefined" &&
-    (process.env.ECONOMIC_CALENDAR_API_KEY || process.env.FINNHUB_API_KEY)
-  );
+export const SUPPORTED_CURRENCIES = [
+  "USD",
+  "EUR",
+  "GBP",
+  "JPY",
+  "CAD",
+  "AUD",
+  "CHF",
+  "NZD",
+  "CNY",
+] as const;
 
-  if (hasKey) {
-    return {
-      providerName: "Institutional Real-Time Macro Feed",
-      providerStatus: "live",
-      sourceAttribution: "Federal Reserve, BLS, ECB, Bank of England, Statistics Canada",
-      lastUpdated: new Date().toISOString(),
-      isConfigured: true,
-      statusNotice: "Live macroeconomic feed synchronized.",
-    };
+export const ECONOMIC_TIMEZONES: Array<{ value: string; label: string }> = [
+  { value: "America/New_York", label: "New York (EST/EDT)" },
+  { value: "Europe/London", label: "London (GMT/BST)" },
+  { value: "UTC", label: "UTC (Universal)" },
+  { value: "Europe/Berlin", label: "Frankfurt / Berlin (CET/CEST)" },
+  { value: "Asia/Tokyo", label: "Tokyo (JST)" },
+  { value: "Asia/Singapore", label: "Singapore (SGT)" },
+  { value: "Australia/Sydney", label: "Sydney (AEST/AEDT)" },
+];
+
+export function resolveIanaTimezone(tz: string | null | undefined): string {
+  if (!tz || tz === "Local") {
+    try {
+      return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+    } catch {
+      return "UTC";
+    }
   }
-
-  return {
-    providerName: "AlphaPips Macro Reference Baseline",
-    providerStatus: "unconfigured",
-    sourceAttribution: "Official Central Bank & Statistical Agency Releases (Reference)",
-    lastUpdated: new Date().toISOString(),
-    isConfigured: false,
-    statusNotice: "External live feed unconfigured. Set ECONOMIC_CALENDAR_API_KEY in environment variables for automated real-time feeds.",
-  };
+  if (tz === "New York") return "America/New_York";
+  if (tz === "London") return "Europe/London";
+  return tz;
 }
 
 /**
- * Converts UTC ISO timestamp to target timezone taking DST into account via Intl.DateTimeFormat.
+ * Computes timezone offset in minutes relative to UTC at a given UTC Date,
+ * honoring DST rules for the IANA timezone.
+ */
+function getTimezoneOffsetMinutes(utcDate: Date, timeZone: string): number {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+  }).formatToParts(utcDate);
+
+  const map: Record<string, string> = {};
+  for (const p of parts) {
+    if (p.type !== "literal") map[p.type] = p.value;
+  }
+  const hour = map.hour === "24" ? "00" : map.hour;
+  const asUtc = Date.UTC(
+    Number(map.year),
+    Number(map.month) - 1,
+    Number(map.day),
+    Number(hour),
+    Number(map.minute),
+    Number(map.second),
+  );
+  return Math.round((asUtc - utcDate.getTime()) / 60000);
+}
+
+/**
+ * Converts a calendar date (`YYYY-MM-DD`) and 24-hour time (`HH:mm`) in `sourceTimezone`
+ * to a canonical UTC Date, correctly accounting for Daylight Saving Time (EDT/EST, BST/GMT, etc.).
+ */
+export function localDateTimeToUtc(
+  eventDate: string,
+  eventTime: string,
+  sourceTimezone: string,
+): Date | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(eventDate)) return null;
+  if (!/^\d{2}:\d{2}$/.test(eventTime)) return null;
+
+  const [y, m, d] = eventDate.split("-").map(Number);
+  const [hh, mm] = eventTime.split(":").map(Number);
+  if (hh < 0 || hh > 23 || mm < 0 || mm > 59) return null;
+
+  const tz = resolveIanaTimezone(sourceTimezone);
+  const approxUtc = new Date(Date.UTC(y, m - 1, d, hh, mm, 0));
+  if (Number.isNaN(approxUtc.getTime())) return null;
+
+  try {
+    // Two-pass iterative offset adjustment guarantees accuracy across DST transition boundaries
+    const offset1 = getTimezoneOffsetMinutes(approxUtc, tz);
+    const pass1 = new Date(approxUtc.getTime() - offset1 * 60000);
+    const offset2 = getTimezoneOffsetMinutes(pass1, tz);
+    return new Date(approxUtc.getTime() - offset2 * 60000);
+  } catch {
+    return approxUtc;
+  }
+}
+
+/**
+ * Formats a canonical UTC timestamp or date/time for display in a chosen IANA timezone (with DST).
  */
 export function formatEventTimeForTimezone(
-  utcIso: string,
-  tz: EconomicTimezone = "Local"
+  utcIsoOrEvent: string | Pick<VerifiedEconomicEvent, "scheduledAtUtc" | "eventDate" | "eventTime" | "isAllDay" | "isTentative">,
+  displayTimezone = "Local",
 ): { dateStr: string; timeStr: string } {
+  const tz = resolveIanaTimezone(displayTimezone);
+
+  if (typeof utcIsoOrEvent !== "string") {
+    if (utcIsoOrEvent.isAllDay || utcIsoOrEvent.eventTime === "All Day") {
+      return { dateStr: utcIsoOrEvent.eventDate, timeStr: "All Day" };
+    }
+    if (utcIsoOrEvent.isTentative || utcIsoOrEvent.eventTime === "Tentative") {
+      return { dateStr: utcIsoOrEvent.eventDate, timeStr: "Tentative" };
+    }
+    if (!utcIsoOrEvent.scheduledAtUtc) {
+      return { dateStr: utcIsoOrEvent.eventDate, timeStr: utcIsoOrEvent.eventTime };
+    }
+    return formatEventTimeForTimezone(utcIsoOrEvent.scheduledAtUtc, tz);
+  }
+
   try {
-    const d = new Date(utcIso);
-    if (isNaN(d.getTime())) return { dateStr: utcIso, timeStr: "" };
+    const d = new Date(utcIsoOrEvent);
+    if (Number.isNaN(d.getTime())) return { dateStr: utcIsoOrEvent, timeStr: "" };
 
-    const ianaTz =
-      tz === "UTC"
-        ? "UTC"
-        : tz === "London"
-        ? "Europe/London"
-        : tz === "New York"
-        ? "America/New_York"
-        : undefined;
-
-    const dateFormatter = new Intl.DateTimeFormat("en-US", {
-      timeZone: ianaTz,
-      month: "short",
-      day: "numeric",
+    const dateStr = new Intl.DateTimeFormat("en-CA", {
+      timeZone: tz,
       year: "numeric",
-    });
+      month: "2-digit",
+      day: "2-digit",
+    }).format(d);
 
-    const timeFormatter = new Intl.DateTimeFormat("en-US", {
-      timeZone: ianaTz,
+    const timeStr = new Intl.DateTimeFormat("en-US", {
+      timeZone: tz,
       hour: "2-digit",
       minute: "2-digit",
       hour12: false,
-    });
+    }).format(d);
 
-    return {
-      dateStr: dateFormatter.format(d),
-      timeStr: `${timeFormatter.format(d)} ${tz === "Local" ? "" : tz}`.trim(),
-    };
+    return { dateStr, timeStr: timeStr === "24:00" ? "00:00" : timeStr };
   } catch {
-    return { dateStr: utcIso.split("T")[0], timeStr: (utcIso.split("T")[1] || "").slice(0, 5) };
+    return {
+      dateStr: utcIsoOrEvent.split("T")[0] || "",
+      timeStr: (utcIsoOrEvent.split("T")[1] || "").slice(0, 5),
+    };
   }
 }
 
-// Canonical high-impact recurring macro releases
-export const SAMPLE_ECONOMIC_EVENTS: EconomicEvent[] = [
-  {
-    id: "econ_1",
-    currency: "USD",
-    country: "United States",
-    title: "Consumer Price Index (CPI) YoY",
-    scheduledTime: "2026-11-20T13:30:00Z",
-    impact: "high",
-    forecast: "2.8%",
-    previous: "2.9%",
-    actual: "2.7%",
-    unit: "%",
-    affectedInstruments: ["EURUSD", "GBPUSD", "XAUUSD", "US30", "NQ", "ES"],
-    volatilityGuidance: "Extreme volatility expected across Dollar pairs and Gold. High slippage on market orders at release.",
-  },
-  {
-    id: "econ_2",
-    currency: "USD",
-    country: "United States",
-    title: "Non-Farm Payrolls (NFP)",
-    scheduledTime: "2026-11-21T13:30:00Z",
-    impact: "high",
-    forecast: "175K",
-    previous: "182K",
-    actual: null,
-    unit: "jobs",
-    affectedInstruments: ["EURUSD", "GBPUSD", "USDJPY", "XAUUSD", "NQ", "US30"],
-    volatilityGuidance: "Severe liquidity gaps possible. Widened spreads across all USD pairs 5 minutes before and after release.",
-  },
-  {
-    id: "econ_3",
-    currency: "USD",
-    country: "United States",
-    title: "FOMC Interest Rate Decision & Statement",
-    scheduledTime: "2026-11-25T19:00:00Z",
-    impact: "high",
-    forecast: "4.75%",
-    previous: "5.00%",
-    actual: null,
-    unit: "%",
-    affectedInstruments: ["EURUSD", "GBPUSD", "USDJPY", "XAUUSD", "XAGUSD", "NQ", "US30"],
-    volatilityGuidance: "Major multi-asset repricing event. Whipsaws likely during the press conference at 19:30 UTC.",
-  },
-  {
-    id: "econ_4",
-    currency: "EUR",
-    country: "Eurozone",
-    title: "ECB Monetary Policy Statement & Rate",
-    scheduledTime: "2026-11-26T12:15:00Z",
-    impact: "high",
-    forecast: "3.25%",
-    previous: "3.50%",
-    actual: null,
-    unit: "%",
-    affectedInstruments: ["EURUSD", "EURGBP", "EURJPY", "GER40"],
-    volatilityGuidance: "High volatility on EUR pairs and European equity indices.",
-  },
-  {
-    id: "econ_5",
-    currency: "GBP",
-    country: "United Kingdom",
-    title: "Bank of England (BOE) Official Bank Rate",
-    scheduledTime: "2026-11-27T12:00:00Z",
-    impact: "high",
-    forecast: "4.75%",
-    previous: "5.00%",
-    actual: null,
-    unit: "%",
-    affectedInstruments: ["GBPUSD", "EURGBP", "GBPJPY", "UK100"],
-    volatilityGuidance: "Pound Sterling liquidity thinning ahead of MPC vote split announcement.",
-  },
-  {
-    id: "econ_6",
-    currency: "USD",
-    country: "United States",
-    title: "ISM Manufacturing PMI",
-    scheduledTime: "2026-11-28T15:00:00Z",
-    impact: "medium",
-    forecast: "49.5",
-    previous: "49.0",
-    actual: null,
-    unit: "index",
-    affectedInstruments: ["EURUSD", "US30", "NQ", "ES"],
-    volatilityGuidance: "Moderate volatility. Watch for immediate reaction on US equity indices.",
-  },
-  {
-    id: "econ_7",
-    currency: "JPY",
-    country: "Japan",
-    title: "Bank of Japan (BOJ) Policy Rate & Outlook",
-    scheduledTime: "2026-11-29T03:00:00Z",
-    impact: "high",
-    forecast: "0.50%",
-    previous: "0.25%",
-    actual: null,
-    unit: "%",
-    affectedInstruments: ["USDJPY", "EURJPY", "GBPJPY", "JP225"],
-    volatilityGuidance: "Substantial Yen intervention and rate adjustment risk. Sudden multi-hundred pip swings possible.",
-  },
-  {
-    id: "econ_8",
-    currency: "CAD",
-    country: "Canada",
-    title: "BOC Rate Decision",
-    scheduledTime: "2026-11-30T14:45:00Z",
-    impact: "high",
-    forecast: "3.75%",
-    previous: "4.00%",
-    actual: null,
-    unit: "%",
-    affectedInstruments: ["USDCAD", "CADJPY"],
-    volatilityGuidance: "High volatility on Loonie pairs. Correlates with Crude Oil inventory data.",
-  },
-];
+/**
+ * Formats YYYY-MM-DD into the current local date string in an IANA timezone.
+ */
+export function getLocalDateString(date: Date, timeZone: string): string {
+  const tz = resolveIanaTimezone(timeZone);
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: tz,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(date);
+}
+
+/**
+ * Formats HH:mm (24h) into the current local time string in an IANA timezone.
+ */
+export function getLocalTimeString(date: Date, timeZone: string): string {
+  const tz = resolveIanaTimezone(timeZone);
+  const formatted = new Intl.DateTimeFormat("en-US", {
+    timeZone: tz,
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).format(date);
+  return formatted === "24:00" ? "00:00" : formatted;
+}
+
+export function normalizeEventTitle(title: string): string {
+  return String(title || "")
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .replace(/[^\w\s/%.-]/g, "");
+}
+
+export function buildEconomicEventDedupKey(
+  userId: string,
+  eventDate: string,
+  eventTime: string,
+  currency: string,
+  title: string,
+): string {
+  return `${userId}:${eventDate}:${eventTime}:${currency.toUpperCase()}:${normalizeEventTitle(title)}`;
+}
 
 export interface EconomicCalendarFilters {
-  currency?: string; // "all" | "USD" | "EUR" ...
-  impact?: string; // "all" | "high" | "medium" | "low"
-  from?: string;
-  to?: string;
+  currency?: string;
+  impact?: string;
+  search?: string;
+  fromDate?: string;
+  toDate?: string;
 }
 
 export function filterEconomicEvents(
-  events: EconomicEvent[],
-  filters: EconomicCalendarFilters
-): EconomicEvent[] {
+  events: VerifiedEconomicEvent[],
+  filters: EconomicCalendarFilters,
+): VerifiedEconomicEvent[] {
+  const q = filters.search?.trim().toLowerCase() || "";
   return events.filter((ev) => {
-    if (filters.currency && filters.currency !== "all" && ev.currency !== filters.currency) {
+    if (filters.currency && filters.currency !== "all" && ev.currency.toUpperCase() !== filters.currency.toUpperCase()) {
       return false;
     }
     if (filters.impact && filters.impact !== "all" && ev.impact !== filters.impact) {
       return false;
     }
-    if (filters.from && new Date(ev.scheduledTime) < new Date(filters.from)) {
+    if (filters.fromDate && ev.eventDate < filters.fromDate) {
       return false;
     }
-    if (filters.to && new Date(ev.scheduledTime) > new Date(filters.to)) {
+    if (filters.toDate && ev.eventDate > filters.toDate) {
       return false;
+    }
+    if (q) {
+      const hay = `${ev.currency} ${ev.title} ${ev.impact}`.toLowerCase();
+      if (!hay.includes(q)) return false;
     }
     return true;
   });
+}
+
+export function getAffectedInstrumentsForCurrency(currency: string): string[] {
+  switch (currency.toUpperCase()) {
+    case "USD":
+      return ["EURUSD", "GBPUSD", "USDJPY", "XAUUSD", "NAS100", "SPX500"];
+    case "EUR":
+      return ["EURUSD", "EURGBP", "EURJPY", "GER40"];
+    case "GBP":
+      return ["GBPUSD", "EURGBP", "GBPJPY", "UK100"];
+    case "JPY":
+      return ["USDJPY", "EURJPY", "GBPJPY"];
+    case "CAD":
+      return ["USDCAD", "CADJPY"];
+    case "AUD":
+      return ["AUDUSD", "AUDJPY", "EURAUD"];
+    case "CHF":
+      return ["USDCHF", "EURCHF"];
+    case "NZD":
+      return ["NZDUSD", "NZDJPY"];
+    default:
+      return [];
+  }
 }

@@ -52,6 +52,13 @@ model User {
   telegramDeliveries  TelegramDelivery[]
   telegramReminders   TelegramReminder[]
   watchlistOutcomes   WatchlistOutcome[]
+  telegramCustomTemplates       TelegramCustomTemplate[]
+  telegramTradePosts            TelegramTradePost[]
+  economicCalendarBatches       EconomicCalendarImportBatch[]
+  economicCalendarScreenshots   EconomicCalendarScreenshot[]
+  economicCalendarEvents        EconomicCalendarEvent[]
+  telegramNewsAlertSettings     TelegramNewsAlertSettings?
+  telegramNewsAlertDeliveries   TelegramNewsAlertDelivery[]
 }
 
 // ---------------------------------------------------------------------------
@@ -300,6 +307,7 @@ model Trade {
   checklistEvaluations TradeChecklistEvaluation[]
   reviewLinks    ReviewTradeLink[]
   telegramDeliveries TelegramDelivery[]
+  telegramTradePosts TelegramTradePost[]
 
   @@index([userId])
   @@index([accountId])
@@ -661,6 +669,10 @@ model UserSettings {
   nyMarketOffset    String? @default("UTC-4")
   privacyModeEnabled Boolean @default(false)
   privacyPassphraseHash String?
+  onboardingVersion  Int     @default(0)
+  onboardingCompletedAt DateTime?
+  walkthroughVersion Int     @default(0)
+  walkthroughCompletedAt DateTime?
   updatedAt          DateTime @updatedAt
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -1077,6 +1089,198 @@ model WatchlistOutcome {
   @@index([symbol])
   @@index([status])
   @@index([convertedTradeId])
+}
+
+// ---------------------------------------------------------------------------
+// Custom Telegram Templates & Per-Trade Post Compositions
+// ---------------------------------------------------------------------------
+
+model TelegramCustomTemplate {
+  id        String   @id @default(cuid())
+  userId    String
+  name      String
+  category  String   @default("trade") // trade | closure | partial_exit | custom
+  content   String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model TelegramTradePost {
+  id                   String    @id @default(cuid())
+  userId               String
+  tradeId              String
+  messageText          String    @default("")
+  parseMode            String    @default("plain") // plain | HTML
+  sourceTemplate       String?   // blank | new_trade | closure | partial_exit | standard | ict2022 | custom:<id>
+  selectedMediaIdsJson String    @default("[]") // ordered array of TradeMedia IDs
+  status               String    @default("draft") // draft | ready | publishing | published | partial_failed | failed
+  deliveryId           String?
+  lastError            String?
+  publishedAt          DateTime?
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  trade Trade @relation(fields: [tradeId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, tradeId])
+  @@index([userId, status])
+  @@index([tradeId])
+}
+
+// ---------------------------------------------------------------------------
+// Economic Calendar Screenshot OCR Import & Confirmed Events
+// ---------------------------------------------------------------------------
+
+model EconomicCalendarImportBatch {
+  id                String    @id @default(cuid())
+  userId            String
+  title             String?
+  sourceTimezone    String    @default("UTC")
+  timezoneConfirmed Boolean   @default(false)
+  status            String    @default("draft") // draft | processing | reviewed | confirmed | failed
+  screenshotCount   Int       @default(0)
+  extractedCount    Int       @default(0)
+  confirmedCount    Int       @default(0)
+  warningsJson      String    @default("[]")
+  confirmedAt       DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  user        User                         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  screenshots EconomicCalendarScreenshot[]
+  events      EconomicCalendarEvent[]
+
+  @@index([userId, createdAt])
+}
+
+model EconomicCalendarScreenshot {
+  id                  String   @id @default(cuid())
+  userId              String
+  batchId             String
+  filename            String
+  storedPath          String
+  mimeType            String
+  sizeBytes           Int
+  detectedDate        String?  // YYYY-MM-DD
+  detectedTimezone    String?
+  ocrStatus           String   @default("pending") // pending | processing | completed | failed
+  ocrConfidence       Float?
+  rawOcrText          String?
+  extractedEventsJson String   @default("[]")
+  warningsJson        String   @default("[]")
+  errorMessage        String?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  user  User                        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  batch EconomicCalendarImportBatch @relation(fields: [batchId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([batchId])
+}
+
+model EconomicCalendarEvent {
+  id               String    @id @default(cuid())
+  userId           String
+  batchId          String?
+  screenshotId     String?
+  eventDate        String    // YYYY-MM-DD in sourceTimezone
+  eventTime        String    // HH:mm (24h) or "All Day" or "Tentative"
+  sourceTimezone   String    @default("UTC")
+  scheduledAtUtc   DateTime? // canonical UTC timestamp
+  isAllDay         Boolean   @default(false)
+  isTentative      Boolean   @default(false)
+  currency         String    // USD, EUR, GBP, JPY, CAD, AUD, CHF, NZD, CNY, etc.
+  impact           String    @default("unknown") // high | medium | low | holiday | unknown
+  title            String
+  normalizedTitle  String
+  actual           String?
+  forecast         String?
+  previous         String?
+  revisedPrevious  String?
+  source           String    @default("forex_factory_screenshot")
+  confidence       Float?
+  warningsJson     String    @default("[]")
+  isConfirmed      Boolean   @default(false)
+  isManuallyEdited Boolean   @default(false)
+  dedupKey         String
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  user  User                         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  batch EconomicCalendarImportBatch? @relation(fields: [batchId], references: [id], onDelete: SetNull)
+
+  @@index([userId, isConfirmed, scheduledAtUtc])
+  @@index([userId, eventDate])
+  @@index([userId, dedupKey])
+}
+
+// ---------------------------------------------------------------------------
+// Daily Major Economic News Telegram Alerts
+// ---------------------------------------------------------------------------
+
+model TelegramNewsAlertSettings {
+  id                     String   @id @default(cuid())
+  userId                 String   @unique
+  enabled                Boolean  @default(false)
+  alertTime              String   @default("07:00") // HH:mm local time
+  timezone               String   @default("UTC")
+  impactThreshold        String   @default("high") // high | medium_and_high | all
+  currencyFilterJson     String   @default("[]") // [] means all currencies
+  sendNoNewsNotice       Boolean  @default(false)
+  catchUpLateImports     Boolean  @default(true)
+  notifyOnCalendarUpdate Boolean  @default(false)
+  createdAt              DateTime @default(now())
+  updatedAt              DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model TelegramNewsAlertDelivery {
+  id                 String    @id @default(cuid())
+  userId             String
+  localDate          String    // YYYY-MM-DD in user's alert timezone
+  timezone           String
+  scopeKey           String    // e.g. high:ALL
+  dedupKey           String    @unique
+  status             String    @default("pending") // pending | processing | delivered | skipped_no_events | failed
+  eventCount         Int       @default(0)
+  eventIdsJson       String    @default("[]")
+  messageText        String?
+  telegramMessageIds String?
+  lastError          String?
+  isCatchUp          Boolean   @default(false)
+  deliveredAt        DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, localDate])
+}
+
+// ---------------------------------------------------------------------------
+// Storage Cleanup Tracking (for resilient data deletion)
+// ---------------------------------------------------------------------------
+
+model StorageCleanupJob {
+  id         String   @id @default(cuid())
+  userId     String
+  storedPath String
+  status     String   @default("pending") // pending | completed | failed
+  attempts   Int      @default(0)
+  lastError  String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([userId, status])
 }
 
 

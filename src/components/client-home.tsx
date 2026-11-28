@@ -82,10 +82,11 @@ export function ClientHome({ initialUser }: ClientHomeProps) {
         if (cancelled) return;
         const hasAccounts = (data?.accounts?.length ?? 0) > 0;
         const hasTrades = (data?.tradeCount ?? 0) > 0;
-        if (!hasAccounts && !hasTrades) {
-          setState("welcome");
-        } else {
+        const onboardingVer = Number(data?.onboardingVersion ?? 0);
+        if (onboardingVer >= 2 || hasAccounts || hasTrades) {
           setState("completed");
+        } else {
+          setState("welcome");
         }
       } catch {
         // On error, leave state alone
