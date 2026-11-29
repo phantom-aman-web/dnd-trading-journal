@@ -4,9 +4,12 @@ import { requireUser } from "@/lib/auth";
 import { ok, bad, toApiError, parseJson } from "@/lib/api";
 import {
   buildEconomicEventDedupKey,
+  formatEventTimeForTimezone,
   localDateTimeToUtc,
   normalizeEventTitle,
+  resolveIanaTimezone,
 } from "@/lib/economic-calendar";
+import { resolveWebsiteUserTimezone } from "@/lib/economic-calendar-json";
 
 export async function GET(req: NextRequest) {
   let user;
@@ -22,36 +25,70 @@ export async function GET(req: NextRequest) {
   const currency = url.searchParams.get("currency")?.trim().toUpperCase() || undefined;
   const impact = url.searchParams.get("impact")?.trim().toLowerCase() || undefined;
   const search = url.searchParams.get("search")?.trim().toLowerCase() || undefined;
+  const requestedTz = url.searchParams.get("timezone")?.trim() || undefined;
+
+  const websiteTimezone = await resolveWebsiteUserTimezone(user.id);
+  const effectiveTimezone =
+    requestedTz && requestedTz !== "WebsiteDefault"
+      ? resolveIanaTimezone(requestedTz)
+      : websiteTimezone;
 
   const where: Record<string, unknown> = {
     userId: user.id,
     isConfirmed: true,
   };
-  if (fromDate || toDate) {
-    where.eventDate = {
-      ...(fromDate ? { gte: fromDate } : {}),
-      ...(toDate ? { lte: toDate } : {}),
-    };
-  }
-  if (currency && currency !== "ALL") {
-    where.currency = currency;
+  if (currency && currency !== "ALL_FILTER") {
+    if (currency === "ALL") {
+      // Allow explicit "ALL" country filter cleanly when filtering specifically for global events
+      where.currency = "ALL";
+    } else if (currency !== "ALL_CURRENCIES") {
+      where.currency = currency;
+    }
   }
   if (impact && impact !== "all") {
     where.impact = impact;
   }
 
-  let events = await db.economicCalendarEvent.findMany({
+  const rawEvents = await db.economicCalendarEvent.findMany({
     where,
-    orderBy: [{ eventDate: "asc" }, { eventTime: "asc" }, { currency: "asc" }],
+    orderBy: [{ scheduledAtUtc: "asc" }, { eventDate: "asc" }, { eventTime: "asc" }, { currency: "asc" }],
   });
 
-  if (search) {
-    events = events.filter((e) =>
-      `${e.currency} ${e.title} ${e.impact}`.toLowerCase().includes(search),
-    );
-  }
+  // Compute exact local calendar day/time in effectiveTimezone (so cross-midnight UTC->local conversions land on the right day)
+  const enriched = rawEvents
+    .map((ev) => {
+      const display = ev.scheduledAtUtc
+        ? formatEventTimeForTimezone(ev.scheduledAtUtc.toISOString(), effectiveTimezone)
+        : { dateStr: ev.eventDate, timeStr: ev.eventTime };
 
-  return ok({ events });
+      return {
+        ...ev,
+        displayDate: display.dateStr,
+        displayTime: ev.isAllDay ? "All Day" : ev.isTentative ? "Tentative" : display.timeStr,
+      };
+    })
+    .filter((ev) => {
+      if (fromDate && ev.displayDate < fromDate) return false;
+      if (toDate && ev.displayDate > toDate) return false;
+      if (search) {
+        const hay = `${ev.currency} ${ev.title} ${ev.impact}`.toLowerCase();
+        if (!hay.includes(search)) return false;
+      }
+      return true;
+    })
+    .sort((a, b) => {
+      if (a.displayDate !== b.displayDate) return a.displayDate.localeCompare(b.displayDate);
+      const ta = a.scheduledAtUtc ? a.scheduledAtUtc.getTime() : Number.MAX_SAFE_INTEGER;
+      const tb = b.scheduledAtUtc ? b.scheduledAtUtc.getTime() : Number.MAX_SAFE_INTEGER;
+      if (ta !== tb) return ta - tb;
+      return a.currency.localeCompare(b.currency);
+    });
+
+  return ok({
+    events: enriched,
+    websiteTimezone,
+    effectiveTimezone,
+  });
 }
 
 export async function POST(req: NextRequest) {
@@ -67,10 +104,11 @@ export async function POST(req: NextRequest) {
 
   const eventDate = typeof body.eventDate === "string" ? body.eventDate.trim() : "";
   const eventTime = typeof body.eventTime === "string" ? body.eventTime.trim() : "Tentative";
+  const websiteTimezone = await resolveWebsiteUserTimezone(user.id);
   const sourceTimezone =
     typeof body.sourceTimezone === "string" && body.sourceTimezone.trim()
       ? body.sourceTimezone.trim()
-      : "America/New_York";
+      : websiteTimezone;
   const currency = typeof body.currency === "string" ? body.currency.trim().toUpperCase() : "";
   const impact =
     body.impact === "high" ||

@@ -45,6 +45,7 @@ import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { MarketClock } from "@/components/market-clock";
 import { SyncStatusIndicator } from "@/components/offline/sync-status-indicator";
+import { CalendarImportActivityPill } from "@/components/calendar/calendar-import-activity-pill";
 import { useWorkspaceStore } from "@/lib/workspace-store";
 import { useFloatingWidgetsStore } from "@/lib/floating-widgets-store";
 
@@ -143,6 +144,9 @@ export function TopBar({ onOpenMobileNav, onOpenShortcuts }: TopBarProps) {
 
         {/* Local Offline & Synchronization Status */}
         <SyncStatusIndicator />
+
+        {/* Unobtrusive Active Economic Calendar JSON Import Progress */}
+        <CalendarImportActivityPill />
 
         {/* Multi-Panel Workspace Toggle */}
         <Button

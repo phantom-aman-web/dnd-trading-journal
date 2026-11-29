@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import crypto from "crypto";
 import { processDueJobs } from "@/lib/telegram/delivery-engine";
 import { processDailyEconomicNewsAlerts } from "@/lib/telegram/news-alert-scheduler";
+import { processDueEconomicCalendarImportJobs } from "@/lib/economic-calendar-json";
 import { getSessionUser } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
@@ -103,14 +104,16 @@ export async function POST(req: NextRequest) {
     // An ordinary authenticated user session can NEVER invoke global batch processing and is strictly scoped to their own userId.
     const scopedUser = isSystemWorker || isDevBypass ? undefined : (sessionUserId || undefined);
 
-    const [result, newsAlerts] = await Promise.all([
+    const [result, newsAlerts, calendarImportJobs] = await Promise.all([
       processDueJobs(10, scopedUser),
       processDailyEconomicNewsAlerts({ scopedUserId: scopedUser }),
+      processDueEconomicCalendarImportJobs(5, scopedUser),
     ]);
     return NextResponse.json({
       success: true,
       result,
       newsAlerts,
+      calendarImportJobs,
       isSystemWorker,
       scopedUserId: scopedUser || null,
       timestamp: new Date().toISOString(),

@@ -1,11 +1,12 @@
 "use client";
 
-import { useState, useMemo } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Progress } from "@/components/ui/progress";
 import {
   Select,
   SelectContent,
@@ -15,47 +16,81 @@ import {
 } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 import {
+  AlertTriangle,
   Bell,
   CalendarDays,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Clock,
+  FileJson,
   Globe,
   History,
-  ImagePlus,
   Loader2,
+  RefreshCw,
   Search,
   Trash2,
   X,
+  XCircle,
 } from "lucide-react";
 import {
   ECONOMIC_TIMEZONES,
   SUPPORTED_CURRENCIES,
-  filterEconomicEvents,
   formatEventTimeForTimezone,
   getAffectedInstrumentsForCurrency,
   type VerifiedEconomicEvent,
 } from "@/lib/economic-calendar";
-import { EconomicCalendarImporter } from "./economic-calendar-importer";
+import { EconomicCalendarJsonImporter } from "./economic-calendar-json-importer";
 import { toast } from "sonner";
 import { useNav } from "@/lib/nav-store";
+
+interface EnrichedEconomicEvent extends VerifiedEconomicEvent {
+  displayDate?: string;
+  displayTime?: string;
+  sourceTimestamp?: string | null;
+  sourceOffset?: string | null;
+}
+
+const STAGE_LABELS: Record<string, string> = {
+  queued: "Queued for processing",
+  file_received: "File received",
+  validating_json: "Validating JSON structure",
+  validating_events: "Validating economic event records",
+  normalizing_timezones: "Normalizing timestamps & timezones",
+  checking_duplicates: "Checking for duplicate events",
+  importing_events: "Importing valid events",
+  finalizing: "Finalizing calendar import",
+  completed: "Completed",
+  completed_with_warnings: "Completed with warnings",
+  failed: "Failed",
+};
+
+function formatStageLabel(batch: any): string {
+  if (batch.stage === "importing_events" && batch.totalCount > 0) {
+    return `Importing ${batch.processedCount ?? 0} of ${batch.totalCount} events`;
+  }
+  return STAGE_LABELS[batch.stage] || batch.stage || batch.status;
+}
 
 async function fetchConfirmedEvents(params: {
   fromDate?: string;
   toDate?: string;
+  timezone?: string;
 }) {
   const qs = new URLSearchParams();
   if (params.fromDate) qs.set("fromDate", params.fromDate);
   if (params.toDate) qs.set("toDate", params.toDate);
+  if (params.timezone) qs.set("timezone", params.timezone);
   const res = await fetch(`/api/economic-calendar/events?${qs.toString()}`, {
     cache: "no-store",
   });
-  if (!res.ok) return { events: [] };
+  if (!res.ok) return { events: [], websiteTimezone: "UTC", effectiveTimezone: "UTC" };
   return res.json();
 }
 
 async function fetchImportBatches() {
   const res = await fetch("/api/economic-calendar/batches", { cache: "no-store" });
-  if (!res.ok) return { batches: [] };
+  if (!res.ok) return { batches: [], activeCount: 0, websiteTimezone: "UTC" };
   return res.json();
 }
 
@@ -71,23 +106,32 @@ export function EconomicCalendarTab() {
 
   const [currencyFilter, setCurrencyFilter] = useState<string>("all");
   const [impactFilter, setImpactFilter] = useState<string>("all");
-  const [selectedTz, setSelectedTz] = useState<string>("Local");
+  const [selectedTz, setSelectedTz] = useState<string>("WebsiteDefault");
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [dateFilter, setDateFilter] = useState<string>("");
   const [importerOpen, setImporterOpen] = useState(false);
-  const [historyOpen, setHistoryOpen] = useState(false);
+  const [activityOpen, setActivityOpen] = useState(false);
+  const [expandedJobId, setExpandedJobId] = useState<string | null>(null);
+  const [retryingJobId, setRetryingJobId] = useState<string | null>(null);
+
+  const prevActiveJobStatusRef = useRef<Record<string, string>>({});
 
   const { data: eventsData, isLoading } = useQuery({
-    queryKey: ["economic-calendar-events", dateFilter],
+    queryKey: ["economic-calendar-events", dateFilter, selectedTz],
     queryFn: () =>
-      fetchConfirmedEvents(
-        dateFilter ? { fromDate: dateFilter, toDate: dateFilter } : {},
-      ),
+      fetchConfirmedEvents({
+        ...(dateFilter ? { fromDate: dateFilter, toDate: dateFilter } : {}),
+        timezone: selectedTz,
+      }),
   });
 
   const { data: batchesData } = useQuery({
     queryKey: ["economic-calendar-batches"],
     queryFn: fetchImportBatches,
+    refetchInterval: (query: any) => {
+      const activeCount = query.state.data?.activeCount ?? 0;
+      return activeCount > 0 ? 1500 : false;
+    },
   });
 
   const { data: alertStatus } = useQuery({
@@ -95,13 +139,62 @@ export function EconomicCalendarTab() {
     queryFn: fetchNewsAlertStatus,
   });
 
-  const allEvents: VerifiedEconomicEvent[] = eventsData?.events || [];
+  const batches: any[] = batchesData?.batches || [];
+  const activeCount: number = batchesData?.activeCount ?? 0;
+  const websiteTimezone: string =
+    eventsData?.websiteTimezone || batchesData?.websiteTimezone || "UTC";
+  const effectiveTimezone: string = eventsData?.effectiveTimezone || websiteTimezone;
+
+  // Auto-open activity panel when background jobs are actively running and refresh events on completion
+  useEffect(() => {
+    if (activeCount > 0) {
+      setActivityOpen(true);
+    }
+    const prev = prevActiveJobStatusRef.current;
+    let shouldRefreshEvents = false;
+
+    for (const b of batches) {
+      const prevStatus = prev[b.id];
+      if (
+        prevStatus &&
+        ["queued", "validating", "processing"].includes(prevStatus) &&
+        ["completed", "completed_with_warnings", "failed"].includes(b.status)
+      ) {
+        shouldRefreshEvents = true;
+        if (b.status === "completed") {
+          toast.success(b.resultSummary || `Imported events from ${b.filename || "JSON"}.`);
+        } else if (b.status === "completed_with_warnings") {
+          toast.warning(b.resultSummary || `Import completed with warnings for ${b.filename || "JSON"}.`);
+        } else {
+          toast.error(b.resultSummary || `Import failed for ${b.filename || "JSON"}.`);
+        }
+      }
+      prev[b.id] = b.status;
+    }
+
+    if (shouldRefreshEvents) {
+      void qc.invalidateQueries({ queryKey: ["economic-calendar-events"] });
+      void qc.invalidateQueries({ queryKey: ["telegram-news-alerts-status"] });
+      void qc.invalidateQueries({ queryKey: ["economic-calendar-active-jobs"] });
+    }
+  }, [batches, activeCount, qc]);
+
+  const allEvents: EnrichedEconomicEvent[] = eventsData?.events || [];
 
   const filteredEvents = useMemo(() => {
-    return filterEconomicEvents(allEvents, {
-      currency: currencyFilter,
-      impact: impactFilter,
-      search: searchQuery,
+    const q = searchQuery.trim().toLowerCase();
+    return allEvents.filter((ev) => {
+      if (currencyFilter !== "all" && ev.currency.toUpperCase() !== currencyFilter.toUpperCase()) {
+        return false;
+      }
+      if (impactFilter !== "all" && ev.impact !== impactFilter) {
+        return false;
+      }
+      if (q) {
+        const hay = `${ev.currency} ${ev.title} ${ev.impact}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
     });
   }, [allEvents, currencyFilter, impactFilter, searchQuery]);
 
@@ -128,11 +221,32 @@ export function EconomicCalendarTab() {
       if (!res.ok) throw new Error("Failed to remove import batch.");
       await Promise.all([
         qc.invalidateQueries({ queryKey: ["economic-calendar-batches"] }),
+        qc.invalidateQueries({ queryKey: ["economic-calendar-active-jobs"] }),
         qc.invalidateQueries({ queryKey: ["economic-calendar-events"] }),
       ]);
-      toast.success("Import batch and its screenshots deleted.");
+      toast.success("Import record and its events deleted.");
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed removing batch.");
+      toast.error(err instanceof Error ? err.message : "Failed removing import record.");
+    }
+  }
+
+  async function handleRetryBatch(batchId: string) {
+    setRetryingJobId(batchId);
+    try {
+      const res = await fetch(`/api/economic-calendar/batches/${batchId}`, {
+        method: "POST",
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.error || "Retry failed.");
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ["economic-calendar-batches"] }),
+        qc.invalidateQueries({ queryKey: ["economic-calendar-active-jobs"] }),
+      ]);
+      toast.success("Import job queued for retry.");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to retry import job.");
+    } finally {
+      setRetryingJobId(null);
     }
   }
 
@@ -143,30 +257,34 @@ export function EconomicCalendarTab() {
         <div>
           <h3 className="text-base font-semibold text-foreground flex items-center gap-2">
             <CalendarDays className="h-4 w-4 text-primary" />
-            Economic Calendar (Verified Imports)
+            Economic Calendar
           </h3>
           <p className="text-xs text-muted-foreground">
-            Only screenshots you upload, review, and confirm appear here and trigger Daily Major News Telegram alerts.
+            Import official Forex Factory JSON schedules asynchronously. All times display in <span className="font-mono font-medium text-foreground">{effectiveTimezone}</span>.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           <Button
             size="sm"
-            variant="outline"
-            onClick={() => setHistoryOpen((v) => !v)}
+            variant={activeCount > 0 ? "secondary" : "outline"}
+            onClick={() => setActivityOpen((v) => !v)}
             className="h-8 text-xs gap-1.5"
           >
-            <History className="h-3.5 w-3.5" />
-            Imports ({batchesData?.batches?.length ?? 0})
+            {activeCount > 0 ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" />
+            ) : (
+              <History className="h-3.5 w-3.5" />
+            )}
+            Import Activity ({batches.length})
           </Button>
           <Button
             size="sm"
             onClick={() => setImporterOpen(true)}
             className="h-8 text-xs gap-1.5"
           >
-            <ImagePlus className="h-3.5 w-3.5" />
-            Import Weekly Calendar
+            <FileJson className="h-3.5 w-3.5" />
+            Import Forex Factory JSON
           </Button>
         </div>
       </div>
@@ -198,54 +316,180 @@ export function EconomicCalendarTab() {
         </button>
       </div>
 
-      {/* Optional Import History Drawer */}
-      {historyOpen && (
+      {/* Persistent Background Import Activity Panel */}
+      {(activityOpen || activeCount > 0) && (
         <Card className="p-4 space-y-3">
-          <div className="flex items-center justify-between">
-            <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-              Screenshot Import History
-            </h4>
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                Import Activity &amp; Job History
+              </h4>
+              {activeCount > 0 && (
+                <Badge variant="default" className="text-[10px]">
+                  {activeCount} running
+                </Badge>
+              )}
+            </div>
             <button
               type="button"
-              onClick={() => setHistoryOpen(false)}
+              onClick={() => setActivityOpen(false)}
               className="text-xs text-muted-foreground hover:text-foreground"
             >
-              Close
+              Collapse
             </button>
           </div>
-          {!batchesData?.batches || batchesData.batches.length === 0 ? (
+
+          {batches.length === 0 ? (
             <p className="text-xs text-muted-foreground">
-              No screenshot import batches recorded yet.
+              No calendar import jobs recorded yet.
             </p>
           ) : (
-            <div className="space-y-2">
-              {batchesData.batches.map((b: any) => (
-                <div
-                  key={b.id}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-background px-3 py-2 text-xs"
-                >
-                  <div className="flex items-center gap-2">
-                    <Badge variant={b.status === "confirmed" ? "default" : "secondary"} className="text-[10px]">
-                      {b.status}
-                    </Badge>
-                    <span className="font-medium">
-                      {b.screenshotCount} screenshot(s) · {b._count?.events ?? b.confirmedCount ?? b.extractedCount ?? 0} event(s)
-                    </span>
-                    <span className="text-muted-foreground font-mono text-[11px]">
-                      ({b.sourceTimezone}) · {new Date(b.createdAt).toLocaleDateString()}
-                    </span>
-                  </div>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    className="h-7 text-xs text-muted-foreground hover:text-loss"
-                    onClick={() => handleDeleteBatch(b.id)}
+            <div className="space-y-2.5">
+              {batches.map((b: any) => {
+                const isRunning = ["queued", "validating", "processing"].includes(b.status);
+                const isExpanded = expandedJobId === b.id;
+                const errors: Array<{ index: number; title?: string; reason: string }> =
+                  Array.isArray(b.errors) ? b.errors : [];
+
+                return (
+                  <div
+                    key={b.id}
+                    className="rounded-lg border border-border bg-background p-3 text-xs space-y-2"
                   >
-                    <Trash2 className="h-3.5 w-3.5 mr-1" /> Delete Batch
-                  </Button>
-                </div>
-              ))}
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2 min-w-0">
+                        <JobStatusBadge status={b.status} />
+                        <span className="font-mono font-semibold text-foreground truncate max-w-[240px]">
+                          {b.filename || b.title || "Calendar Import"}
+                        </span>
+                        <span className="text-muted-foreground text-[11px]">
+                          {formatStageLabel(b)}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center gap-1.5">
+                        {b.jobType === "json" && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            className="h-7 text-xs px-2"
+                            onClick={() => setExpandedJobId(isExpanded ? null : b.id)}
+                          >
+                            {isExpanded ? (
+                              <>
+                                Hide Details <ChevronUp className="h-3.5 w-3.5 ml-1" />
+                              </>
+                            ) : (
+                              <>
+                                Inspect <ChevronDown className="h-3.5 w-3.5 ml-1" />
+                              </>
+                            )}
+                          </Button>
+                        )}
+                        {b.status === "failed" && b.jobType === "json" && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            className="h-7 text-xs px-2"
+                            disabled={retryingJobId === b.id}
+                            onClick={() => handleRetryBatch(b.id)}
+                          >
+                            <RefreshCw className={cn("h-3 w-3 mr-1", retryingJobId === b.id && "animate-spin")} />
+                            Retry
+                          </Button>
+                        )}
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          className="h-7 text-xs text-muted-foreground hover:text-loss px-2"
+                          onClick={() => handleDeleteBatch(b.id)}
+                        >
+                          <Trash2 className="h-3.5 w-3.5 mr-1" /> Delete
+                        </Button>
+                      </div>
+                    </div>
+
+                    {isRunning && (
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between text-[11px] text-muted-foreground font-mono">
+                          <span>{formatStageLabel(b)}</span>
+                          <span>{b.progressPct ?? 0}%</span>
+                        </div>
+                        <Progress value={b.progressPct ?? 0} className="h-1.5" />
+                      </div>
+                    )}
+
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-muted-foreground font-mono">
+                      <span>Uploaded: {new Date(b.createdAt).toLocaleString()}</span>
+                      {b.finishedAt && (
+                        <span>Finished: {new Date(b.finishedAt).toLocaleString()}</span>
+                      )}
+                      {b.jobType === "json" ? (
+                        <span>
+                          Total: {b.totalCount ?? 0} · Imported: {b.importedCount ?? 0} · Updated: {b.updatedCount ?? 0} · Dupes: {b.duplicateCount ?? 0} · Invalid: {b.invalidCount ?? 0}
+                        </span>
+                      ) : (
+                        <span>Legacy batch · {b._count?.events ?? b.confirmedCount ?? 0} event(s)</span>
+                      )}
+                    </div>
+
+                    {b.resultSummary && (
+                      <div className="text-[11px] text-foreground">{b.resultSummary}</div>
+                    )}
+
+                    {isExpanded && (
+                      <div className="pt-2 border-t border-border space-y-2 text-[11px]">
+                        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 font-mono">
+                          <div className="rounded bg-muted/30 p-2">
+                            <span className="text-muted-foreground block">Received</span>
+                            <span className="font-semibold text-foreground">{b.totalCount ?? 0}</span>
+                          </div>
+                          <div className="rounded bg-muted/30 p-2">
+                            <span className="text-muted-foreground block">Imported</span>
+                            <span className="font-semibold text-profit">{b.importedCount ?? 0}</span>
+                          </div>
+                          <div className="rounded bg-muted/30 p-2">
+                            <span className="text-muted-foreground block">Updated</span>
+                            <span className="font-semibold text-foreground">{b.updatedCount ?? 0}</span>
+                          </div>
+                          <div className="rounded bg-muted/30 p-2">
+                            <span className="text-muted-foreground block">Duplicates</span>
+                            <span className="font-semibold text-foreground">{b.duplicateCount ?? 0}</span>
+                          </div>
+                          <div className="rounded bg-muted/30 p-2">
+                            <span className="text-muted-foreground block">Invalid</span>
+                            <span className={cn("font-semibold", (b.invalidCount ?? 0) > 0 ? "text-loss" : "text-foreground")}>
+                              {b.invalidCount ?? 0}
+                            </span>
+                          </div>
+                        </div>
+
+                        {errors.length > 0 && (
+                          <div className="space-y-1">
+                            <div className="font-semibold text-loss">
+                              Validation Issues ({errors.length}):
+                            </div>
+                            <div className="max-h-40 overflow-y-auto space-y-1 rounded border border-border bg-muted/20 p-2 font-mono">
+                              {errors.map((err, i) => (
+                                <div key={i} className="text-[11px]">
+                                  <span className="text-loss font-semibold">
+                                    {err.index >= 0 ? `Record #${err.index + 1}` : "File"}
+                                    {err.title ? ` (${err.title})` : ""}:
+                                  </span>{" "}
+                                  <span className="text-muted-foreground">{err.reason}</span>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           )}
         </Card>
@@ -254,14 +498,19 @@ export function EconomicCalendarTab() {
       {/* Filter Bar */}
       <div className="flex flex-wrap items-center gap-2">
         <Select value={selectedTz} onValueChange={setSelectedTz}>
-          <SelectTrigger className="h-8 text-xs font-mono w-44 bg-card">
-            <Globe className="h-3.5 w-3.5 mr-1 text-muted-foreground" />
+          <SelectTrigger className="h-8 text-xs font-mono w-56 bg-card">
+            <Globe className="h-3.5 w-3.5 mr-1 text-muted-foreground shrink-0" />
             <SelectValue placeholder="Display Timezone" />
           </SelectTrigger>
           <SelectContent>
+            <SelectItem value="WebsiteDefault">
+              Website Setting ({websiteTimezone})
+            </SelectItem>
             <SelectItem value="Local">Local Browser Time</SelectItem>
             {ECONOMIC_TIMEZONES.map((tz) => (
-              <SelectItem key={tz.value} value={tz.value}>{tz.label}</SelectItem>
+              <SelectItem key={tz.value} value={tz.value}>
+                {tz.label}
+              </SelectItem>
             ))}
           </SelectContent>
         </Select>
@@ -273,7 +522,9 @@ export function EconomicCalendarTab() {
           <SelectContent>
             <SelectItem value="all">All Currencies</SelectItem>
             {SUPPORTED_CURRENCIES.map((c) => (
-              <SelectItem key={c} value={c}>{c}</SelectItem>
+              <SelectItem key={c} value={c}>
+                {c === "ALL" ? "Global (All)" : c}
+              </SelectItem>
             ))}
           </SelectContent>
         </Select>
@@ -339,12 +590,12 @@ export function EconomicCalendarTab() {
             No economic calendar data imported for this period.
           </h4>
           <p className="text-xs text-muted-foreground max-w-md mx-auto">
-            AlphaPips never shows fake or hardcoded news events. Upload 1 to 5 Forex Factory screenshots to scan, verify, and populate your weekly macro calendar.
+            Upload a weekly Forex Factory <span className="font-mono">.json</span> file to import validated macroeconomic events asynchronously into your configured timezone (<span className="font-mono font-medium text-foreground">{effectiveTimezone}</span>).
           </p>
           <div>
             <Button size="sm" onClick={() => setImporterOpen(true)} className="gap-1.5">
-              <ImagePlus className="h-4 w-4" />
-              Import Weekly Calendar
+              <FileJson className="h-4 w-4" />
+              Import Forex Factory JSON
             </Button>
           </div>
         </Card>
@@ -364,7 +615,10 @@ export function EconomicCalendarTab() {
           {/* Mobile Cards */}
           <div className="md:hidden space-y-2">
             {filteredEvents.map((ev) => {
-              const dt = formatEventTimeForTimezone(ev, selectedTz);
+              const dt =
+                ev.displayDate && ev.displayTime
+                  ? { dateStr: ev.displayDate, timeStr: ev.displayTime }
+                  : formatEventTimeForTimezone(ev, effectiveTimezone);
               return (
                 <Card key={ev.id} className="p-3 space-y-2 text-xs">
                   <div className="flex items-center justify-between gap-2">
@@ -387,6 +641,11 @@ export function EconomicCalendarTab() {
                     </button>
                   </div>
                   <div className="font-semibold text-foreground text-sm">{ev.title}</div>
+                  {ev.sourceTimestamp && (
+                    <div className="text-[10px] font-mono text-muted-foreground">
+                      Source: {ev.sourceTimestamp}
+                    </div>
+                  )}
                   <div className="grid grid-cols-3 gap-2 pt-1 border-t border-border text-[11px] font-mono">
                     <div>
                       <span className="text-muted-foreground block text-[10px]">Actual</span>
@@ -412,7 +671,7 @@ export function EconomicCalendarTab() {
               <table className="w-full text-xs">
                 <thead>
                   <tr className="border-b border-border bg-muted/40 text-left text-[11px] uppercase tracking-wider text-muted-foreground">
-                    <th className="py-2.5 px-3">Date &amp; Time</th>
+                    <th className="py-2.5 px-3">Date &amp; Time ({effectiveTimezone})</th>
                     <th className="py-2.5 px-3">Currency</th>
                     <th className="py-2.5 px-3">Impact</th>
                     <th className="py-2.5 px-3">Event</th>
@@ -425,11 +684,17 @@ export function EconomicCalendarTab() {
                 </thead>
                 <tbody className="divide-y divide-border">
                   {filteredEvents.map((ev) => {
-                    const dt = formatEventTimeForTimezone(ev, selectedTz);
+                    const dt =
+                      ev.displayDate && ev.displayTime
+                        ? { dateStr: ev.displayDate, timeStr: ev.displayTime }
+                        : formatEventTimeForTimezone(ev, effectiveTimezone);
                     const pairs = getAffectedInstrumentsForCurrency(ev.currency).slice(0, 3);
                     return (
                       <tr key={ev.id} className="hover:bg-muted/30">
-                        <td className="py-2.5 px-3 whitespace-nowrap font-mono">
+                        <td
+                          className="py-2.5 px-3 whitespace-nowrap font-mono"
+                          title={ev.sourceTimestamp ? `Original source timestamp: ${ev.sourceTimestamp}` : undefined}
+                        >
                           <span className="text-foreground font-medium">{dt.dateStr}</span>{" "}
                           <span className="text-muted-foreground inline-flex items-center gap-1 ml-1">
                             <Clock className="h-3 w-3" />
@@ -491,16 +756,48 @@ export function EconomicCalendarTab() {
         </div>
       )}
 
-      <EconomicCalendarImporter
+      <EconomicCalendarJsonImporter
         open={importerOpen}
         onOpenChange={setImporterOpen}
-        onImportConfirmed={() => {
-          void qc.invalidateQueries({ queryKey: ["economic-calendar-events"] });
-          void qc.invalidateQueries({ queryKey: ["economic-calendar-batches"] });
-          void qc.invalidateQueries({ queryKey: ["telegram-news-alerts-status"] });
+        websiteTimezone={websiteTimezone}
+        onJobAccepted={() => {
+          setActivityOpen(true);
         }}
       />
     </div>
+  );
+}
+
+function JobStatusBadge({ status }: { status: string }) {
+  if (status === "completed" || status === "confirmed") {
+    return (
+      <Badge variant="default" className="text-[10px] gap-1">
+        <CheckCircle2 className="h-3 w-3" />
+        Completed
+      </Badge>
+    );
+  }
+  if (status === "completed_with_warnings") {
+    return (
+      <Badge variant="secondary" className="text-[10px] gap-1 border-amber-500/40 text-amber-600 dark:text-amber-400">
+        <AlertTriangle className="h-3 w-3" />
+        Warnings
+      </Badge>
+    );
+  }
+  if (status === "failed") {
+    return (
+      <Badge variant="destructive" className="text-[10px] gap-1">
+        <XCircle className="h-3 w-3" />
+        Failed
+      </Badge>
+    );
+  }
+  return (
+    <Badge variant="outline" className="text-[10px] gap-1 border-primary/40 text-primary">
+      <Loader2 className="h-3 w-3 animate-spin" />
+      {status}
+    </Badge>
   );
 }
 

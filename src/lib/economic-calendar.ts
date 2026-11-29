@@ -30,6 +30,8 @@ export interface VerifiedEconomicEvent {
   forecast: string | null;
   previous: string | null;
   revisedPrevious?: string | null;
+  sourceTimestamp?: string | null;
+  sourceOffset?: string | null;
   source: string;
   confidence?: number | null;
   warningsJson?: string;
@@ -48,13 +50,17 @@ export const SUPPORTED_CURRENCIES = [
   "CHF",
   "NZD",
   "CNY",
+  "ALL",
 ] as const;
 
 export const ECONOMIC_TIMEZONES: Array<{ value: string; label: string }> = [
+  { value: "UTC", label: "UTC (Universal)" },
   { value: "America/New_York", label: "New York (EST/EDT)" },
   { value: "Europe/London", label: "London (GMT/BST)" },
-  { value: "UTC", label: "UTC (Universal)" },
   { value: "Europe/Berlin", label: "Frankfurt / Berlin (CET/CEST)" },
+  { value: "Africa/Addis_Ababa", label: "Addis Ababa (EAT)" },
+  { value: "Africa/Johannesburg", label: "Johannesburg (SAST)" },
+  { value: "Asia/Dubai", label: "Dubai (GST)" },
   { value: "Asia/Tokyo", label: "Tokyo (JST)" },
   { value: "Asia/Singapore", label: "Singapore (SGT)" },
   { value: "Australia/Sydney", label: "Sydney (AEST/AEDT)" },
@@ -241,20 +247,29 @@ export interface EconomicCalendarFilters {
 export function filterEconomicEvents(
   events: VerifiedEconomicEvent[],
   filters: EconomicCalendarFilters,
+  displayTimezone?: string,
 ): VerifiedEconomicEvent[] {
   const q = filters.search?.trim().toLowerCase() || "";
   return events.filter((ev) => {
-    if (filters.currency && filters.currency !== "all" && ev.currency.toUpperCase() !== filters.currency.toUpperCase()) {
-      return false;
+    if (filters.currency && filters.currency !== "all") {
+      if (ev.currency.toUpperCase() !== filters.currency.toUpperCase()) {
+        return false;
+      }
     }
     if (filters.impact && filters.impact !== "all" && ev.impact !== filters.impact) {
       return false;
     }
-    if (filters.fromDate && ev.eventDate < filters.fromDate) {
-      return false;
-    }
-    if (filters.toDate && ev.eventDate > filters.toDate) {
-      return false;
+    if (filters.fromDate || filters.toDate) {
+      const effectiveDate =
+        displayTimezone && ev.scheduledAtUtc
+          ? formatEventTimeForTimezone(ev, displayTimezone).dateStr
+          : ev.eventDate;
+      if (filters.fromDate && effectiveDate < filters.fromDate) {
+        return false;
+      }
+      if (filters.toDate && effectiveDate > filters.toDate) {
+        return false;
+      }
     }
     if (q) {
       const hay = `${ev.currency} ${ev.title} ${ev.impact}`.toLowerCase();

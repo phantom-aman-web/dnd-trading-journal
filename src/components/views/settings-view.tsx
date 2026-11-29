@@ -1072,7 +1072,7 @@ export function SettingsView() {
                         <li>Strategies, versions, experiments, checklists, evaluations, and dictionary entries</li>
                         <li>Prop firm challenges, trading to-dos, goals, daily plans, reviews, and saved filters</li>
                         <li>Uploaded screenshots, chart annotations, CSV/XLSX import batches, and backup archives</li>
-                        <li>Economic Calendar OCR imports, uploaded screenshots, and confirmed news events</li>
+                        <li>Economic Calendar JSON imports, historical archives, and confirmed news events</li>
                         <li>Telegram bot connection, encrypted tokens, custom templates, drafts, and alert history</li>
                         <li>Workspace preferences, theme/layout overrides, and local offline cache</li>
                       </ul>

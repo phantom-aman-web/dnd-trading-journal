@@ -76,7 +76,7 @@ export const APP_NAV_GROUPS: AppNavGroup[] = [
         dataTour: "calendar",
         shortcut: "G C",
         tourSummary:
-          "Daily P&L heatmap calendar, Forex Factory OCR Economic Calendar importer with daily Telegram alerts, and Watchlist Outcomes.",
+          "Daily P&L heatmap calendar, asynchronous Forex Factory JSON Economic Calendar importer with daily Telegram alerts, and Watchlist Outcomes.",
       },
     ],
   },

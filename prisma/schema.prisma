@@ -1133,20 +1133,41 @@ model TelegramTradePost {
 }
 
 // ---------------------------------------------------------------------------
-// Economic Calendar Screenshot OCR Import & Confirmed Events
+// Economic Calendar Import Jobs (JSON) & Confirmed Events
 // ---------------------------------------------------------------------------
 
 model EconomicCalendarImportBatch {
   id                String    @id @default(cuid())
   userId            String
   title             String?
+  jobType           String    @default("screenshot_ocr") // json | screenshot_ocr (legacy)
+  filename          String?
+  fileSizeBytes     Int       @default(0)
+  storedPayloadPath String?
+  rawPayloadJson    String?
   sourceTimezone    String    @default("UTC")
   timezoneConfirmed Boolean   @default(false)
-  status            String    @default("draft") // draft | processing | reviewed | confirmed | failed
+  status            String    @default("draft") // queued | validating | processing | completed | completed_with_warnings | failed | draft | reviewed | confirmed (legacy)
+  stage             String    @default("queued") // queued | file_received | validating_json | validating_events | normalizing_timezones | checking_duplicates | importing_events | finalizing | completed | completed_with_warnings | failed
+  progressPct       Int       @default(0)
+  totalCount        Int       @default(0)
+  processedCount    Int       @default(0)
+  importedCount     Int       @default(0)
+  updatedCount      Int       @default(0)
+  duplicateCount    Int       @default(0)
+  skippedCount      Int       @default(0)
+  invalidCount      Int       @default(0)
   screenshotCount   Int       @default(0)
   extractedCount    Int       @default(0)
   confirmedCount    Int       @default(0)
   warningsJson      String    @default("[]")
+  errorsJson        String    @default("[]")
+  resultSummary     String?
+  idempotencyKey    String?
+  attempts          Int       @default(0)
+  leaseExpiresAt    DateTime?
+  startedAt         DateTime?
+  finishedAt        DateTime?
   confirmedAt       DateTime?
   createdAt         DateTime  @default(now())
   updatedAt         DateTime  @updatedAt
@@ -1156,6 +1177,8 @@ model EconomicCalendarImportBatch {
   events      EconomicCalendarEvent[]
 
   @@index([userId, createdAt])
+  @@index([userId, status, createdAt])
+  @@index([userId, idempotencyKey])
 }
 
 model EconomicCalendarScreenshot {
@@ -1195,7 +1218,7 @@ model EconomicCalendarEvent {
   scheduledAtUtc   DateTime? // canonical UTC timestamp
   isAllDay         Boolean   @default(false)
   isTentative      Boolean   @default(false)
-  currency         String    // USD, EUR, GBP, JPY, CAD, AUD, CHF, NZD, CNY, etc.
+  currency         String    // USD, EUR, GBP, JPY, CAD, AUD, CHF, NZD, CNY, ALL, etc.
   impact           String    @default("unknown") // high | medium | low | holiday | unknown
   title            String
   normalizedTitle  String
@@ -1203,7 +1226,9 @@ model EconomicCalendarEvent {
   forecast         String?
   previous         String?
   revisedPrevious  String?
-  source           String    @default("forex_factory_screenshot")
+  sourceTimestamp  String?   // Original ISO 8601 timestamp string from source (e.g. 2026-11-30T08:30:00-05:00)
+  sourceOffset     String?   // Original explicit offset from source (e.g. -05:00, Z)
+  source           String    @default("forex_factory_json")
   confidence       Float?
   warningsJson     String    @default("[]")
   isConfirmed      Boolean   @default(false)

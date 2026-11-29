@@ -38,7 +38,7 @@ describe("Navigation Config, 5-Step Setup & Product Walkthrough Alignment", () =
     expect(combinedText).toMatch(/Executed Trades/i);
     expect(combinedText).toMatch(/Observations/i);
     expect(combinedText).toMatch(/Favorites/i);
-    expect(combinedText).toMatch(/OCR/i);
+    expect(combinedText).toMatch(/Forex Factory JSON/i);
     expect(combinedText).toMatch(/Telegram/i);
   });
 });

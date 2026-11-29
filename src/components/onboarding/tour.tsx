@@ -27,7 +27,7 @@ function findNavSummary(view: ViewKey, fallback: string): string {
 /**
  * Product Walkthrough steps derived dynamically from APP_NAV_GROUPS + key workspace entry points.
  * Matches current sidebar, Trades Log tabs (Executed Trades / Observations / Favorites),
- * OCR Economic Calendar importer, Custom Telegram Composer, and Floating Mini Widgets.
+ * Forex Factory JSON Economic Calendar importer, Custom Telegram Composer, and Floating Mini Widgets.
  */
 export const TOUR_STEPS: TourStepDef[] = [
   {
@@ -58,9 +58,9 @@ export const TOUR_STEPS: TourStepDef[] = [
   },
   {
     id: "calendar",
-    title: "Trading & OCR Economic Calendar",
+    title: "Trading & Economic Calendar",
     description:
-      "Inspect your daily P&L heatmap calendar, import weekly Forex Factory screenshots with real OCR for verified economic events, and log Watchlist Outcomes.",
+      "Inspect your daily P&L heatmap calendar, import weekly Forex Factory JSON schedules asynchronously with timezone conversion, and log Watchlist Outcomes.",
     selector: '[data-tour="calendar"]',
     view: "calendar",
   },
