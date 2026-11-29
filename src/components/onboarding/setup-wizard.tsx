@@ -300,8 +300,14 @@ export function SetupWizard() {
         defaultRiskPct: setupDraft.defaultRiskPct || "1.0",
         defaultInstrument: selected[0] || null,
         preferredInstruments: JSON.stringify(selected),
-        maxTradesPerDay: setupDraft.maxTradesPerDay ? Number(setupDraft.maxTradesPerDay) : null,
-        dailyLossLimitPct: setupDraft.dailyLossLimitPct ? Number(setupDraft.dailyLossLimitPct) : null,
+        maxTradesPerDay:
+          setupDraft.maxTradesPerDay && Number.isFinite(Number(setupDraft.maxTradesPerDay))
+            ? Math.max(1, Math.round(Number(setupDraft.maxTradesPerDay)))
+            : null,
+        dailyLossLimitPct:
+          setupDraft.dailyLossLimitPct != null && String(setupDraft.dailyLossLimitPct).trim() !== ""
+            ? String(setupDraft.dailyLossLimitPct).trim()
+            : null,
         onboardingVersion: CURRENT_ONBOARDING_VERSION,
         onboardingCompletedAt: true,
       };

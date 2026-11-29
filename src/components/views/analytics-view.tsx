@@ -63,7 +63,7 @@ import { TimeInTradeTab } from "@/components/analytics/time-in-trade-tab";
 import { DrawdownAnalyticsTab } from "@/components/analytics/drawdown-analytics-tab";
 import { DataQualityTab } from "@/components/analytics/data-quality-tab";
 import { MetricDefinitionsModal } from "@/components/analytics/metric-definitions-modal";
-import { SharedFilterBar, type AnalyticsFilterState } from "@/components/analytics/shared-filter-bar";
+import type { AnalyticsFilterState } from "@/components/analytics/shared-filter-bar";
 import { ProcessOutcomeTab } from "@/components/analytics/process-outcome-tab";
 import { BehavioralAnalyticsTab } from "@/components/analytics/behavioral-analytics-tab";
 import { ReportBuilderTab } from "@/components/analytics/report-builder-tab";
@@ -325,29 +325,6 @@ export function AnalyticsView() {
 
   const loading = isLoading || (needsTime && timeLoading);
 
-  function handleFilterChange(updated: Partial<AnalyticsFilterState>) {
-    setFilters((prev) => {
-      const next = { ...prev, ...updated };
-      if ("accountId" in updated) {
-        setSelectedAccountId(updated.accountId === "all" ? "" : updated.accountId ?? "");
-      }
-      return next;
-    });
-  }
-
-  function handleResetFilters() {
-    setSelectedAccountId("");
-    setFilters({
-      accountId: "all",
-      datePreset: "all",
-      customFrom: "",
-      customTo: "",
-      instrumentId: "all",
-      strategyId: "all",
-      direction: "all",
-    });
-  }
-
   return (
     <div className="min-h-full bg-background">
       <div className="mx-auto max-w-7xl px-4 py-6 md:px-6 md:py-8 lg:px-8 space-y-6">
@@ -357,9 +334,6 @@ export function AnalyticsView() {
             <h1 className="text-2xl md:text-3xl font-bold text-foreground tracking-tight">
               Analytics Engine
             </h1>
-            <p className="text-sm text-muted-foreground mt-1">
-              Decompose your performance by setup, instrument, behavior, session, time, and capital drawdown.
-            </p>
           </div>
           <div className="flex items-center gap-2">
             <Button
@@ -373,16 +347,6 @@ export function AnalyticsView() {
             </Button>
           </div>
         </div>
-
-        {/* Shared Analytical Filter Bar */}
-        <SharedFilterBar
-          filters={filters}
-          onChange={handleFilterChange}
-          onReset={handleResetFilters}
-          accounts={Array.isArray(accountsData) ? accountsData : []}
-          instruments={Array.isArray(instrumentsData) ? instrumentsData : []}
-          strategies={Array.isArray(strategiesData) ? strategiesData : []}
-        />
 
         {/* Active Scope & Audit Context Banner */}
         <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 rounded-lg border border-border/80 bg-muted/30 text-xs">

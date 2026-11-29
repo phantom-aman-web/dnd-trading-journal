@@ -43,6 +43,26 @@ export async function PATCH(req: NextRequest) {
   for (const f of fields) {
     if (f in body) allowed[f] = body[f];
   }
+  // Ensure Prisma column types match cleanly (String? vs Int?)
+  if ("dailyLossLimitPct" in allowed) {
+    const v = allowed.dailyLossLimitPct;
+    allowed.dailyLossLimitPct = v === null || v === undefined || String(v).trim() === "" ? null : String(v).trim();
+  }
+  if ("defaultRiskPct" in allowed) {
+    const v = allowed.defaultRiskPct;
+    allowed.defaultRiskPct = v === null || v === undefined || String(v).trim() === "" ? "0.5" : String(v).trim();
+  }
+  for (const intField of ["maxTradesPerDay", "dailyTradeLimit", "onboardingVersion", "walkthroughVersion"] as const) {
+    if (intField in allowed) {
+      const raw = allowed[intField];
+      if (raw === null || raw === undefined || raw === "") {
+        allowed[intField] = intField.includes("Version") ? 0 : null;
+      } else {
+        const n = Number(raw);
+        allowed[intField] = Number.isFinite(n) ? Math.round(n) : (intField.includes("Version") ? 0 : null);
+      }
+    }
+  }
   if (typeof body.onboardingCompletedAt === "string" || body.onboardingCompletedAt === null) {
     allowed.onboardingCompletedAt = body.onboardingCompletedAt
       ? new Date(body.onboardingCompletedAt)
