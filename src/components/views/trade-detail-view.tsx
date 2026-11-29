@@ -27,7 +27,6 @@ import {
   DialogContent,
   DialogHeader,
   DialogTitle,
-  DialogDescription,
 } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Separator } from "@/components/ui/separator";
@@ -929,12 +928,9 @@ export function TradeDetailView({ tradeId, onBack }: { tradeId?: string; onBack?
             </Card>
           ) : (
             <Card className="p-4">
-              <div className="text-center py-3 space-y-1">
+              <div className="text-center py-3">
                 <p className="text-sm text-muted-foreground">
                   No checklist evaluation recorded for this trade.
-                </p>
-                <p className="text-xs text-muted-foreground">
-                  Evaluations are captured when the A+ Setup Checklist is filled in on the trade form.
                 </p>
               </div>
             </Card>
@@ -1049,12 +1045,7 @@ export function TradeDetailView({ tradeId, onBack }: { tradeId?: string; onBack?
               return (
                 <>
                   <div className="flex items-center justify-between flex-wrap gap-2">
-                    <div>
-                      <h3 className="font-medium text-foreground">Planned vs Actual Execution</h3>
-                      <p className="text-xs text-muted-foreground mt-0.5">
-                        Authoritative comparison between pre-trade intent and actual market execution
-                      </p>
-                    </div>
+                    <h3 className="font-medium text-foreground">Planned vs Actual Execution</h3>
                     <Badge
                       variant="outline"
                       className={cn(
@@ -1225,12 +1216,7 @@ export function TradeDetailView({ tradeId, onBack }: { tradeId?: string; onBack?
         <TabsContent value="evidence" className="space-y-4 mt-3">
           <Card className="p-4 space-y-4">
             <div className="flex items-center justify-between flex-wrap gap-3 pb-3 border-b border-border">
-              <div>
-                <h3 className="font-medium text-foreground">Trade Evidence &amp; Annotations</h3>
-                <p className="text-xs text-muted-foreground mt-0.5">
-                  Screenshots, chart markup, multi-stage timeline &amp; side-by-side before/after comparison
-                </p>
-              </div>
+              <h3 className="font-medium text-foreground">Trade Evidence &amp; Annotations</h3>
               <div className="flex items-center gap-2">
                 {/* View Mode Toggle */}
                 <div className="inline-flex rounded-lg border border-border p-0.5 bg-muted/40 text-xs">
@@ -1282,7 +1268,7 @@ export function TradeDetailView({ tradeId, onBack }: { tradeId?: string; onBack?
 
             {evidenceMedia.length === 0 ? (
               <div className="rounded-md border border-dashed border-border p-8 text-center text-sm text-muted-foreground">
-                No evidence uploaded yet. Add screenshots or videos to build a chronological story of this trade.
+                No evidence uploaded yet.
               </div>
             ) : evidenceViewMode === "compare" ? (
               /* Before vs After Side-by-Side Comparison Mode */
@@ -1433,12 +1419,12 @@ export function TradeDetailView({ tradeId, onBack }: { tradeId?: string; onBack?
               /* Group by Trade Lifecycle Stage */
               (() => {
                 const STAGES = [
-                  { id: "before_entry", title: "1. Before Entry / HTF Context", desc: "Higher timeframe bias and pre-entry environment" },
-                  { id: "setup", title: "2. Setup & Liquidity", desc: "Liquidity sweeps, market structure & key levels" },
-                  { id: "entry", title: "3. Execution / Trigger", desc: "Lower timeframe execution candle & order fill" },
-                  { id: "during_trade", title: "4. Trade Management", desc: "Trade development, partials & trailing stops" },
-                  { id: "exit", title: "5. Exit / Target Hit", desc: "Final closure, stop out or take profit reached" },
-                  { id: "review", title: "6. Post-Trade Review", desc: "Lessons learned, markup and retrospective" },
+                  { id: "before_entry", title: "1. Before Entry / HTF Context" },
+                  { id: "setup", title: "2. Setup & Liquidity" },
+                  { id: "entry", title: "3. Execution / Trigger" },
+                  { id: "during_trade", title: "4. Trade Management" },
+                  { id: "exit", title: "5. Exit / Target Hit" },
+                  { id: "review", title: "6. Post-Trade Review" },
                 ];
 
                 return (
@@ -1450,10 +1436,7 @@ export function TradeDetailView({ tradeId, onBack }: { tradeId?: string; onBack?
                       return (
                         <div key={st.id} className="space-y-2">
                           <div className="flex items-center justify-between border-b border-border/60 pb-1">
-                            <div>
-                              <h4 className="text-xs font-semibold uppercase tracking-wider text-foreground">{st.title}</h4>
-                              <p className="text-[11px] text-muted-foreground">{st.desc}</p>
-                            </div>
+                            <h4 className="text-xs font-semibold uppercase tracking-wider text-foreground">{st.title}</h4>
                             <Badge variant="outline" className="text-[10px]">{stageMedia.length}</Badge>
                           </div>
                           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3 pt-1">
@@ -1524,10 +1507,7 @@ export function TradeDetailView({ tradeId, onBack }: { tradeId?: string; onBack?
                       return (
                         <div className="space-y-2">
                           <div className="flex items-center justify-between border-b border-border/60 pb-1">
-                            <div>
-                              <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">General / Unclassified</h4>
-                              <p className="text-[11px] text-muted-foreground">Evidence not assigned to a specific execution stage</p>
-                            </div>
+                            <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">General / Unclassified</h4>
                             <Badge variant="outline" className="text-[10px]">{unclassified.length}</Badge>
                           </div>
                           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3 pt-1">
@@ -1736,9 +1716,6 @@ export function TradeDetailView({ tradeId, onBack }: { tradeId?: string; onBack?
               <DialogContent className="max-w-md">
                 <DialogHeader>
                   <DialogTitle className="text-base">Edit Evidence Metadata</DialogTitle>
-                  <DialogDescription className="text-xs">
-                    Assign this screenshot to an execution stage and add a descriptive caption.
-                  </DialogDescription>
                 </DialogHeader>
                 <div className="space-y-4 py-2">
                   <div className="space-y-1.5">

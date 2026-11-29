@@ -459,9 +459,6 @@ export function TourCompletion() {
           <h3 id="tour-done-title" className="text-xl font-semibold tracking-tight">
             You&apos;re ready to trade with AlphaPips
           </h3>
-          <p className="mt-2 text-sm text-muted-foreground">
-            Your workspace is configured for structured journaling, calendar awareness, and precision risk review:
-          </p>
           <div className="mt-4 flex flex-wrap items-center justify-center gap-1.5">
             {WORKFLOW.map((w, i) => (
               <span key={w} className="inline-flex items-center gap-1.5">

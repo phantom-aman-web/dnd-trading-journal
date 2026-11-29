@@ -68,7 +68,7 @@ export function MobileDrawer({ open, onClose }: MobileDrawerProps) {
       >
         {/* Header */}
         <div className="h-14 px-4 border-b border-sidebar-border flex items-center justify-between shrink-0">
-          <BrandLogo size="md" showBadge={true} subtitle="Performance OS" />
+          <BrandLogo size="md" showBadge={true} />
 
           <button
             onClick={onClose}

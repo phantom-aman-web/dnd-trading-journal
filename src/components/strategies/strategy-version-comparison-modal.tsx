@@ -19,7 +19,6 @@ import {
   DialogContent,
   DialogHeader,
   DialogTitle,
-  DialogDescription,
 } from "@/components/ui/dialog";
 import {
   Select,
@@ -99,9 +98,6 @@ export function StrategyVersionComparisonModal({
             <GitCompare className="h-5 w-5 text-primary" />
             <DialogTitle>Compare Versions — {strategyName}</DialogTitle>
           </div>
-          <DialogDescription>
-            Side-by-side performance metrics and rule changes between playbook iterations.
-          </DialogDescription>
         </DialogHeader>
 
         {/* Version Selectors Bar */}

@@ -107,9 +107,6 @@ export function GettingStartedCard() {
             <Sparkles className="h-4 w-4 text-primary" />
             <h2 className="text-sm font-semibold tracking-tight">Getting Started</h2>
           </div>
-          <p className="mt-1 text-xs text-muted-foreground">
-            Finish these milestones to unlock full AlphaPips workflows.
-          </p>
         </div>
         <div className="text-right shrink-0">
           <div className="text-xs font-medium tnum">
@@ -168,11 +165,7 @@ export function GettingStartedCard() {
         })}
       </ul>
 
-      {allDone && (
-        <div className="mt-3 rounded-md border border-profit/30 bg-profit/5 p-2 text-xs text-profit">
-          All set — your trading workspace is ready.
-        </div>
-      )}
+      {/* Complete onboarding banner removed */}
 
       <div className="mt-3 flex justify-end">
         <Button

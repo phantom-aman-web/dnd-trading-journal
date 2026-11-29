@@ -4,8 +4,6 @@ import React, { useState, useEffect } from "react";
 import {
   usePreferences,
   useTheme,
-  useFont,
-  setFont,
   setInterfaceFont,
   setDisplayFont,
   setFinancialFont,
@@ -15,7 +13,6 @@ import {
   setMonoNumbers,
   setReducedMotion,
   type DndTheme,
-  type DndFont,
   type DndInterfaceFont,
   type DndDisplayFont,
   type DndFinancialFont,
@@ -68,7 +65,6 @@ const THEME_OPTIONS = [
   {
     key: "nordic" as DndTheme,
     label: "Nordic",
-    desc: "Light, calm, balanced contrast and clear typography",
     sidebarBg: "#FFFFFF",
     sidebarBorder: "#E2E8F0",
     workspaceBg: "#F8FAFC",
@@ -86,7 +82,6 @@ const THEME_OPTIONS = [
   {
     key: "terminal" as DndTheme,
     label: "Sleek Terminal",
-    desc: "Hybrid light/dark: deep teal #3C6E71 navigation, crisp white cards, and #BBE6E4 aqua highlights",
     sidebarBg: "#3C6E71",
     sidebarBorder: "#2F595C",
     workspaceBg: "#F3FAFA",
@@ -104,7 +99,6 @@ const THEME_OPTIONS = [
   {
     key: "institutional" as DndTheme,
     label: "Slate Contrast",
-    desc: "Deep slate dark workspace, dark sidebar, restrained soft blue accent",
     sidebarBg: "#080D13",
     sidebarBorder: "#30363D",
     workspaceBg: "#0D1117",
@@ -121,32 +115,23 @@ const THEME_OPTIONS = [
   },
 ];
 
-const INTERFACE_FONT_OPTIONS: { key: DndInterfaceFont; label: string; desc: string; previewFont: string }[] = [
-  { key: "default", label: "Default System", desc: "Clean modern OS font for menus, tables & inputs", previewFont: "system-ui, -apple-system, sans-serif" },
-  { key: "inter", label: "Inter (Recommended)", desc: "Swiss precision, ultra-clean forms and dense data grids", previewFont: "'Inter', sans-serif" },
-  { key: "jakarta", label: "Plus Jakarta Sans", desc: "Contemporary geometric sans-serif for sleek ergonomics", previewFont: "'Plus Jakarta Sans', sans-serif" },
+const INTERFACE_FONT_OPTIONS: { key: DndInterfaceFont; label: string; previewFont: string }[] = [
+  { key: "default", label: "Default System", previewFont: "system-ui, -apple-system, sans-serif" },
+  { key: "inter", label: "Inter (Recommended)", previewFont: "'Inter', sans-serif" },
+  { key: "jakarta", label: "Plus Jakarta Sans", previewFont: "'Plus Jakarta Sans', sans-serif" },
 ];
 
-const DISPLAY_FONT_OPTIONS: { key: DndDisplayFont; label: string; desc: string; previewFont: string }[] = [
-  { key: "default", label: "Plus Jakarta (Default)", desc: "Balanced modern heading typography", previewFont: "'Plus Jakarta Sans', sans-serif" },
-  { key: "inter", label: "Inter", desc: "Minimalist structured headings", previewFont: "'Inter', sans-serif" },
-  { key: "playfair", label: "Playfair Display", desc: "Classic editorial luxury serif", previewFont: "'Playfair Display', Georgia, serif" },
-  { key: "cinzel", label: "Cinzel", desc: "Historic Roman display serif", previewFont: "'Cinzel', serif" },
-  { key: "system", label: "Default System", desc: "Standard native sans heading", previewFont: "system-ui, sans-serif" },
+const DISPLAY_FONT_OPTIONS: { key: DndDisplayFont; label: string; previewFont: string }[] = [
+  { key: "default", label: "Plus Jakarta (Default)", previewFont: "'Plus Jakarta Sans', sans-serif" },
+  { key: "inter", label: "Inter", previewFont: "'Inter', sans-serif" },
+  { key: "playfair", label: "Playfair Display", previewFont: "'Playfair Display', Georgia, serif" },
+  { key: "cinzel", label: "Cinzel", previewFont: "'Cinzel', serif" },
+  { key: "system", label: "Default System", previewFont: "system-ui, sans-serif" },
 ];
 
-const FINANCIAL_FONT_OPTIONS: { key: DndFinancialFont; label: string; desc: string; previewFont: string }[] = [
-  { key: "jetbrains", label: "JetBrains Mono (Recommended)", desc: "Fixed-pitch monospace with slashed zeros and aligned tabular columns", previewFont: "'JetBrains Mono', monospace" },
-  { key: "system", label: "System Tabular Numbers", desc: "Proportional tabular numerals with native system font", previewFont: "system-ui, monospace" },
-];
-
-const FONT_OPTIONS: { key: DndFont; label: string; desc: string; previewFont: string }[] = [
-  { key: "default", label: "Default System", desc: "Clean modern sans-serif", previewFont: "system-ui, -apple-system, sans-serif" },
-  { key: "jetbrains", label: "JetBrains Mono", desc: "Terminal / Monospace for technical focus", previewFont: "'JetBrains Mono', monospace" },
-  { key: "inter", label: "Inter", desc: "Modern Swiss sans-serif typography", previewFont: "'Inter', sans-serif" },
-  { key: "jakarta", label: "Plus Jakarta", desc: "Contemporary geometric sans-serif", previewFont: "'Plus Jakarta Sans', sans-serif" },
-  { key: "playfair", label: "Playfair Display", desc: "Classic editorial serif", previewFont: "'Playfair Display', Georgia, serif" },
-  { key: "cinzel", label: "Cinzel", desc: "Historic Roman typography", previewFont: "'Cinzel', serif" },
+const FINANCIAL_FONT_OPTIONS: { key: DndFinancialFont; label: string; previewFont: string }[] = [
+  { key: "jetbrains", label: "JetBrains Mono (Recommended)", previewFont: "'JetBrains Mono', monospace" },
+  { key: "system", label: "System Tabular Numbers", previewFont: "system-ui, monospace" },
 ];
 
 const DATE_FORMATS = [
@@ -302,11 +287,8 @@ export function PreferencesCenterTab() {
               <RotateCcw className="h-3 w-3" /> Restore Default Theme
             </Button>
           </div>
-          <p className="text-xs text-muted-foreground">
-            Choose how AlphaPips looks. All three themes are complete design systems applied across every view, modal, and widget.
-          </p>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             {THEME_OPTIONS.map((t) => (
               <button
                 key={t.key}
@@ -323,10 +305,15 @@ export function PreferencesCenterTab() {
               >
                 <div>
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-semibold text-sm text-foreground group-hover:text-primary transition-colors">
-                      {t.label}
-                    </span>
-                    <div className="flex items-center gap-1">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span className="font-semibold text-sm text-foreground group-hover:text-primary transition-colors">
+                        {t.label}
+                      </span>
+                      {theme === t.key && (
+                        <Check className="h-3.5 w-3.5 text-primary shrink-0" />
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
                       {t.swatches.map((color, i) => (
                         <span
                           key={i}
@@ -337,13 +324,10 @@ export function PreferencesCenterTab() {
                       ))}
                     </div>
                   </div>
-                  <p className="text-[11px] text-muted-foreground mt-1 leading-snug">
-                    {t.desc}
-                  </p>
 
                   {/* Accurate Miniature Theme Preview */}
                   <div
-                    className="w-full h-32 rounded-lg border overflow-hidden relative shadow-inner p-1.5 flex flex-col justify-between my-2.5 transition-transform group-hover:scale-[1.01]"
+                    className="w-full h-32 rounded-lg border overflow-hidden relative shadow-inner p-1.5 flex flex-col justify-between mt-2.5 transition-transform group-hover:scale-[1.01]"
                     style={{
                       backgroundColor: t.workspaceBg,
                       borderColor: t.cardBorder,
@@ -432,18 +416,6 @@ export function PreferencesCenterTab() {
                     </div>
                   </div>
                 </div>
-
-                <div className="pt-2 border-t border-border/50 flex items-center justify-between">
-                  {theme === t.key ? (
-                    <span className="inline-flex items-center gap-1 text-[11px] font-bold text-primary uppercase tracking-wide">
-                      <Check className="h-3.5 w-3.5" /> Active Theme
-                    </span>
-                  ) : (
-                    <span className="text-[11px] text-muted-foreground group-hover:text-foreground">
-                      Click to apply
-                    </span>
-                  )}
-                </div>
               </button>
             ))}
           </div>
@@ -452,24 +424,18 @@ export function PreferencesCenterTab() {
 
       {/* 2. Typography & Fonts — 3 Independent Typography Roles */}
       {(selectedSubSection === "all" || selectedSubSection === "typography") && (
-        <div className="bg-card rounded-xl border border-border p-6 shadow-sm space-y-6">
+        <div className="bg-card rounded-xl border border-border p-6 shadow-sm space-y-5">
           <div className="flex items-center gap-2">
             <Type className="h-4 w-4 text-primary" />
             <h2 className="text-sm font-semibold text-foreground uppercase tracking-wide">
-              Typography System (3 Independent Roles)
+              Typography System
             </h2>
           </div>
-          <p className="text-xs text-muted-foreground">
-            Configure independent font families for interface navigation &amp; forms, display headings, and financial numbers. This prevents decorative fonts from degrading data-heavy tables while preserving brand character.
-          </p>
 
           {/* Role 1: Interface Font */}
-          <div className="space-y-2.5 pt-1">
+          <div className="space-y-2.5">
             <div className="flex items-center justify-between">
-              <div>
-                <label className="text-xs font-bold text-foreground">Role 1: Interface &amp; Navigation Font</label>
-                <p className="text-[11px] text-muted-foreground">Applied to buttons, form inputs, data tables, sidebar items, and body text.</p>
-              </div>
+              <label className="text-xs font-bold text-foreground">Interface &amp; Navigation Font</label>
               <Badge variant="outline" className="text-[10px] font-mono">
                 Active: {interfaceFont}
               </Badge>
@@ -484,19 +450,16 @@ export function PreferencesCenterTab() {
                     toast.success(`Interface font updated to ${f.label}`);
                   }}
                   className={cn(
-                    "p-3 rounded-lg border text-left transition-colors flex flex-col justify-between cursor-pointer",
+                    "p-3 rounded-lg border text-left transition-colors flex items-center justify-between w-full cursor-pointer",
                     interfaceFont === f.key
                       ? "border-primary bg-primary/5 ring-1 ring-primary/30"
                       : "border-border hover:bg-muted/50 bg-card"
                   )}
                 >
-                  <div className="flex items-center justify-between w-full">
-                    <span className="text-xs font-medium text-foreground" style={{ fontFamily: f.previewFont }}>
-                      {f.label}
-                    </span>
-                    {interfaceFont === f.key && <span className="h-2 w-2 rounded-full bg-primary" />}
-                  </div>
-                  <span className="text-[10px] text-muted-foreground mt-1 leading-snug">{f.desc}</span>
+                  <span className="text-xs font-medium text-foreground" style={{ fontFamily: f.previewFont }}>
+                    {f.label}
+                  </span>
+                  {interfaceFont === f.key && <span className="h-2 w-2 rounded-full bg-primary shrink-0" />}
                 </button>
               ))}
             </div>
@@ -507,10 +470,7 @@ export function PreferencesCenterTab() {
           {/* Role 2: Display / Heading Font */}
           <div className="space-y-2.5">
             <div className="flex items-center justify-between">
-              <div>
-                <label className="text-xs font-bold text-foreground">Role 2: Display &amp; Heading Font</label>
-                <p className="text-[11px] text-muted-foreground">Applied to page titles, card headers, and prominent display labels.</p>
-              </div>
+              <label className="text-xs font-bold text-foreground">Display &amp; Heading Font</label>
               <Badge variant="outline" className="text-[10px] font-mono">
                 Active: {displayFont}
               </Badge>
@@ -525,19 +485,16 @@ export function PreferencesCenterTab() {
                     toast.success(`Display font updated to ${f.label}`);
                   }}
                   className={cn(
-                    "p-3 rounded-lg border text-left transition-colors flex flex-col justify-between cursor-pointer",
+                    "p-3 rounded-lg border text-left transition-colors flex items-center justify-between w-full cursor-pointer",
                     displayFont === f.key
                       ? "border-primary bg-primary/5 ring-1 ring-primary/30"
                       : "border-border hover:bg-muted/50 bg-card"
                   )}
                 >
-                  <div className="flex items-center justify-between w-full">
-                    <span className="text-xs font-medium text-foreground" style={{ fontFamily: f.previewFont }}>
-                      {f.label}
-                    </span>
-                    {displayFont === f.key && <span className="h-2 w-2 rounded-full bg-primary" />}
-                  </div>
-                  <span className="text-[10px] text-muted-foreground mt-1 leading-snug">{f.desc}</span>
+                  <span className="text-xs font-medium text-foreground" style={{ fontFamily: f.previewFont }}>
+                    {f.label}
+                  </span>
+                  {displayFont === f.key && <span className="h-2 w-2 rounded-full bg-primary shrink-0" />}
                 </button>
               ))}
             </div>
@@ -548,10 +505,7 @@ export function PreferencesCenterTab() {
           {/* Role 3: Financial & Technical Font */}
           <div className="space-y-2.5">
             <div className="flex items-center justify-between">
-              <div>
-                <label className="text-xs font-bold text-foreground">Role 3: Financial &amp; Technical Numbers</label>
-                <p className="text-[11px] text-muted-foreground">Applied to P&amp;L, balance metrics, lot sizes, tick prices, and R multiples.</p>
-              </div>
+              <label className="text-xs font-bold text-foreground">Financial &amp; Technical Numbers</label>
               <Badge variant="outline" className="text-[10px] font-mono">
                 Active: {financialFont}
               </Badge>
@@ -566,19 +520,16 @@ export function PreferencesCenterTab() {
                     toast.success(`Financial font updated to ${f.label}`);
                   }}
                   className={cn(
-                    "p-3 rounded-lg border text-left transition-colors flex flex-col justify-between cursor-pointer",
+                    "p-3 rounded-lg border text-left transition-colors flex items-center justify-between w-full cursor-pointer",
                     financialFont === f.key
                       ? "border-primary bg-primary/5 ring-1 ring-primary/30"
                       : "border-border hover:bg-muted/50 bg-card"
                   )}
                 >
-                  <div className="flex items-center justify-between w-full">
-                    <span className="text-xs font-mono font-medium text-foreground" style={{ fontFamily: f.previewFont }}>
-                      {f.label}
-                    </span>
-                    {financialFont === f.key && <span className="h-2 w-2 rounded-full bg-primary" />}
-                  </div>
-                  <span className="text-[10px] text-muted-foreground mt-1 leading-snug">{f.desc}</span>
+                  <span className="text-xs font-mono font-medium text-foreground" style={{ fontFamily: f.previewFont }}>
+                    {f.label}
+                  </span>
+                  {financialFont === f.key && <span className="h-2 w-2 rounded-full bg-primary shrink-0" />}
                 </button>
               ))}
             </div>
@@ -587,7 +538,7 @@ export function PreferencesCenterTab() {
           <Separator className="bg-border" />
 
           {/* Font Size & Monospace */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 pt-1">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 pt-1 items-end">
             <div className="space-y-2">
               <label className="text-xs font-medium text-foreground">Interface Text Scale</label>
               <Select
@@ -607,18 +558,10 @@ export function PreferencesCenterTab() {
                   <SelectItem value="xlarge">Extra Large (20px base)</SelectItem>
                 </SelectContent>
               </Select>
-              <p className="text-[11px] text-muted-foreground">
-                Adjusts the global typography scale across all screens and modals.
-              </p>
             </div>
 
             <div className="flex items-center justify-between gap-4 p-3 rounded-lg border border-border bg-muted/20">
-              <div>
-                <div className="text-sm font-medium text-foreground">Tabular Numerical Alignment</div>
-                <div className="text-xs text-muted-foreground">
-                  Lock digit widths so table columns and prices never jitter.
-                </div>
-              </div>
+              <div className="text-sm font-medium text-foreground">Tabular Numerical Alignment</div>
               <Switch
                 checked={monoNumbers}
                 onCheckedChange={(on) => {
@@ -662,26 +605,20 @@ export function PreferencesCenterTab() {
               Interface Density &amp; Spacing
             </h2>
           </div>
-          <p className="text-xs text-muted-foreground">
-            Control padding and component height. Denser layouts allow more data to fit on smaller laptop screens.
-          </p>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             {[
               {
                 key: "compact" as DndDensity,
                 label: "Compact Density",
-                desc: "Tight padding and smaller rows. Maximum data density.",
               },
               {
                 key: "comfortable" as DndDensity,
                 label: "Comfortable Density",
-                desc: "Default balanced spacing suited for desktop trading.",
               },
               {
                 key: "spacious" as DndDensity,
                 label: "Spacious Density",
-                desc: "Generous whitespace and relaxed margins for larger monitors.",
               },
             ].map((d) => (
               <button
@@ -691,19 +628,16 @@ export function PreferencesCenterTab() {
                   toast.success(`Density set to ${d.label}`);
                 }}
                 className={cn(
-                  "p-3.5 rounded-lg border text-left transition-colors",
+                  "p-3.5 rounded-lg border text-left transition-colors flex items-center justify-between",
                   density === d.key
                     ? "border-primary bg-primary/5 ring-1 ring-primary/30"
                     : "border-border hover:bg-muted/50 bg-card"
                 )}
               >
-                <div className="flex items-center justify-between">
-                  <span className="font-semibold text-sm text-foreground">{d.label}</span>
-                  {density === d.key && (
-                    <Check className="h-4 w-4 text-primary" />
-                  )}
-                </div>
-                <p className="text-xs text-muted-foreground mt-1">{d.desc}</p>
+                <span className="font-semibold text-sm text-foreground">{d.label}</span>
+                {density === d.key && (
+                  <Check className="h-4 w-4 text-primary shrink-0" />
+                )}
               </button>
             ))}
           </div>
@@ -755,19 +689,11 @@ export function PreferencesCenterTab() {
               {isPrivate ? "PRIVACY MODE ON" : "INFORMATION VISIBLE"}
             </Badge>
           </div>
-          <p className="text-xs text-muted-foreground">
-            Mask monetary figures, account balances, and individual trade returns throughout the entire application for public demos or screen sharing.
-          </p>
 
-          <div className="p-4 rounded-xl border border-border bg-muted/20 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div className="space-y-1">
-              <div className="text-sm font-semibold text-foreground flex items-center gap-2">
-                {isPrivate ? <EyeOff className="h-4 w-4 text-amber-500" /> : <Eye className="h-4 w-4 text-emerald-500" />}
-                <span>Hide Sensitive Information Globally</span>
-              </div>
-              <p className="text-xs text-muted-foreground">
-                Replaces monetary values with <span className="font-mono">{PRIVACY_MASK}</span> in Dashboard, Trades Log, Analytics, Calendar, and Floating Widgets.
-              </p>
+          <div className="p-4 rounded-xl border border-border bg-muted/20 flex items-center justify-between gap-4">
+            <div className="text-sm font-semibold text-foreground flex items-center gap-2">
+              {isPrivate ? <EyeOff className="h-4 w-4 text-amber-500" /> : <Eye className="h-4 w-4 text-emerald-500" />}
+              <span>Hide Sensitive Information Globally</span>
             </div>
             <Switch
               checked={isPrivate}
@@ -825,11 +751,8 @@ export function PreferencesCenterTab() {
               {timezone || "UTC"}
             </Badge>
           </div>
-          <p className="text-xs text-muted-foreground">
-            Configure your local display timezone and date/time formatting. Used for calendar day-bucketing, timestamp rendering, and session alignment.
-          </p>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="space-y-1.5 sm:col-span-2">
               <label className="text-xs font-medium text-foreground">User Display Timezone (IANA)</label>
               <TimezoneSelect
@@ -939,11 +862,8 @@ export function PreferencesCenterTab() {
               <RotateCcw className="h-3 w-3" /> Reset Workspace Layout
             </Button>
           </div>
-          <p className="text-xs text-muted-foreground">
-            Configure default workspace layouts and multi-panel arrangement preferences.
-          </p>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="space-y-1.5">
               <label className="text-xs font-medium text-foreground">Default Multi-Panel Layout</label>
               <Select
@@ -971,7 +891,6 @@ export function PreferencesCenterTab() {
                 <kbd className="px-1.5 py-0.5 rounded bg-muted font-mono font-bold text-foreground">Alt</kbd>
                 <span>+</span>
                 <kbd className="px-1.5 py-0.5 rounded bg-muted font-mono font-bold text-foreground">W</kbd>
-                <span className="text-muted-foreground ml-auto">Toggles instantly from any view</span>
               </div>
             </div>
           </div>
@@ -993,12 +912,9 @@ export function PreferencesCenterTab() {
               <span>0 Conflicts Detected</span>
             </div>
           </div>
-          <p className="text-xs text-muted-foreground">
-            View all global keyboard hotkeys. Typing in form inputs or editable text is automatically respected.
-          </p>
 
           {/* Search & Filter */}
-          <div className="relative pt-1">
+          <div className="relative">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground/70" />
             <Input
               value={shortcutSearch}

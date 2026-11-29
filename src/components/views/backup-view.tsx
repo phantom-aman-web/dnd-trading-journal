@@ -544,14 +544,9 @@ export function BackupView() {
     <div className="min-h-full bg-background">
       <div className="mx-auto max-w-3xl px-4 py-6 md:px-6 md:py-8 lg:px-8 space-y-6">
         {/* Header */}
-        <div>
-          <h1 className="text-2xl md:text-3xl font-bold text-foreground tracking-tight">
-            Backup, Snapshot &amp; Data Management
-          </h1>
-          <p className="text-sm text-muted-foreground mt-1">
-            Export complete institutional JSON archives, inspect and preview restore archives with transactional safety, or import CSV histories from your brokers.
-          </p>
-        </div>
+        <h1 className="text-2xl md:text-3xl font-bold text-foreground tracking-tight">
+          Backup, Snapshot &amp; Data Management
+        </h1>
 
         {/* Card 1 — Export Backup (.JSON) */}
         <BackupCard>
@@ -559,12 +554,9 @@ export function BackupView() {
             <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-primary">
               <FileJson className="h-5 w-5 text-primary-foreground" />
             </div>
-            <div className="min-w-0 flex-1">
+            <div className="min-w-0 flex-1 space-y-4">
               <SectionHeading>Export Complete Archive (.JSON)</SectionHeading>
-              <p className="text-sm text-muted-foreground mt-1">
-                Generates a schema 2.0 institutional snapshot containing all accounts, instruments, versioned strategies, checklists, trades, executions, targets, no-trade observations, prop challenges, tasks, and dictionary entries.
-              </p>
-              <div className="mt-4">
+              <div>
                 <Button
                   onClick={handleExport}
                   disabled={exporting}
@@ -589,12 +581,7 @@ export function BackupView() {
               <Upload className="h-5 w-5 text-muted-foreground" />
             </div>
             <div className="min-w-0 flex-1 space-y-4">
-              <div>
-                <SectionHeading>Import Backup Archive (Preview &amp; Atomic Restore)</SectionHeading>
-                <p className="text-sm text-muted-foreground mt-1">
-                  Upload an AlphaPips backup archive. The system performs pre-import validation and confidence-based duplicate detection. All mutations run inside an atomic database transaction.
-                </p>
-              </div>
+              <SectionHeading>Import Backup Archive (Preview &amp; Atomic Restore)</SectionHeading>
 
               {/* Hidden file input */}
               <input
@@ -776,8 +763,8 @@ export function BackupView() {
             <div className="min-w-0 flex-1 space-y-4">
               <div>
                 <SectionHeading>Import Broker Trades (CSV / XLSX / MetaTrader)</SectionHeading>
-                <p className="text-sm text-muted-foreground mt-1">
-                  Upload CSV, XLSX workbooks, TSV, HTML statements from MetaTrader (MT4/MT5), cTrader, NinjaTrader, TradeLocker, or Interactive Brokers. Pre-fills standard column mappings and prevents duplicate entries.
+                <p className="text-xs text-muted-foreground mt-1">
+                  Supported: CSV, XLSX, TSV, HTML statements (MetaTrader MT4/MT5, cTrader, NinjaTrader, TradeLocker, Interactive Brokers).
                 </p>
               </div>
 
@@ -1039,7 +1026,6 @@ export function BackupView() {
                     <span className="text-xs font-semibold text-foreground flex items-center gap-1.5">
                       <History className="h-3.5 w-3.5 text-primary" /> Import Batches &amp; Rollback History
                     </span>
-                    <span className="text-[10px] text-muted-foreground">Batches can be individually rolled back safely</span>
                   </div>
 
                   <div className="space-y-2">
@@ -1124,14 +1110,9 @@ export function BackupView() {
             <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-amber-50 border border-amber-200">
               <Database className="h-5 w-5 text-warning" />
             </div>
-            <div className="min-w-0 flex-1">
+            <div className="min-w-0 flex-1 space-y-4">
               <SectionHeading>Demo Data Generator</SectionHeading>
-              <p className="text-sm text-muted-foreground mt-1">
-                Quickly load a rich institutional dataset: 1 funded prop account ($100k FTMO challenge),
-                4 trading models (ICT Silver Bullet, London Judas Swing, Nasdaq Momentum, Crypto Mean Reversion),
-                and 17 realistic trades (10 wins, 5 losses, 2 breakevens) with full execution fills and behavioral metrics.
-              </p>
-              <div className="mt-4">
+              <div>
                 <Button
                   onClick={handleLoadDemoData}
                   disabled={demoLoading}

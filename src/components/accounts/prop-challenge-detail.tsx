@@ -201,9 +201,6 @@ function RuleSimulatorWidget({
             {simResult.isSafe ? "Hypothetically Safe ✓" : "Breach Risk Alert ✕"}
           </Badge>
         </div>
-        <CardDescription className="text-xs">
-          Simulate trade outcomes, drawdowns, and withdrawals to stress-test your account against daily loss and max drawdown limits before executing.
-        </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4 text-xs">
         {/* Quick Scenario Presets */}
@@ -830,9 +827,11 @@ export function PropChallengeDetail({ challengeId, onBack }: PropChallengeDetail
                 {challenge.meta?.accountModel?.replace("_", " ") || "Evaluation"}
               </Badge>
             </div>
-            <p className="text-xs text-muted-foreground">
-              {lifecycle.statusReason || "Monitoring rules, drawdown, profit targets, and execution compliance."}
-            </p>
+            {lifecycle.statusReason && (
+              <p className="text-xs text-muted-foreground">
+                {lifecycle.statusReason}
+              </p>
+            )}
           </div>
 
           {/* Phase Sequence Progress Pills */}
@@ -1122,9 +1121,6 @@ export function PropChallengeDetail({ challengeId, onBack }: PropChallengeDetail
                     {lifecycle.tradingDaysCount} / {activePhase.minTradingDays ?? 4} Days
                   </span>
                 </div>
-                <CardDescription className="text-xs">
-                  Requires disciplined execution distribution without extreme single-day profit spikes.
-                </CardDescription>
               </CardHeader>
               <CardContent className="space-y-3">
                 <div className="flex justify-between items-center text-xs">
@@ -1344,7 +1340,6 @@ export function PropChallengeDetail({ challengeId, onBack }: PropChallengeDetail
             <Card>
               <CardHeader className="pb-3">
                 <CardTitle className="text-sm font-semibold">Directional Performance (Long vs Short)</CardTitle>
-                <CardDescription className="text-xs">Performance segmentation across position sides</CardDescription>
               </CardHeader>
               <CardContent className="space-y-3 text-xs">
                 <div className="p-3 rounded-xl border border-border/50 bg-muted/20 space-y-1.5">
@@ -1378,7 +1373,6 @@ export function PropChallengeDetail({ challengeId, onBack }: PropChallengeDetail
             <Card>
               <CardHeader className="pb-3">
                 <CardTitle className="text-sm font-semibold">Win/Loss Payoff Ratio</CardTitle>
-                <CardDescription className="text-xs">Average win versus average loss magnitude</CardDescription>
               </CardHeader>
               <CardContent className="space-y-3 text-xs">
                 <div className="grid grid-cols-2 gap-3">
@@ -1408,7 +1402,6 @@ export function PropChallengeDetail({ challengeId, onBack }: PropChallengeDetail
             <Card>
               <CardHeader className="pb-3">
                 <CardTitle className="text-sm font-semibold">Instrument Breakdown</CardTitle>
-                <CardDescription className="text-xs">Executed volume and profitability by market symbol</CardDescription>
               </CardHeader>
               <CardContent>
                 <div className="overflow-x-auto">
@@ -1444,20 +1437,13 @@ export function PropChallengeDetail({ challengeId, onBack }: PropChallengeDetail
         <TabsContent value="trades" className="space-y-4">
           <div className="rounded-xl border border-border bg-card overflow-hidden">
             <div className="p-4 border-b border-border flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div>
-                <div className="flex items-center gap-2">
-                  <h3 className="font-semibold text-sm">
-                    {tradeScope === "active" ? `${activePhase.name} Executions` : "All Challenge Executions"} ({scopedTrades.length})
-                  </h3>
-                  <Badge variant="outline" className="text-[10px] font-mono">
-                    {tradeScope === "active" ? activePhase.name : "All Phases"}
-                  </Badge>
-                </div>
-                <p className="text-xs text-muted-foreground mt-0.5">
-                  {tradeScope === "active"
-                    ? `Showing verified executions strictly recorded during ${activePhase.name}.`
-                    : "Showing complete execution history across all phases of this challenge."}
-                </p>
+              <div className="flex items-center gap-2">
+                <h3 className="font-semibold text-sm">
+                  {tradeScope === "active" ? `${activePhase.name} Executions` : "All Challenge Executions"} ({scopedTrades.length})
+                </h3>
+                <Badge variant="outline" className="text-[10px] font-mono">
+                  {tradeScope === "active" ? activePhase.name : "All Phases"}
+                </Badge>
               </div>
               <div className="flex items-center gap-2 flex-wrap">
                 {/* D-019: Scope Selector Toggle */}
@@ -1732,7 +1718,7 @@ export function PropChallengeDetail({ challengeId, onBack }: PropChallengeDetail
                     </div>
 
                     {/* Historical Snapshot if completed */}
-                    {snapshot ? (
+                    {snapshot && (
                       <div className="space-y-2 pt-2 border-t border-border/50">
                         <div className="flex items-center justify-between text-muted-foreground text-[11px]">
                           <span className="font-semibold text-foreground">Preserved Historical Completion Snapshot:</span>
@@ -1765,12 +1751,7 @@ export function PropChallengeDetail({ challengeId, onBack }: PropChallengeDetail
                           </div>
                         </div>
                       </div>
-                    ) : isCurrent ? (
-                      <div className="p-2.5 rounded-lg bg-primary/5 text-primary text-xs flex items-center gap-2">
-                        <Clock className="h-4 w-4" />
-                        <span>Active phase in progress. Trades and metrics update this phase in real-time.</span>
-                      </div>
-                    ) : null}
+                    )}
 
                     {/* Phase actions bar */}
                     <div className="pt-2 flex items-center justify-between border-t border-border/40 text-xs">
@@ -1812,12 +1793,7 @@ export function PropChallengeDetail({ challengeId, onBack }: PropChallengeDetail
         {/* 6. FAILURES & BREACHES TAB */}
         <TabsContent value="breaches" className="space-y-4">
           <div className="flex justify-between items-center">
-            <div>
-              <h3 className="text-sm font-semibold">Violation Investigation & Failure Diagnosis</h3>
-              <p className="text-xs text-muted-foreground">
-                Authoritative audit records of any parameter breaches, calculated values, and contributing trades.
-              </p>
-            </div>
+            <h3 className="text-sm font-semibold">Violation Investigation & Failure Diagnosis</h3>
             <Button
               onClick={() => setIsDisputeModalOpen(true)}
               variant="outline"
@@ -1832,9 +1808,6 @@ export function PropChallengeDetail({ challengeId, onBack }: PropChallengeDetail
             <div className="rounded-xl border border-dashed border-border p-8 text-center space-y-2">
               <CheckCircle2 className="h-8 w-8 text-profit mx-auto" />
               <div className="font-semibold text-sm text-foreground">Zero Violations Established</div>
-              <p className="text-xs text-muted-foreground max-w-md mx-auto">
-                No risk or drawdown rules have been breached on this account. All trading parameters remain within safe thresholds.
-              </p>
             </div>
           ) : (
             <div className="space-y-4">
@@ -2011,10 +1984,7 @@ export function PropChallengeDetail({ challengeId, onBack }: PropChallengeDetail
           {/* Payout History Table */}
           <div className="rounded-xl border border-border bg-card overflow-hidden">
             <div className="p-4 border-b border-border flex justify-between items-center">
-              <div>
-                <h4 className="font-semibold text-sm">Payout Requests & Withdrawals</h4>
-                <p className="text-xs text-muted-foreground">Complete historical ledger of requested and processed disbursements.</p>
-              </div>
+              <h4 className="font-semibold text-sm">Payout Requests & Withdrawals</h4>
               {payoutEligibility.eligible && (
                 <Button size="sm" onClick={() => setIsPayoutModalOpen(true)} className="text-xs gap-1 cursor-pointer">
                   <Wallet className="h-3.5 w-3.5" /> Request Payout
@@ -2073,9 +2043,6 @@ export function PropChallengeDetail({ challengeId, onBack }: PropChallengeDetail
           <Card>
             <CardHeader>
               <CardTitle className="text-sm font-semibold">Account Connection & Isolation</CardTitle>
-              <CardDescription className="text-xs">
-                Manage the linked trading account for this challenge. Each challenge requires its own dedicated account.
-              </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4 text-xs">
               <div className="p-3 rounded-xl border border-border/60 bg-muted/20 space-y-2">
@@ -2138,9 +2105,6 @@ export function PropChallengeDetail({ challengeId, onBack }: PropChallengeDetail
                     Update Linked Account
                   </Button>
                 </div>
-                <p className="text-[11px] text-muted-foreground">
-                  Switching linked accounts safely migrates this challenge to monitor the new account's trade history.
-                </p>
               </div>
             </CardContent>
           </Card>
@@ -2149,9 +2113,6 @@ export function PropChallengeDetail({ challengeId, onBack }: PropChallengeDetail
           <Card>
             <CardHeader>
               <CardTitle className="text-sm font-semibold">Prop Challenge Parameters</CardTitle>
-              <CardDescription className="text-xs">
-                Review challenge timezone, daily reset schedule, and firm information.
-              </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4 text-xs">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -2184,9 +2145,6 @@ export function PropChallengeDetail({ challengeId, onBack }: PropChallengeDetail
             <DialogTitle className="flex items-center gap-2 text-profit">
               <CheckCircle2 className="h-5 w-5" /> Confirm Phase Transition
             </DialogTitle>
-            <DialogDescription className="text-xs">
-              You have fulfilled all profit and compliance criteria for {activePhase.name}.
-            </DialogDescription>
           </DialogHeader>
           <div className="py-3 text-xs space-y-3">
             <p className="leading-relaxed">
@@ -2270,9 +2228,6 @@ export function PropChallengeDetail({ challengeId, onBack }: PropChallengeDetail
             <DialogTitle className="flex items-center gap-2 text-loss">
               <ShieldAlert className="h-5 w-5" /> Record Firm Rejection / Dispute
             </DialogTitle>
-            <DialogDescription className="text-xs">
-              Record prop firm rejection reasons, undisclosed rule clauses, or investigation details.
-            </DialogDescription>
           </DialogHeader>
           <div className="py-3 space-y-3 text-xs">
             <div className="space-y-1">
@@ -2336,9 +2291,6 @@ export function PropChallengeDetail({ challengeId, onBack }: PropChallengeDetail
             <DialogTitle className="flex items-center gap-2 text-primary">
               <Wallet className="h-5 w-5" /> Request Profit Split Payout
             </DialogTitle>
-            <DialogDescription className="text-xs">
-              Disburse accumulated profits from your funded account.
-            </DialogDescription>
           </DialogHeader>
           <div className="py-3 space-y-3 text-xs">
             <div className="space-y-1">

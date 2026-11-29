@@ -86,7 +86,6 @@ export interface AnalyticsSectionDef {
   key: TabKey;
   label: string;
   icon: React.ComponentType<{ className?: string }>;
-  desc: string;
 }
 
 export interface AnalyticsCategoryDef {
@@ -100,36 +99,36 @@ export const ANALYTICS_CATEGORIES: AnalyticsCategoryDef[] = [
     id: "performance",
     label: "Performance",
     sections: [
-      { key: "overall", label: "Overall Metrics", icon: BarChart3, desc: "P&L, win rate, profit factor, expectancy" },
-      { key: "instruments", label: "By Instrument", icon: Compass, desc: "Asset class and symbol breakdown" },
-      { key: "setup", label: "By Setup & Strategy", icon: Target, desc: "Playbook and strategy edge analysis" },
-      { key: "reports", label: "Report Builder", icon: BookOpen, desc: "Custom dossier generator and PDF/CSV export" },
+      { key: "overall", label: "Overall Metrics", icon: BarChart3 },
+      { key: "instruments", label: "By Instrument", icon: Compass },
+      { key: "setup", label: "By Setup & Strategy", icon: Target },
+      { key: "reports", label: "Report Builder", icon: BookOpen },
     ],
   },
   {
     id: "risk",
     label: "Risk & Capital",
     sections: [
-      { key: "drawdown", label: "Equity & Drawdown", icon: TrendingUp, desc: "High-water mark and drawdown recovery" },
+      { key: "drawdown", label: "Equity & Drawdown", icon: TrendingUp },
     ],
   },
   {
     id: "execution",
     label: "Execution",
     sections: [
-      { key: "holdingTime", label: "Time in Trade", icon: Timer, desc: "Holding time distributions and trade duration" },
-      { key: "sessions", label: "Sessions & Weekdays", icon: Calendar, desc: "NY/London/Asia session and weekday performance" },
+      { key: "holdingTime", label: "Time in Trade", icon: Timer },
+      { key: "sessions", label: "Sessions & Weekdays", icon: Calendar },
     ],
   },
   {
     id: "quality",
     label: "Process & Discipline",
     sections: [
-      { key: "processMatrix", label: "Process vs Outcome", icon: ShieldCheck, desc: "2x2 disciplined vs lucky execution matrix" },
-      { key: "behavioral", label: "Behavioral Analytics", icon: Activity, desc: "Streak reaction, risk consistency, and tilt telemetry" },
-      { key: "checklist", label: "Checklist Adherence", icon: CheckCircle2, desc: "Rule adherence and plan execution rate" },
-      { key: "violations", label: "Rule Violations", icon: AlertTriangle, desc: "Discipline mistakes and behavioral impact" },
-      { key: "dataQuality", label: "Data Quality", icon: ShieldCheck, desc: "Journal completeness and integrity audit" },
+      { key: "processMatrix", label: "Process vs Outcome", icon: ShieldCheck },
+      { key: "behavioral", label: "Behavioral Analytics", icon: Activity },
+      { key: "checklist", label: "Checklist Adherence", icon: CheckCircle2 },
+      { key: "violations", label: "Rule Violations", icon: AlertTriangle },
+      { key: "dataQuality", label: "Data Quality", icon: ShieldCheck },
     ],
   },
 ];
@@ -451,7 +450,6 @@ export function AnalyticsView() {
                         ? "border-primary bg-primary/10 text-primary font-bold shadow-2xs"
                         : "border-border/60 bg-muted/30 text-muted-foreground hover:text-foreground hover:bg-muted/60"
                     )}
-                    title={s.desc}
                   >
                     <Icon className={cn("h-3.5 w-3.5 shrink-0", isSelected ? "text-primary" : "text-muted-foreground")} />
                     <span>{s.label}</span>
@@ -753,12 +751,9 @@ function OverallMetrics({
       {/* Trade Duration & Holding Time Analysis */}
       <Card>
         <div className="flex items-center justify-between">
-          <SectionHeading>Trade Duration & Holding Time Analysis</SectionHeading>
+          <SectionHeading>Trade Duration &amp; Holding Time Analysis</SectionHeading>
           <Timer className="h-4 w-4 text-muted-foreground" />
         </div>
-        <p className="text-xs text-muted-foreground mt-1">
-          Measure how long positions are held to identify behavioral disparities between winners and losers.
-        </p>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mt-4">
           <DistributionMetric
             label="Avg Hold Time (All Trades)"
@@ -780,12 +775,9 @@ function OverallMetrics({
       {/* Excursion & Execution Efficiency (MAE / MFE) */}
       <Card>
         <div className="flex items-center justify-between">
-          <SectionHeading>Excursion & Execution Efficiency (MAE / MFE)</SectionHeading>
+          <SectionHeading>Excursion &amp; Execution Efficiency (MAE / MFE)</SectionHeading>
           <Gauge className="h-4 w-4 text-muted-foreground" />
         </div>
-        <p className="text-xs text-muted-foreground mt-1">
-          Maximum Favorable Excursion (MFE) and Maximum Adverse Excursion (MAE) track peak unrealized gains and drawdowns during trade life.
-        </p>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mt-4">
           <DistributionMetric
             label="Avg MFE (Peak Potential)"
@@ -916,10 +908,7 @@ function InstrumentBreakdown({
       </Card>
 
       <Card>
-        <div className="flex items-center justify-between">
-          <SectionHeading>Instrument Performance Rankings</SectionHeading>
-          <span className="text-[10px] uppercase font-mono text-muted-foreground">Click row to filter trades</span>
-        </div>
+        <SectionHeading>Instrument Performance Rankings</SectionHeading>
         <div className="overflow-x-auto mt-4 -mx-2">
           <table className="w-full text-sm">
             <thead>
@@ -1009,10 +998,7 @@ function SetupBreakdown({
         </div>
       </Card>
       <Card>
-        <div className="flex items-center justify-between">
-          <SectionHeading>Setup Performance &amp; Expectancy</SectionHeading>
-          <span className="text-[10px] uppercase font-mono text-muted-foreground">Click row to filter trades</span>
-        </div>
+        <SectionHeading>Setup Performance &amp; Expectancy</SectionHeading>
         <div className="overflow-x-auto mt-4 -mx-2">
           <table className="w-full text-sm">
             <thead>
@@ -1148,10 +1134,7 @@ function ChecklistAdherence({ data }: { data: any }) {
       </div>
 
       <Card>
-        <div className="flex items-center justify-between">
-          <SectionHeading>Checklist Adherence by Strategy</SectionHeading>
-          <span className="text-[10px] uppercase font-mono text-muted-foreground">Strict Rule Discipline</span>
-        </div>
+        <SectionHeading>Checklist Adherence by Strategy</SectionHeading>
         <p className="text-xs text-muted-foreground mt-1">
           Adherence is calculated strictly from actual checklist answers against applicable required strategy rules:{" "}
           <span className="font-mono text-foreground font-semibold">Completed Required / Total Applicable Required × 100</span>. Strategy win rate is shown independently and is never used as a discipline proxy.
@@ -1288,13 +1271,7 @@ function RuleViolations({
   return (
     <div className="space-y-6">
       <Card>
-        <div className="flex items-center justify-between">
-          <SectionHeading>Behavior Flag Association &amp; Historical Performance</SectionHeading>
-          <span className="text-[10px] uppercase font-mono text-muted-foreground">Click card to inspect trades</span>
-        </div>
-        <p className="text-xs text-muted-foreground mt-1">
-          Historical performance of trades associated with recorded behavior flags. Shows correlation and frequency across recorded trades without implying unverified causation.
-        </p>
+        <SectionHeading>Behavior Flag Association &amp; Historical Performance</SectionHeading>
 
         <div className="space-y-3 mt-4">
           {sorted.map((s, i) => {
@@ -1436,14 +1413,7 @@ function SessionsWeekdays({
 
       <Card>
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-          <div>
-            <SectionHeading icon={Clock}>By Hour (User Timezone)</SectionHeading>
-            <p className="text-xs text-muted-foreground mt-0.5">
-              {hourMode === "entry"
-                ? "Performance grouped by setup entry hour (evaluating entry execution timing edge)."
-                : "Realized P&L grouped by position exit hour (evaluating cash realization timing)."}
-            </p>
-          </div>
+          <SectionHeading icon={Clock}>By Hour (User Timezone)</SectionHeading>
           <div className="flex items-center gap-1 bg-muted/60 p-0.5 rounded-lg border border-border text-xs shrink-0 self-start sm:self-auto">
             <button
               onClick={() => setHourMode("entry")}

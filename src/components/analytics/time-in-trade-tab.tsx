@@ -46,9 +46,6 @@ export function TimeInTradeTab({ data }: TimeInTradeTabProps) {
       <Card className="p-10 text-center border-border">
         <Clock className="h-10 w-10 mx-auto text-muted-foreground/50 mb-3" />
         <h3 className="font-semibold text-foreground text-base">No holding time data available</h3>
-        <p className="text-xs text-muted-foreground mt-1 max-w-sm mx-auto">
-          Log trades with valid entry and exit times to analyze your holding durations and performance correlations.
-        </p>
       </Card>
     );
   }
@@ -121,15 +118,10 @@ export function TimeInTradeTab({ data }: TimeInTradeTabProps) {
       {/* Duration Distribution Chart */}
       <div className="bg-card p-4 md:p-5 rounded-xl border border-border shadow-sm space-y-3">
         <div className="flex items-center justify-between">
-          <div>
-            <h3 className="font-semibold text-foreground text-sm flex items-center gap-1.5">
-              <BarChart3 className="h-4 w-4 text-primary" />
-              Holding Duration Distribution
-            </h3>
-            <p className="text-xs text-muted-foreground">
-              Trade frequency grouped by holding duration buckets.
-            </p>
-          </div>
+          <h3 className="font-semibold text-foreground text-sm flex items-center gap-1.5">
+            <BarChart3 className="h-4 w-4 text-primary" />
+            Holding Duration Distribution
+          </h3>
           <div className="text-xs text-muted-foreground">
             {data.totalClosedAnalyzed} closed trades analyzed
           </div>
@@ -179,9 +171,6 @@ export function TimeInTradeTab({ data }: TimeInTradeTabProps) {
       <div className="bg-card rounded-xl border border-border shadow-sm overflow-hidden">
         <div className="p-4 border-b border-border">
           <h3 className="font-semibold text-foreground text-sm">Performance by Holding Duration</h3>
-          <p className="text-xs text-muted-foreground mt-0.5">
-            Key metrics across each timeframe bucket.
-          </p>
         </div>
 
         <div className="overflow-x-auto">

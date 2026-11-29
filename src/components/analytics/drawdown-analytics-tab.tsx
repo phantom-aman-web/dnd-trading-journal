@@ -103,9 +103,6 @@ export function DrawdownAnalyticsTab({ data }: DrawdownAnalyticsTabProps) {
           <div className="max-w-sm mx-auto space-y-2">
             <TrendingDown className="h-10 w-10 mx-auto text-muted-foreground/50 mb-3" />
             <h3 className="font-semibold text-foreground text-base">No drawdown data available</h3>
-            <p className="text-xs text-muted-foreground mt-1">
-              Execute and close trades with an initial account balance to analyze peak-to-trough drawdowns, losing streaks, and recovery cycles.
-            </p>
           </div>
         )}
       </Card>
@@ -208,12 +205,7 @@ export function DrawdownAnalyticsTab({ data }: DrawdownAnalyticsTabProps) {
       {/* Balance & High-Water Mark Curve */}
       <Card className="p-5 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-          <div>
-            <h3 className="text-sm font-bold text-foreground">Balance Curve &amp; High-Water Mark</h3>
-            <p className="text-xs text-muted-foreground mt-0.5">
-              Cumulative balance evolution compared against historical peak capital equity.
-            </p>
-          </div>
+          <h3 className="text-sm font-bold text-foreground">Balance Curve &amp; High-Water Mark</h3>
           <div className="flex items-center gap-3 text-xs">
             <div className="flex items-center gap-1.5">
               <span className="h-2.5 w-2.5 rounded-full bg-blue-600 dark:bg-blue-400" />
@@ -288,12 +280,7 @@ export function DrawdownAnalyticsTab({ data }: DrawdownAnalyticsTabProps) {
       {/* Underwater Drawdown Depth Area Chart */}
       <Card className="p-5 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-          <div>
-            <h3 className="text-sm font-bold text-foreground">Underwater Drawdown Depth (%)</h3>
-            <p className="text-xs text-muted-foreground mt-0.5">
-              Depth of drawdown below previous peak equity per closed trade.
-            </p>
-          </div>
+          <h3 className="text-sm font-bold text-foreground">Underwater Drawdown Depth (%)</h3>
           <Badge variant="outline" className="text-[11px] self-start sm:self-auto font-mono text-loss">
             Max: -{data.maxDrawdownPct.toFixed(1)}%
           </Badge>
@@ -339,15 +326,7 @@ export function DrawdownAnalyticsTab({ data }: DrawdownAnalyticsTabProps) {
       {/* Loss Size Distribution Brackets */}
       {data.dailyLossDistribution && data.dailyLossDistribution.length > 0 && (
         <Card className="p-5 space-y-4">
-          <div className="flex items-center justify-between">
-            <div>
-              <h3 className="text-sm font-bold text-foreground">Loss Size Distribution</h3>
-              <p className="text-xs text-muted-foreground mt-0.5">
-                Breakdown of losing trades partitioned by loss severity brackets.
-              </p>
-            </div>
-            <span className="text-[11px] text-muted-foreground font-mono">Tail Risk Control</span>
-          </div>
+          <h3 className="text-sm font-bold text-foreground">Loss Size Distribution</h3>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
             {data.dailyLossDistribution.map((bracket: any, idx: number) => (

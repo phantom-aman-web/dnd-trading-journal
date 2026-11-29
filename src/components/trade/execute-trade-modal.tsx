@@ -6,7 +6,6 @@ import {
   DialogContent,
   DialogHeader,
   DialogTitle,
-  DialogDescription,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -147,9 +146,6 @@ export function ExecuteTradeModal({ tradeId, onClose }: ExecuteTradeModalProps) 
               </Badge>
             )}
           </DialogTitle>
-          <DialogDescription>
-            Confirm your actual execution details. The planned values are preserved.
-          </DialogDescription>
         </DialogHeader>
 
         {loading || !trade ? (
@@ -243,9 +239,6 @@ export function ExecuteTradeModal({ tradeId, onClose }: ExecuteTradeModalProps) 
               </div>
             </div>
 
-            <p className="text-[11px] text-muted-foreground">
-              The trade will change from Planned to Open. Planned values are preserved for comparison.
-            </p>
           </div>
         )}
 

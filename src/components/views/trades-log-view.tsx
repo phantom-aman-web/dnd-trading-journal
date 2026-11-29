@@ -577,12 +577,7 @@ export function TradesLogView() {
     <div className="p-4 md:p-6 space-y-4 max-w-7xl">
       {/* Heading */}
       <div className="flex flex-col sm:flex-row sm:items-center gap-3">
-        <div>
-          <h1 className="text-2xl font-bold text-foreground">Trades Log</h1>
-          <p className="text-sm text-muted-foreground mt-0.5">
-            Every trade and market observation, unified in chronological order.
-          </p>
-        </div>
+        <h1 className="text-2xl font-bold text-foreground">Trades Log</h1>
         <div className="hidden sm:flex sm:ml-auto items-center gap-2">
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
@@ -600,12 +595,9 @@ export function TradesLogView() {
                 <div className="h-7 w-7 rounded-md bg-primary/10 text-primary flex items-center justify-center mr-2.5 shrink-0">
                   <Plus className="h-4 w-4" />
                 </div>
-                <div className="flex flex-col flex-1">
-                  <div className="flex items-center justify-between">
-                    <span className="font-semibold text-xs">Log Executed Trade</span>
-                    <kbd className="text-[10px] font-mono px-1 rounded bg-muted text-muted-foreground">N</kbd>
-                  </div>
-                  <span className="text-[10px] text-muted-foreground">Quick Entry or Wizard</span>
+                <div className="flex items-center justify-between flex-1">
+                  <span className="font-semibold text-xs">Log Executed Trade</span>
+                  <kbd className="text-[10px] font-mono px-1 rounded bg-muted text-muted-foreground">N</kbd>
                 </div>
               </DropdownMenuItem>
 
@@ -616,12 +608,9 @@ export function TradesLogView() {
                 <div className="h-7 w-7 rounded-md bg-amber-500/10 text-amber-500 flex items-center justify-center mr-2.5 shrink-0">
                   <EyeOff className="h-4 w-4" />
                 </div>
-                <div className="flex flex-col flex-1">
-                  <div className="flex items-center justify-between">
-                    <span className="font-semibold text-xs">Log No-Trade Observation</span>
-                    <kbd className="text-[10px] font-mono px-1 rounded bg-muted text-muted-foreground">O</kbd>
-                  </div>
-                  <span className="text-[10px] text-muted-foreground">Market restraint record</span>
+                <div className="flex items-center justify-between flex-1">
+                  <span className="font-semibold text-xs">Log No-Trade Observation</span>
+                  <kbd className="text-[10px] font-mono px-1 rounded bg-muted text-muted-foreground">O</kbd>
                 </div>
               </DropdownMenuItem>
             </DropdownMenuContent>
@@ -1062,7 +1051,7 @@ export function TradesLogView() {
             </div>
             <h3 className="text-base font-semibold text-foreground">No Favorite Trades Bookmarked</h3>
             <p className="text-xs text-muted-foreground max-w-sm mx-auto">
-              You haven't bookmarked any trades yet. Click the star icon on any trade in the log to pin and quickly access your best executions here.
+              Click the star icon on any trade in the log to pin it here.
             </p>
             <Button variant="outline" size="sm" onClick={() => setEntryTab("trades")} className="mt-2">
               Browse Executed Trades
@@ -1074,9 +1063,6 @@ export function TradesLogView() {
               <EyeOff className="h-6 w-6 text-amber-500" />
             </div>
             <h3 className="text-base font-semibold text-foreground">No Market Observations Recorded</h3>
-            <p className="text-xs text-muted-foreground max-w-sm mx-auto">
-              Record market setups where conditions were not right to enter. Log deliberate avoidance, missed setups, and patience notes.
-            </p>
             <Button variant="outline" size="sm" onClick={() => useNav.getState().setNoTradeFormOpen(true)} className="mt-2">
               <EyeOff className="h-3.5 w-3.5 mr-1.5" />
               Log First Observation
@@ -1777,11 +1763,11 @@ function EmptyTradesState({
       <h3 className="font-semibold text-foreground">
         {hasAny ? "No trades found matching criteria" : "No trades logged yet"}
       </h3>
-      <p className="text-sm text-muted-foreground mt-1 max-w-sm mx-auto">
-        {hasAny
-          ? "Try adjusting your filters, or log a new trade to get started."
-          : "Log your first trade to start building your performance journal."}
-      </p>
+      {hasAny && (
+        <p className="text-sm text-muted-foreground mt-1 max-w-sm mx-auto">
+          Try adjusting your filters, or log a new trade.
+        </p>
+      )}
       <Button onClick={onLogTrade} className="mt-4">
         <Plus className="h-4 w-4" /> Log Trade
       </Button>

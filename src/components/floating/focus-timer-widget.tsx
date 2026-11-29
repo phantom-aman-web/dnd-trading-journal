@@ -229,12 +229,11 @@ export function FocusTimerWidgetContent() {
 
       {/* Completion Banner */}
       {status === "completed" && (
-        <div className="p-2 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-center space-y-1">
+        <div className="p-2 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-center space-y-1.5">
           <div className="flex items-center justify-center gap-1.5 text-xs font-bold text-emerald-600 dark:text-emerald-400">
             <CheckCircle2 className="h-3.5 w-3.5" />
             <span>Focus Session Finished!</span>
           </div>
-          <p className="text-[10px] text-muted-foreground">Great work staying disciplined. Take a short pause.</p>
           <Button size="sm" onClick={handleReset} className="h-6 text-xs px-2.5">
             Restart Timer
           </Button>

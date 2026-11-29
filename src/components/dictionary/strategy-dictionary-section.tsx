@@ -12,7 +12,6 @@ import {
   DialogContent,
   DialogHeader,
   DialogTitle,
-  DialogDescription,
   DialogFooter,
 } from "@/components/ui/dialog";
 import { useAuth } from "@/lib/auth-store";
@@ -316,23 +315,18 @@ export function StrategyDictionarySection({ strategyId, strategyName }: Strategy
     <div className="space-y-4">
       {/* Section Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h3 className="text-sm font-semibold text-foreground flex items-center gap-2">
-            <BookOpen className="h-4 w-4 text-primary" />
-            <span>Trading Dictionary &amp; Terminology</span>
-            {strategyName && (
-              <Badge variant="outline" className="text-[10px] font-normal border-primary/30 text-primary">
-                {strategyName}
-              </Badge>
-            )}
-            <Badge variant="secondary" className="text-[10px] font-mono">
-              {totalCount} Concepts
+        <h3 className="text-sm font-semibold text-foreground flex items-center gap-2">
+          <BookOpen className="h-4 w-4 text-primary" />
+          <span>Trading Dictionary &amp; Terminology</span>
+          {strategyName && (
+            <Badge variant="outline" className="text-[10px] font-normal border-primary/30 text-primary">
+              {strategyName}
             </Badge>
-          </h3>
-          <p className="text-xs text-muted-foreground mt-0.5">
-            Maintain your setup's terminology, abbreviations, definitions, and rules in your own words.
-          </p>
-        </div>
+          )}
+          <Badge variant="secondary" className="text-[10px] font-mono">
+            {totalCount} Concepts
+          </Badge>
+        </h3>
 
         <Button
           onClick={openCreateModal}
@@ -417,11 +411,11 @@ export function StrategyDictionarySection({ strategyId, strategyName }: Strategy
         <div className="p-8 text-center border border-dashed border-border rounded-xl space-y-2.5">
           <BookOpen className="h-7 w-7 text-muted-foreground mx-auto" />
           <div className="text-xs font-semibold text-foreground">No concepts found</div>
-          <p className="text-[11px] text-muted-foreground max-w-xs mx-auto">
-            {search || selectedCategory !== "All" || favoritesOnly
-              ? "No concepts match your filter criteria. Try resetting filters."
-              : "Define trading concepts, patterns, or abbreviations specific to this setup."}
-          </p>
+          {(search || selectedCategory !== "All" || favoritesOnly) && (
+            <p className="text-[11px] text-muted-foreground max-w-xs mx-auto">
+              No concepts match your filter criteria. Try resetting filters.
+            </p>
+          )}
           <Button onClick={openCreateModal} variant="outline" size="sm" className="text-xs h-7 mt-1">
             <Plus className="h-3 w-3 mr-1" />
             Add First Concept
@@ -552,9 +546,6 @@ export function StrategyDictionarySection({ strategyId, strategyName }: Strategy
             <DialogTitle className="text-base font-bold font-jakarta">
               {editingEntry ? "Edit Concept" : "Add Trading Concept"}
             </DialogTitle>
-            <DialogDescription className="text-xs text-muted-foreground">
-              Define the term according to your strategy rules and methodology.
-            </DialogDescription>
           </DialogHeader>
 
           <form onSubmit={handleSubmit} className="space-y-3 pt-2">

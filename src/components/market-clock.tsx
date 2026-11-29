@@ -230,9 +230,6 @@ export function MarketClock() {
           <div className="text-xs text-muted-foreground">
             {parts ? `${parts.offsetLabel} · ${parts.sessionLabel}` : ""}
           </div>
-          <div className="text-[10px] text-muted-foreground/70 pt-1">
-            America/New_York — DST auto-detected
-          </div>
         </div>
       </DropdownMenuContent>
     </DropdownMenu>

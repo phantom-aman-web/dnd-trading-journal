@@ -956,7 +956,7 @@ export function TelegramPostComposer({
                 )
               ) : (
                 <span className="text-muted-foreground italic">
-                  Blank message — type custom commentary above, insert placeholders, or pick an optional template.
+                  Empty message
                 </span>
               )}
             </div>

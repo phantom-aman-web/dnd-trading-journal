@@ -181,7 +181,7 @@ export function FloatingWidgetsManagerModal({ onClose }: { onClose: () => void }
                   <div className="h-8 w-8 rounded-lg bg-muted/80 border border-border/80 flex items-center justify-center text-primary shrink-0 mt-0.5">
                     <Icon className="h-4 w-4" />
                   </div>
-                  <div className="min-w-0 space-y-1">
+                  <div className="min-w-0">
                     <div className="flex items-center gap-2">
                       <span className="font-semibold text-xs text-foreground">
                         {widget.title}
@@ -193,9 +193,6 @@ export function FloatingWidgetsManagerModal({ onClose }: { onClose: () => void }
                         {widget.category}
                       </Badge>
                     </div>
-                    <p className="text-[11px] text-muted-foreground leading-relaxed">
-                      {widget.description}
-                    </p>
                   </div>
                 </div>
 
@@ -212,10 +209,7 @@ export function FloatingWidgetsManagerModal({ onClose }: { onClose: () => void }
         </div>
 
         {/* Footer */}
-        <div className="p-3 border-t border-border bg-muted/20 flex items-center justify-between text-xs">
-          <span className="text-muted-foreground text-[11px]">
-            Tip: Drag widgets around the screen by their header handle.
-          </span>
+        <div className="p-3 border-t border-border bg-muted/20 flex items-center justify-end text-xs">
           <Button size="sm" onClick={onClose} className="h-7 text-xs px-3">
             Done
           </Button>

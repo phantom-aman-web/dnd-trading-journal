@@ -447,18 +447,13 @@ export function RiskCalculatorView() {
     <div className="p-4 md:p-6 max-w-6xl mx-auto space-y-6">
       {/* Header & Saved Scenarios Toolbar */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2">
-            <div className="p-2 rounded-lg bg-primary/10 text-primary">
-              <Calculator className="h-5 w-5" />
-            </div>
-            <h1 className="text-xl md:text-2xl font-bold tracking-tight text-foreground">
-              Position &amp; Risk Calculator
-            </h1>
+        <div className="flex items-center gap-2">
+          <div className="p-2 rounded-lg bg-primary/10 text-primary">
+            <Calculator className="h-5 w-5" />
           </div>
-          <p className="text-xs md:text-sm text-muted-foreground mt-1">
-            Calculate precise position sizing, stop distances, monetary risk, and risk-to-reward ratios before execution across Forex, Metals, Indices, Futures, and Crypto.
-          </p>
+          <h1 className="text-xl md:text-2xl font-bold tracking-tight text-foreground">
+            Position &amp; Risk Calculator
+          </h1>
         </div>
 
         {/* Saved Scenarios Controls */}
@@ -512,7 +507,6 @@ export function RiskCalculatorView() {
             <span className="text-xs font-semibold text-foreground flex items-center gap-1.5">
               <FolderOpen className="h-3.5 w-3.5 text-primary" /> Saved Calculation Scenarios
             </span>
-            <span className="text-[10px] text-muted-foreground">Click a scenario to load inputs</span>
           </div>
 
           {savedScenarios.length === 0 ? (

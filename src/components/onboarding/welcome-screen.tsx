@@ -6,7 +6,7 @@ import {
   useOnboarding,
   CURRENT_ONBOARDING_VERSION,
 } from "@/lib/onboarding-store";
-import { ArrowRight, CheckCircle2, ShieldCheck, Sparkles, X } from "lucide-react";
+import { ArrowRight, X } from "lucide-react";
 
 async function dismissWelcomeServer() {
   try {
@@ -51,7 +51,6 @@ export function WelcomeScreen() {
       role="dialog"
       aria-modal="true"
       aria-labelledby="welcome-title"
-      aria-describedby="welcome-subtitle"
       className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-in fade-in duration-300"
     >
       <button
@@ -64,11 +63,6 @@ export function WelcomeScreen() {
 
       <div className="w-full max-w-lg rounded-2xl border border-border bg-card text-card-foreground shadow-2xl animate-in zoom-in-95 duration-300 overflow-hidden">
         <div className="px-6 pt-8 pb-6 text-center space-y-4">
-          <div className="inline-flex items-center gap-2 rounded-full border border-border bg-muted/60 px-3 py-1 text-[11px] font-medium text-muted-foreground">
-            <Sparkles className="h-3.5 w-3.5 text-primary" />
-            AlphaPips Workspace Setup · 5 Quick Steps
-          </div>
-
           <div className="flex items-center justify-center gap-2.5">
             <div className="h-10 w-10 rounded-full bg-primary flex items-center justify-center text-primary-foreground font-bold text-lg shadow-sm">
               α
@@ -79,33 +73,6 @@ export function WelcomeScreen() {
           <h1 id="welcome-title" className="text-2xl md:text-3xl font-semibold tracking-tight">
             Set up your trading OS.
           </h1>
-          <p
-            id="welcome-subtitle"
-            className="text-sm md:text-base text-muted-foreground max-w-md mx-auto"
-          >
-            Personalize your theme, core markets, account defaults, risk guardrails, and daily news alerts in under two minutes.
-          </p>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2 text-left text-xs">
-            <div className="rounded-lg border border-border bg-muted/30 p-3 flex items-start gap-2.5">
-              <CheckCircle2 className="h-4 w-4 text-primary shrink-0 mt-0.5" />
-              <div>
-                <div className="font-semibold text-foreground">Markets &amp; Risk Ready</div>
-                <div className="text-muted-foreground mt-0.5">
-                  Forex, Gold, Silver, Indices, Futures &amp; Crypto.
-                </div>
-              </div>
-            </div>
-            <div className="rounded-lg border border-border bg-muted/30 p-3 flex items-start gap-2.5">
-              <ShieldCheck className="h-4 w-4 text-primary shrink-0 mt-0.5" />
-              <div>
-                <div className="font-semibold text-foreground">Skip Any Optional Step</div>
-                <div className="text-muted-foreground mt-0.5">
-                  Change any preference later in Settings.
-                </div>
-              </div>
-            </div>
-          </div>
         </div>
 
         <div className="flex flex-col-reverse sm:flex-row items-center justify-between gap-2.5 border-t border-border bg-muted/20 px-6 py-4">

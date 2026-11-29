@@ -4,7 +4,6 @@ import { useState } from "react";
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
@@ -118,18 +117,13 @@ export function FundedPhaseDetailModal({
               <div className="h-10 w-10 rounded-xl bg-amber-500/20 border border-amber-500/40 flex items-center justify-center text-amber-500">
                 <Award className="h-6 w-6" />
               </div>
-              <div>
-                <div className="flex items-center gap-2">
-                  <DialogTitle className="text-lg font-bold">
-                    {challenge.propFirm} Funded Master Account
-                  </DialogTitle>
-                  <Badge className="bg-amber-500/20 text-amber-600 dark:text-amber-400 border border-amber-500/40 text-[11px] font-semibold">
-                    Funded Live Capital
-                  </Badge>
-                </div>
-                <DialogDescription className="text-xs text-muted-foreground mt-0.5">
-                  Complete historical record, live compliance intelligence, and payout reconciliation for {phase.name}.
-                </DialogDescription>
+              <div className="flex items-center gap-2">
+                <DialogTitle className="text-lg font-bold">
+                  {challenge.propFirm} Funded Master Account
+                </DialogTitle>
+                <Badge className="bg-amber-500/20 text-amber-600 dark:text-amber-400 border border-amber-500/40 text-[11px] font-semibold">
+                  Funded Live Capital
+                </Badge>
               </div>
             </div>
             <div className="flex items-center gap-2">
@@ -397,12 +391,7 @@ export function FundedPhaseDetailModal({
               </div>
 
               <div className="p-4 rounded-xl border border-border/60 bg-card flex items-center justify-between">
-                <div>
-                  <h4 className="text-xs font-semibold">Inspect Full Execution History</h4>
-                  <p className="text-xs text-muted-foreground mt-0.5">
-                    Navigate to Trades Log with this funded account and phase filter automatically applied.
-                  </p>
-                </div>
+                <h4 className="text-xs font-semibold">Full Execution History</h4>
                 <Button
                   size="sm"
                   onClick={() => {
@@ -517,7 +506,7 @@ export function FundedPhaseDetailModal({
               {violations.length === 0 ? (
                 <div className="p-4 rounded-xl border border-profit/30 bg-profit/5 text-xs text-profit flex items-center gap-2">
                   <CheckCircle2 className="h-4 w-4 shrink-0" />
-                  <span>Zero rule violations or parameter breaches recorded. This account has maintained 100% compliance.</span>
+                  <span>Zero rule violations recorded.</span>
                 </div>
               ) : (
                 <div className="space-y-2">

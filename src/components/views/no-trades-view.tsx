@@ -114,16 +114,11 @@ export function NoTradesView() {
     <div className="p-4 md:p-6 space-y-6 max-w-7xl mx-auto">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2.5 flex-wrap">
-            <h1 className="text-2xl font-bold font-jakarta text-foreground">No-Trade Journal</h1>
-            <Badge variant="outline" className="border-amber-500/30 text-amber-600 dark:text-amber-400 font-mono text-xs">
-              {stats.totalObservations} Observations
-            </Badge>
-          </div>
-          <p className="text-sm text-muted-foreground mt-0.5">
-            Log market situations where you monitored setups but exercised discipline or avoided low-probability entries.
-          </p>
+        <div className="flex items-center gap-2.5 flex-wrap">
+          <h1 className="text-2xl font-bold font-jakarta text-foreground">No-Trade Journal</h1>
+          <Badge variant="outline" className="border-amber-500/30 text-amber-600 dark:text-amber-400 font-mono text-xs">
+            {stats.totalObservations} Observations
+          </Badge>
         </div>
 
         <Button
@@ -176,7 +171,6 @@ export function NoTradesView() {
               {stats.statusDistribution?.missed || 0} Miss
             </span>
           </div>
-          <div className="text-[11px] text-muted-foreground mt-0.5">Discipline & opportunity tracking</div>
         </Card>
 
         <Card className="bg-card border border-border rounded-xl shadow-xs p-4">
@@ -261,9 +255,6 @@ export function NoTradesView() {
               <EyeOff className="h-6 w-6" />
             </div>
             <div className="font-semibold text-foreground text-base">No observations recorded yet</div>
-            <p className="text-xs text-muted-foreground max-w-sm mx-auto leading-relaxed">
-              Recording situations where you consciously refrained from trading builds patience, adherence, and market awareness.
-            </p>
             <Button
               onClick={() => setDialogOpen(true)}
               variant="outline"

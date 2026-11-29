@@ -497,15 +497,10 @@ export function EditStrategyVersionModal({
           {/* Dynamic Trade Fields Builder */}
           <div className="space-y-2 pt-2 border-t border-border">
             <div className="flex items-center justify-between">
-              <div>
-                <Label className="font-semibold text-foreground flex items-center gap-1.5">
-                  <SlidersHorizontal className="h-3.5 w-3.5 text-primary" />
-                  Dynamic Trade Information Fields ({customFields.length})
-                </Label>
-                <p className="text-[11px] text-muted-foreground">
-                  Custom trade inputs shown in Advanced Options when logging trades with this strategy.
-                </p>
-              </div>
+              <Label className="font-semibold text-foreground flex items-center gap-1.5">
+                <SlidersHorizontal className="h-3.5 w-3.5 text-primary" />
+                Dynamic Trade Information Fields ({customFields.length})
+              </Label>
               <Button
                 type="button"
                 variant="outline"

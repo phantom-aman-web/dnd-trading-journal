@@ -83,7 +83,6 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
           size="md"
           collapsed={sidebarCollapsed}
           showBadge={true}
-          subtitle="Performance OS"
           className={sidebarCollapsed ? "justify-center" : ""}
         />
         {onNavigate && !sidebarCollapsed && (
@@ -127,12 +126,9 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
               <div className="h-7 w-7 rounded-md bg-primary/10 text-primary flex items-center justify-center mr-2.5 shrink-0">
                 <Plus className="h-4 w-4" />
               </div>
-              <div className="flex flex-col flex-1">
-                <div className="flex items-center justify-between">
-                  <span className="font-semibold text-xs">Log Executed Trade</span>
-                  <kbd className="text-[10px] font-mono px-1 rounded bg-muted text-muted-foreground">N</kbd>
-                </div>
-                <span className="text-[10px] text-muted-foreground">Quick Entry or Wizard</span>
+              <div className="flex items-center justify-between flex-1">
+                <span className="font-semibold text-xs">Log Executed Trade</span>
+                <kbd className="text-[10px] font-mono px-1 rounded bg-muted text-muted-foreground">N</kbd>
               </div>
             </DropdownMenuItem>
 
@@ -146,12 +142,9 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
               <div className="h-7 w-7 rounded-md bg-amber-500/10 text-amber-500 flex items-center justify-center mr-2.5 shrink-0">
                 <EyeOff className="h-4 w-4" />
               </div>
-              <div className="flex flex-col flex-1">
-                <div className="flex items-center justify-between">
-                  <span className="font-semibold text-xs">Log No-Trade Observation</span>
-                  <kbd className="text-[10px] font-mono px-1 rounded bg-muted text-muted-foreground">O</kbd>
-                </div>
-                <span className="text-[10px] text-muted-foreground">Market restraint record</span>
+              <div className="flex items-center justify-between flex-1">
+                <span className="font-semibold text-xs">Log No-Trade Observation</span>
+                <kbd className="text-[10px] font-mono px-1 rounded bg-muted text-muted-foreground">O</kbd>
               </div>
             </DropdownMenuItem>
           </DropdownMenuContent>

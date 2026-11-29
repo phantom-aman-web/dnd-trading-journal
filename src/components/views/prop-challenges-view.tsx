@@ -5,7 +5,6 @@ import { Trophy } from "lucide-react";
 import { PropChallengesSection } from "@/components/accounts/prop-challenges-section";
 import { PropChallengeDetail } from "@/components/accounts/prop-challenge-detail";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Badge } from "@/components/ui/badge";
 import { useNav } from "@/lib/nav-store";
 import {
   Select,
@@ -61,18 +60,13 @@ export function PropChallengesView() {
     <div className="p-4 md:p-6 max-w-7xl mx-auto space-y-6">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2">
-            <div className="p-2 rounded-lg bg-primary/10 text-primary">
-              <Trophy className="h-5 w-5" />
-            </div>
-            <h1 className="text-xl md:text-2xl font-bold tracking-tight text-foreground">
-              Prop Firm Challenge & Lifecycle Intelligence
-            </h1>
+        <div className="flex items-center gap-2">
+          <div className="p-2 rounded-lg bg-primary/10 text-primary">
+            <Trophy className="h-5 w-5" />
           </div>
-          <p className="text-xs md:text-sm text-muted-foreground mt-1">
-            Monitor evaluation phases, configurable account models, compliance rules, failure diagnosis, and payout disbursements.
-          </p>
+          <h1 className="text-xl md:text-2xl font-bold tracking-tight text-foreground">
+            Prop Firm Challenge & Lifecycle Intelligence
+          </h1>
         </div>
 
         {/* Account Filter Selector */}
@@ -97,26 +91,6 @@ export function PropChallengesView() {
             </Select>
           </div>
         )}
-      </div>
-
-      {/* Scope distinction banner */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-3 rounded-xl border border-border/70 bg-card/60 text-xs">
-        <div className="flex items-center gap-2 text-muted-foreground">
-          <Badge variant="outline" className="text-[10px] font-mono uppercase bg-primary/10 text-primary border-primary/20 shrink-0">
-            Rules & Lifecycle Engine
-          </Badge>
-          <span>
-            Tracks multi-step evaluation phases, profit targets, failure diagnosis, and drawdown thresholds. Capital balances and trade executions are managed in{" "}
-            <button
-              type="button"
-              onClick={() => navigate("accounts")}
-              className="text-primary hover:underline font-medium cursor-pointer"
-            >
-              Accounts
-            </button>
-            .
-          </span>
-        </div>
       </div>
 
       {isLoading ? (

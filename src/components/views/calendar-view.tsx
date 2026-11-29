@@ -28,7 +28,6 @@ import {
   DialogContent,
   DialogHeader,
   DialogTitle,
-  DialogDescription,
 } from "@/components/ui/dialog";
 import {
   Select,
@@ -214,14 +213,9 @@ export function CalendarView() {
     <div className="p-4 md:p-6 space-y-5">
       {/* Header: title + sub-navigation mode switcher */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-foreground">
-            Trading Calendar
-          </h1>
-          <p className="text-sm text-muted-foreground">
-            Track daily P&amp;L, monitor watchlist setup outcomes, and track macroeconomic calendar events.
-          </p>
-        </div>
+        <h1 className="text-2xl font-semibold tracking-tight text-foreground">
+          Trading Calendar
+        </h1>
 
         {/* View mode switcher */}
         <div className="flex items-center gap-1 bg-muted/60 p-1 rounded-lg border border-border/50 self-start sm:self-auto">
@@ -534,7 +528,6 @@ export function CalendarView() {
         <Card className="bg-card border border-border rounded-xl shadow-sm p-4 space-y-3">
           <div className="flex items-center justify-between border-b border-border pb-2">
             <h3 className="text-sm font-semibold text-foreground">Week Overview</h3>
-            <span className="text-xs text-muted-foreground">7 Days View</span>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-7 gap-2">
             {currentWeekDays.map((cell, idx) => {
@@ -553,7 +546,7 @@ export function CalendarView() {
                   key={cell.date}
                   onClick={() => onDayClick(cell)}
                   className={cn(
-                    "p-3 rounded-lg border transition-all cursor-pointer flex flex-col justify-between min-h-[120px]",
+                    "p-3 rounded-lg border transition-all cursor-pointer flex flex-col justify-between min-h-[104px]",
                     isToday ? "border-primary bg-primary/5 ring-1 ring-primary/20" : "border-border bg-card hover:bg-muted/30",
                   )}
                 >
@@ -580,9 +573,6 @@ export function CalendarView() {
                   ) : (
                     <div className="my-2 text-[11px] text-muted-foreground/50">No trades</div>
                   )}
-                  <div className="text-[10px] text-muted-foreground/70">
-                    {hasTrades ? "Click for trades" : "Click to log"}
-                  </div>
                 </div>
               );
             })}
@@ -593,7 +583,6 @@ export function CalendarView() {
         <Card className="bg-card border border-border rounded-xl shadow-sm p-4 space-y-3">
           <div className="flex items-center justify-between border-b border-border pb-2">
             <h3 className="text-sm font-semibold text-foreground">Active Days Log ({activeDaysList.length})</h3>
-            <span className="text-xs text-muted-foreground">Chronological daily breakdown</span>
           </div>
           {activeDaysList.length === 0 ? (
             <div className="p-8 text-center text-xs text-muted-foreground">
@@ -691,7 +680,6 @@ export function CalendarView() {
           <span className="h-2.5 w-2.5 rounded-sm bg-loss/15" />
           Loss day
         </span>
-        <span className="text-muted-foreground/70">Click a day to view its trades or log a new one.</span>
       </div>
       </>
       )}
@@ -792,9 +780,6 @@ function DayDetailModal({
             <CalendarDays className="h-4 w-4 text-muted-foreground/70" />
             {dayLabel}
           </DialogTitle>
-          <DialogDescription>
-            Day performance summary and trade list.
-          </DialogDescription>
         </DialogHeader>
 
         {day && (

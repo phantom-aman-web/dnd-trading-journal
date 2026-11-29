@@ -329,7 +329,6 @@ export function DashboardView() {
               <SectionTitle
                 icon={TrendingUp}
                 title="PERFORMANCE OVERVIEW"
-                subtitle="Primary KPI hierarchy and secondary performance metrics for this period."
               />
               <button
                 type="button"
@@ -404,14 +403,12 @@ export function DashboardView() {
                 <span className="text-sm font-semibold tnum text-profit">
                   {dash.aggregate.avgWinCents != null ? formatSignedCents(dash.aggregate.avgWinCents).text : "N/A"}
                 </span>
-                <span className="text-[10px] text-muted-foreground/70">Winning executions</span>
               </div>
               <div className="flex flex-col gap-0.5 px-2 border-l border-border/50">
                 <span className="text-[11px] font-medium text-muted-foreground">Avg Loss</span>
                 <span className="text-sm font-semibold tnum text-loss">
                   {dash.aggregate.avgLossCents != null ? formatSignedCents(dash.aggregate.avgLossCents).text : "N/A"}
                 </span>
-                <span className="text-[10px] text-muted-foreground/70">Losing executions</span>
               </div>
               <div className="flex flex-col gap-0.5 px-2 border-l border-border/50">
                 <span className="text-[11px] font-medium text-muted-foreground">Breakevens</span>
@@ -533,7 +530,6 @@ export function DashboardView() {
             <SectionTitle
               icon={ShieldCheck}
               title="PROCESS & ADHERENCE BREAKDOWN"
-              subtitle="How well are you following your trading checklist?"
             />
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
               <MetricTile
@@ -673,11 +669,10 @@ export function DashboardView() {
       case "recent_trades": {
         return (
           <section className="space-y-3">
-            <div className="flex items-end justify-between gap-3">
+            <div className="flex items-center justify-between gap-3">
               <SectionTitle
                 icon={Activity}
                 title="RECENT TRADES ACTIVITY"
-                subtitle="Your latest 10 logged trades."
                 as="div"
               />
               <Button
@@ -847,27 +842,24 @@ function DashboardHeader({
   return (
     <div className="space-y-3">
       <div className="flex flex-col sm:flex-row sm:items-center gap-3">
-        <div>
-          <div className="flex items-center gap-2.5 flex-wrap">
-            <h1 className="text-2xl font-semibold tracking-tight text-foreground">Dashboard</h1>
-            {comparison && (
-              <Badge
-                variant="outline"
-                className={cn(
-                  "text-xs font-mono font-medium tracking-tight",
-                  comparison.pnlChangeCents > 0
-                    ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/30"
-                    : comparison.pnlChangeCents < 0
-                      ? "bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/30"
-                      : "bg-muted text-muted-foreground border-border",
-                )}
-              >
-                vs prev: {formatSignedCents(comparison.pnlChangeCents).text}
-                {comparison.winRateDelta ? ` (${comparison.winRateDelta.startsWith("-") ? "" : "+"}${comparison.winRateDelta} WR)` : ""}
-              </Badge>
-            )}
-          </div>
-          <p className="text-sm text-muted-foreground">Track your adherence, edge, and market performance.</p>
+        <div className="flex items-center gap-2.5 flex-wrap">
+          <h1 className="text-2xl font-semibold tracking-tight text-foreground">Dashboard</h1>
+          {comparison && (
+            <Badge
+              variant="outline"
+              className={cn(
+                "text-xs font-mono font-medium tracking-tight",
+                comparison.pnlChangeCents > 0
+                  ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/30"
+                  : comparison.pnlChangeCents < 0
+                    ? "bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/30"
+                    : "bg-muted text-muted-foreground border-border",
+              )}
+            >
+              vs prev: {formatSignedCents(comparison.pnlChangeCents).text}
+              {comparison.winRateDelta ? ` (${comparison.winRateDelta.startsWith("-") ? "" : "+"}${comparison.winRateDelta} WR)` : ""}
+            </Badge>
+          )}
         </div>
         <div className="sm:ml-auto flex flex-wrap items-center gap-2">
           {onOpenCustomize && (
@@ -1165,13 +1157,9 @@ function EmptyDashboard({ onLogTrade }: { onLogTrade: () => void }) {
         <div className="mx-auto h-12 w-12 rounded-full bg-background flex items-center justify-center mb-4">
           <ClipboardList className="h-6 w-6 text-muted-foreground/70" />
         </div>
-        <h3 className="text-lg font-semibold text-foreground">Your trading dashboard starts here.</h3>
-        <p className="mt-1.5 text-sm text-muted-foreground max-w-md mx-auto">
-          Log your first trade to begin building your journal. Once you have data, your adherence
-          metrics and recent activity will appear here.
-        </p>
+        <h3 className="text-lg font-semibold text-foreground">No trades logged yet</h3>
         <Button
-          className="mt-5 bg-primary hover:bg-primary/90 text-primary-foreground"
+          className="mt-4 bg-primary hover:bg-primary/90 text-primary-foreground"
           onClick={onLogTrade}
         >
           <Plus className="h-4 w-4" />
@@ -1215,7 +1203,6 @@ function PerformanceOverview({
       <SectionTitle
         icon={TrendingUp}
         title="PERFORMANCE OVERVIEW"
-        subtitle="Aggregate performance and key metrics for this period."
       />
 
       <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-4 gap-3">
@@ -1329,7 +1316,6 @@ function StrategicBreakdown({
       <SectionTitle
         icon={Layers}
         title="MARKET BREAKDOWN & EDGE ANALYSIS"
-        subtitle="Rankings by instrument, strategy setup, directional bias, and trading session."
       />
 
       {/* Row 1: Instrument Rankings & Strategy Rankings */}

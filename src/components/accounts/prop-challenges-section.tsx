@@ -39,7 +39,6 @@ import { Label } from "@/components/ui/label";
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -537,15 +536,10 @@ export function PropChallengesSection({ accounts: rawAccounts, hideHeader = fals
       <div className="space-y-4">
         {!hideHeader && (
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-6 border-t border-border">
-            <div>
-              <h2 className="text-xl font-bold text-foreground flex items-center gap-2">
-                <Trophy className="h-5 w-5 text-amber-500" />
-                Prop Firm Challenge Tracker
-              </h2>
-              <p className="text-sm text-muted-foreground mt-0.5">
-                Real-time rule tracking for evaluation challenges and funded accounts.
-              </p>
-            </div>
+            <h2 className="text-xl font-bold text-foreground flex items-center gap-2">
+              <Trophy className="h-5 w-5 text-amber-500" />
+              Prop Firm Challenge Tracker
+            </h2>
           </div>
         )}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -577,15 +571,10 @@ export function PropChallengesSection({ accounts: rawAccounts, hideHeader = fals
       {/* If header is not hidden by parent view, render Section Header */}
       {!hideHeader && (
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-6 border-t border-border">
-          <div>
-            <h2 className="text-xl font-bold text-foreground flex items-center gap-2">
-              <Trophy className="h-5 w-5 text-amber-500" />
-              Prop Firm Challenge Tracker
-            </h2>
-            <p className="text-sm text-muted-foreground mt-0.5">
-              Real-time rule tracking for evaluation challenges and funded accounts.
-            </p>
-          </div>
+          <h2 className="text-xl font-bold text-foreground flex items-center gap-2">
+            <Trophy className="h-5 w-5 text-amber-500" />
+            Prop Firm Challenge Tracker
+          </h2>
           <Button onClick={handleOpenCreate} size="sm" className="gap-1.5 self-start sm:self-auto">
             <Plus className="h-4 w-4" /> New Challenge
           </Button>
@@ -755,12 +744,7 @@ export function PropChallengesSection({ accounts: rawAccounts, hideHeader = fals
       {challenges.length === 0 ? (
         <div className="rounded-xl border border-dashed border-border bg-card/50 p-8 text-center space-y-4">
           <Trophy className="h-10 w-10 mx-auto text-amber-500/70 mb-2" />
-          <div>
-            <h4 className="text-base font-semibold text-foreground">No active challenge trackers</h4>
-            <p className="text-xs text-muted-foreground mt-1 max-w-md mx-auto">
-              Track your evaluation rules, daily drawdown reset time, profit targets, and consistency thresholds in real-time.
-            </p>
-          </div>
+          <h4 className="text-base font-semibold text-foreground">No active challenge trackers</h4>
 
           {/* Quick preset buttons */}
           <div className="flex flex-wrap justify-center gap-2 pt-2">
@@ -980,7 +964,7 @@ export function PropChallengesSection({ accounts: rawAccounts, hideHeader = fals
                   <div className="p-3 rounded-lg border border-border/60 bg-muted/20 text-xs text-muted-foreground flex items-center gap-2">
                     <Info className="h-4 w-4 text-primary shrink-0" />
                     <span>
-                      No trades executed yet for this challenge account. Every trade logged under <strong>{c.account?.name || "this account"}</strong> will automatically update this tracker in real time.
+                      No trades executed yet for <strong>{c.account?.name || "this account"}</strong>.
                     </span>
                   </div>
                 )}
@@ -1164,9 +1148,6 @@ export function PropChallengesSection({ accounts: rawAccounts, hideHeader = fals
         <DialogContent className="max-w-xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>{editingId ? "Edit Challenge Tracker" : "Track Prop Firm Challenge"}</DialogTitle>
-            <DialogDescription>
-              Configure evaluation model, rules, daily loss limit, drawdown parameters, and reset timezone.
-            </DialogDescription>
           </DialogHeader>
 
           {/* Quick presets in modal */}
@@ -1365,9 +1346,6 @@ export function PropChallengesSection({ accounts: rawAccounts, hideHeader = fals
                     <SelectItem value="trailing">Trailing (High-Water Mark)</SelectItem>
                   </SelectContent>
                 </Select>
-                <p className="text-[11px] text-muted-foreground leading-tight">
-                  Static: initial capital basis. Trailing: follows equity peak.
-                </p>
               </div>
 
               <div className="min-w-0 space-y-1.5">
@@ -1379,9 +1357,6 @@ export function PropChallengesSection({ accounts: rawAccounts, hideHeader = fals
                   placeholder="4"
                   className="h-9 w-full"
                 />
-                <p className="text-[11px] text-muted-foreground leading-tight">
-                  Required active days before completion/payout.
-                </p>
               </div>
             </div>
 

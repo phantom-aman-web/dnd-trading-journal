@@ -58,16 +58,11 @@ export function ProcessOutcomeTab({ data, isLoading }: ProcessOutcomeTabProps) {
       {/* Executive Summary Banner */}
       <div className="rounded-2xl border border-border bg-card p-5 space-y-4 shadow-xs">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <div className="flex items-center gap-2">
-              <ShieldCheck className="h-5 w-5 text-primary" />
-              <h3 className="font-semibold text-foreground text-base">
-                Process vs. Outcome Matrix
-              </h3>
-            </div>
-            <p className="text-xs text-muted-foreground mt-0.5">
-              Distinguish between execution quality and market variance to eliminate outcome bias.
-            </p>
+          <div className="flex items-center gap-2">
+            <ShieldCheck className="h-5 w-5 text-primary" />
+            <h3 className="font-semibold text-foreground text-base">
+              Process vs. Outcome Matrix
+            </h3>
           </div>
           {overallProcessAdherencePct !== null && (data as any)?.evaluatedTradesCount > 0 ? (
             <Badge
@@ -135,7 +130,6 @@ export function ProcessOutcomeTab({ data, isLoading }: ProcessOutcomeTabProps) {
           <span className="font-semibold uppercase tracking-wider text-[11px] text-foreground">
             2×2 Performance Matrix (Click quadrant to inspect trades)
           </span>
-          <span className="text-[11px]">Select quadrant to view executions</span>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -178,7 +172,6 @@ export function ProcessOutcomeTab({ data, isLoading }: ProcessOutcomeTabProps) {
                   <div className="font-bold text-foreground">{formatProfitFactor(quadrants.disciplinedWin.profitFactor)}</div>
                 </div>
               </div>
-              <p className="text-[11px] text-muted-foreground">{quadrants.disciplinedWin.description}</p>
             </CardContent>
           </Card>
 
@@ -221,7 +214,6 @@ export function ProcessOutcomeTab({ data, isLoading }: ProcessOutcomeTabProps) {
                   <div className="font-bold text-foreground">{formatProfitFactor(quadrants.luckyWin.profitFactor)}</div>
                 </div>
               </div>
-              <p className="text-[11px] text-muted-foreground">{quadrants.luckyWin.description}</p>
             </CardContent>
           </Card>
 
@@ -264,7 +256,6 @@ export function ProcessOutcomeTab({ data, isLoading }: ProcessOutcomeTabProps) {
                   <div className="font-bold text-foreground">{quadrants.goodLoss.tradesCount}</div>
                 </div>
               </div>
-              <p className="text-[11px] text-muted-foreground">{quadrants.goodLoss.description}</p>
             </CardContent>
           </Card>
 
@@ -307,7 +298,6 @@ export function ProcessOutcomeTab({ data, isLoading }: ProcessOutcomeTabProps) {
                   <div className="font-bold text-foreground">{quadrants.undisciplinedLoss.tradesCount}</div>
                 </div>
               </div>
-              <p className="text-[11px] text-muted-foreground">{quadrants.undisciplinedLoss.description}</p>
             </CardContent>
           </Card>
         </div>

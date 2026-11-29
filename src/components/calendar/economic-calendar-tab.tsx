@@ -666,12 +666,11 @@ export function EconomicCalendarTab() {
             Economic Calendar
           </h3>
           <p className="text-xs text-muted-foreground">
-            Weekly macroeconomic agenda in{" "}
-            <span className="font-mono font-medium text-foreground">{effectiveTimezone}</span>.
+            <span className="font-mono font-medium text-foreground">{effectiveTimezone}</span>
             {totalStoredCount > 0 && (
               <>
-                {" "}
-                <span className="font-mono">{totalStoredCount}</span> total stored.
+                {" · "}
+                <span className="font-mono">{totalStoredCount}</span> total stored
               </>
             )}
           </p>
@@ -1184,10 +1183,6 @@ export function EconomicCalendarTab() {
           <h4 className="text-sm font-semibold text-foreground">
             No economic calendar events imported yet
           </h4>
-          <p className="text-xs text-muted-foreground max-w-md mx-auto">
-            Upload a weekly Forex Factory <span className="font-mono">.json</span> file to organize high-, medium-, and low-impact events by week and day in{" "}
-            <span className="font-mono font-medium text-foreground">{effectiveTimezone}</span>.
-          </p>
           <div>
             <Button size="sm" onClick={() => setImporterOpen(true)} className="gap-1.5">
               <FileJson className="h-4 w-4" />

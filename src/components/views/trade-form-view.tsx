@@ -1594,11 +1594,6 @@ export function TradeFormView() {
                   </Badge>
                 )}
               </div>
-              <p className="text-xs text-muted-foreground">
-                {publishToTelegram
-                  ? "Compose your Telegram post and choose screenshots below. Delivery runs right after the trade is saved."
-                  : "Enable to customize the exact message and screenshots published to Telegram when you save this trade."}
-              </p>
             </div>
           </div>
 
@@ -2179,11 +2174,6 @@ export function TradeFormView() {
                 </div>
               )}
             </div>
-            <p className="text-sm text-muted-foreground">
-              {entryMode === "quick" && !editingId
-                ? "Fast trade logging for active execution."
-                : "Walk through the 5 steps to log a structured trade with checklist scoring, risk sizing, and partial exits."}
-            </p>
           </div>
         </div>
 
@@ -2336,7 +2326,6 @@ export function TradeFormView() {
           <div className="flex items-center justify-between pb-3 border-b border-border">
             <div className="flex items-center gap-2">
               <Badge variant="outline" className="text-xs uppercase font-mono tracking-wider">Quick Log</Badge>
-              <span className="text-xs text-muted-foreground">Direct execution & P&L recording</span>
             </div>
             {quickMetrics && (
               <div className="flex items-center gap-2 text-sm font-mono">
@@ -2705,9 +2694,8 @@ export function TradeFormView() {
           <Card className="p-4 md:p-6 space-y-4 bg-background">
             <div>
               <h2 className="text-lg font-medium">Trade Details</h2>
-              <p className="text-sm text-muted-foreground">
-                The who/what/when of the trade. Required fields are marked{" "}
-                <span className="text-loss">*</span>.
+              <p className="text-xs text-muted-foreground">
+                <span className="text-loss">*</span> Required fields
               </p>
             </div>
             <div className="grid sm:grid-cols-2 gap-4">
@@ -2727,7 +2715,7 @@ export function TradeFormView() {
               </div>
 
               <div className="space-y-2">
-                <FieldLabel hint="The strategy this trade follows (optional).">Trading Setup</FieldLabel>
+                <FieldLabel>Trading Setup</FieldLabel>
                 <Select
                   value={form.strategyId || "__none"}
                   onValueChange={(v) => setField("strategyId", v === "__none" ? "" : v)}
@@ -2820,7 +2808,7 @@ export function TradeFormView() {
               </div>
 
               <div className="space-y-2">
-                <FieldLabel required hint="Draft, open, closed, or planned.">Trade Status</FieldLabel>
+                <FieldLabel required>Trade Status</FieldLabel>
                 <Select value={form.status} onValueChange={(v) => setField("status", v)}>
                   <SelectTrigger><SelectValue /></SelectTrigger>
                   <SelectContent>
@@ -2832,7 +2820,7 @@ export function TradeFormView() {
               </div>
 
               <div className="space-y-2">
-                <FieldLabel hint="Trading session (asian_range, london_open, ny_am, ny_lunch, ny_pm, off_hours).">Session</FieldLabel>
+                <FieldLabel>Session</FieldLabel>
                 <Select value={form.session} onValueChange={(v) => setField("session", v)}>
                   <SelectTrigger><SelectValue /></SelectTrigger>
                   <SelectContent>
@@ -2844,7 +2832,7 @@ export function TradeFormView() {
               </div>
 
               <div className="space-y-2">
-                <FieldLabel hint="Chart timeframe used for the entry.">Timeframe</FieldLabel>
+                <FieldLabel>Timeframe</FieldLabel>
                 <Select value={form.timeframe} onValueChange={(v) => setField("timeframe", v)}>
                   <SelectTrigger><SelectValue /></SelectTrigger>
                   <SelectContent>
@@ -2856,7 +2844,7 @@ export function TradeFormView() {
               </div>
 
               <div className="space-y-2">
-                <FieldLabel hint="Specific news event the trade was taken around (none for no news / non-news setups).">News Event</FieldLabel>
+                <FieldLabel>News Event</FieldLabel>
                 <Select value={form.newsEvent ?? "none"} onValueChange={(v) => setField("newsEvent", v)}>
                   <SelectTrigger><SelectValue placeholder="Select a news event" /></SelectTrigger>
                   <SelectContent className="max-h-72">
@@ -2887,7 +2875,7 @@ export function TradeFormView() {
             </div>
 
             <div className="space-y-2">
-              <FieldLabel hint="Why are you taking this trade? What's the core thesis?">Trade Thesis</FieldLabel>
+              <FieldLabel>Trade Thesis</FieldLabel>
               <Textarea
                 value={form.thesisWhy}
                 onChange={(e) => setField("thesisWhy", e.target.value)}
@@ -2917,13 +2905,8 @@ export function TradeFormView() {
               }
             }}
           >
-            <div className="flex items-start justify-between gap-3 flex-wrap">
-              <div>
-                <h2 className="text-lg font-medium">Trade Evidence</h2>
-                <p className="text-sm text-muted-foreground">
-                  Upload screenshots, annotated charts, or video clips. You can also paste (Ctrl+V) directly into this card.
-                </p>
-              </div>
+            <div className="flex items-center justify-between gap-3 flex-wrap">
+              <h2 className="text-lg font-medium">Trade Evidence</h2>
               <div>
                 <input
                   ref={fileInputRef}
@@ -2959,12 +2942,6 @@ export function TradeFormView() {
 
             {form.uploadedMedia.length > 0 && (
               <div className="space-y-4 max-h-[28rem] overflow-y-auto pr-1">
-                <p className="text-xs text-muted-foreground">
-                  Group each screenshot by the chart timeframe it captures. A
-                  complete trade record usually has at least one Higher
-                  Timeframe chart, one Execution Timeframe chart, and the Entry
-                  / Trigger chart.
-                </p>
                 {groupedMedia.map(({ group, items }) => (
                   <div key={group} className="space-y-2">
                     <div className="flex items-center justify-between gap-2 sticky top-0 z-10 bg-background/95 backdrop-blur px-1 py-1 border-b border-border">
@@ -3613,16 +3590,11 @@ export function TradeFormView() {
         {/* ─────────────────────────────────────────────────────────── */}
         <TabsContent value="checklist" className="space-y-4 mt-3">
           <Card className="p-4 md:p-6 space-y-4 bg-background">
-            <div className="flex items-start justify-between gap-3 flex-wrap">
-              <div>
-                <h2 className="text-lg font-medium flex items-center gap-2">
-                  Strategy &amp; Checklist
-                  <Sparkles className="h-4 w-4 text-primary" />
-                </h2>
-                <p className="text-sm text-muted-foreground">
-                  Select your strategy ruleset, configure setup parameters, and evaluate execution checklist criteria.
-                </p>
-              </div>
+            <div className="flex items-center justify-between gap-3 flex-wrap">
+              <h2 className="text-lg font-medium flex items-center gap-2">
+                Strategy &amp; Checklist
+                <Sparkles className="h-4 w-4 text-primary" />
+              </h2>
               {checklistItems.length > 0 && (
                 <div className="text-right">
                   <div className={cn(
@@ -3647,7 +3619,7 @@ export function TradeFormView() {
             {/* Strategy & Version Selectors */}
             <div className="grid sm:grid-cols-2 gap-4 pb-2 border-b border-border">
               <div className="space-y-2">
-                <FieldLabel hint="The trading strategy or setup this trade executes.">Selected Strategy</FieldLabel>
+                <FieldLabel>Selected Strategy</FieldLabel>
                 <Select
                   value={form.strategyId || "__none"}
                   onValueChange={(v) => {
@@ -3667,7 +3639,7 @@ export function TradeFormView() {
               </div>
 
               <div className="space-y-2">
-                <FieldLabel hint="Select the specific strategy version and ruleset for this trade.">Strategy Version</FieldLabel>
+                <FieldLabel>Strategy Version</FieldLabel>
                 <Select
                   value={form.strategyVersionId || (selectedStrategyVersion?.id ?? "__none")}
                   onValueChange={(v) => setField("strategyVersionId", v === "__none" ? "" : v)}
@@ -3951,17 +3923,11 @@ export function TradeFormView() {
         {/* ─────────────────────────────────────────────────────────── */}
         <TabsContent value="risk" className="space-y-4 mt-3">
           <Card className="p-4 md:p-6 space-y-4 bg-background">
-            <div>
-              <h2 className="text-lg font-medium">Risk &amp; Sizing</h2>
-              <p className="text-sm text-muted-foreground">
-                Planned entry, stop, and target are required. The rest is
-                auto-derived from your account balance and risk %.
-              </p>
-            </div>
+            <h2 className="text-lg font-medium">Risk &amp; Sizing</h2>
 
             <div className="grid sm:grid-cols-3 gap-4">
               <div className="space-y-2" id="field-entry">
-                <FieldLabel required hint="The price you planned to enter at.">Planned Entry</FieldLabel>
+                <FieldLabel required>Planned Entry</FieldLabel>
                 <Input
                   type="number"
                   step="any"
@@ -3971,7 +3937,7 @@ export function TradeFormView() {
                 />
               </div>
               <div className="space-y-2" id="field-stop">
-                <FieldLabel required hint="The stop loss you planned.">Planned Stop</FieldLabel>
+                <FieldLabel required>Planned Stop</FieldLabel>
                 <Input
                   type="number"
                   step="any"
@@ -3981,7 +3947,7 @@ export function TradeFormView() {
                 />
               </div>
               <div className="space-y-2" id="field-target">
-                <FieldLabel required hint="The take profit you planned.">Planned Target</FieldLabel>
+                <FieldLabel required>Planned Target</FieldLabel>
                 <Input
                   type="number"
                   step="any"
@@ -4324,14 +4290,8 @@ export function TradeFormView() {
         {/* ─────────────────────────────────────────────────────────── */}
         <TabsContent value="exits" className="space-y-4 mt-3">
           <Card className="p-4 md:p-6 space-y-4 bg-background">
-            <div className="flex items-start justify-between gap-3 flex-wrap">
-              <div>
-                <h2 className="text-lg font-medium">Partial Exits</h2>
-                <p className="text-sm text-muted-foreground">
-                  Plan multiple take-profit levels. The weighted average exit
-                  price and total R are derived below.
-                </p>
-              </div>
+            <div className="flex items-center justify-between gap-3 flex-wrap">
+              <h2 className="text-lg font-medium">Partial Exits</h2>
               <Button variant="outline" onClick={addExit}>
                 <Plus className="h-4 w-4" /> Add Exit Level
               </Button>
@@ -4341,9 +4301,6 @@ export function TradeFormView() {
               <div className="rounded-md border border-dashed border-border p-8 text-center">
                 <Plus className="h-8 w-8 mx-auto text-muted-foreground mb-2" />
                 <p className="text-sm text-muted-foreground">No exit levels planned.</p>
-                <p className="text-xs text-muted-foreground mt-1">
-                  Click "Add Exit Level" to define partial take-profit targets.
-                </p>
               </div>
             )}
 
@@ -4447,13 +4404,7 @@ export function TradeFormView() {
         {/* ─────────────────────────────────────────────────────────── */}
         <TabsContent value="review" className="space-y-4 mt-3">
           <Card className="p-4 md:p-6 space-y-4 bg-background">
-            <div>
-              <h2 className="text-lg font-medium">Confirm &amp; Save</h2>
-              <p className="text-sm text-muted-foreground">
-                Confirm the trade details below, then save as a draft or as a
-                finalized trade record.
-              </p>
-            </div>
+            <h2 className="text-lg font-medium">Confirm &amp; Save</h2>
 
             <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
               <div className="rounded-md border border-border p-4 bg-background">
@@ -4636,17 +4587,6 @@ export function TradeFormView() {
             )}
 
             {renderTelegramPublishSection()}
-
-            {/* Confirmation verification status */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-3 border-t border-border text-xs text-muted-foreground">
-              <span className="flex items-center gap-1.5">
-                <CheckCircle2 className="h-4 w-4 text-profit" />
-                All trade parameters, checklist evaluations, and risk metrics verified.
-              </span>
-              <span className="font-medium text-foreground">
-                Confirm below to finalize your trade record.
-              </span>
-            </div>
           </Card>
         </TabsContent>
       </Tabs>

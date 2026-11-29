@@ -173,13 +173,8 @@ export function PlaybooksView() {
 
   return (
     <div className="p-4 md:p-6 max-w-5xl space-y-4">
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Setups & Checklists</h1>
-          <p className="text-sm text-muted-foreground mt-1">
-            Define each setup you trade, the market it applies to, and the checklist of rules you follow. Click any setup to view its full analytics and version history.
-          </p>
-        </div>
+      <div className="flex items-center justify-between gap-3">
+        <h1 className="text-2xl font-semibold tracking-tight">Setups & Checklists</h1>
         <SetupDialog
           open={editing.open && !editing.id}
           onOpenChange={(o) => setEditing({ open: o })}
@@ -193,9 +188,6 @@ export function PlaybooksView() {
         <Card className="p-8 text-center">
           <ListChecks className="h-8 w-8 mx-auto text-muted-foreground mb-3" />
           <h3 className="font-medium">No setups yet</h3>
-          <p className="text-sm text-muted-foreground mt-1 max-w-sm mx-auto">
-            Create your first setup to define a checklist of rules you can score against during a trade.
-          </p>
           <Button
             size="sm"
             className="mt-4"
@@ -675,7 +667,7 @@ function SetupDialog({ open, onOpenChange, strategyId, onSaved }: SetupDialogPro
               />
             </div>
             <div className="space-y-2">
-              <FieldLabel hint="Which market this setup targets">Market</FieldLabel>
+              <FieldLabel>Market</FieldLabel>
               <Select value={market} onValueChange={setMarket}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
@@ -688,7 +680,7 @@ function SetupDialog({ open, onOpenChange, strategyId, onSaved }: SetupDialogPro
           </div>
 
           <div className="space-y-2">
-            <FieldLabel hint="Short summary of the edge">Description / Edge Summary</FieldLabel>
+            <FieldLabel>Description / Edge Summary</FieldLabel>
             <Textarea
               value={description}
               onChange={(e) => setDescription(e.target.value)}
@@ -703,8 +695,7 @@ function SetupDialog({ open, onOpenChange, strategyId, onSaved }: SetupDialogPro
               <div>
                 <div className="text-sm font-medium">Checklist Rules</div>
                 <p className="text-xs text-muted-foreground">
-                  The rules AlphaPips will score against during a trade. Mark a rule as
-                  required to gate the A+ grade on it.
+                  Required rules gate the A+ grade.
                 </p>
               </div>
               <Button size="sm" variant="ghost" onClick={addItem} className="shrink-0">

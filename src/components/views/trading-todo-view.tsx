@@ -626,18 +626,13 @@ export function TradingTodoView() {
     <div className="p-4 md:p-6 max-w-6xl mx-auto space-y-6">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2">
-            <div className="p-2 rounded-lg bg-primary/10 text-primary">
-              <CheckSquare className="h-5 w-5" />
-            </div>
-            <h1 className="text-xl md:text-2xl font-bold tracking-tight text-foreground">
-              Trading To-Do &amp; Tasks
-            </h1>
+        <div className="flex items-center gap-2">
+          <div className="p-2 rounded-lg bg-primary/10 text-primary">
+            <CheckSquare className="h-5 w-5" />
           </div>
-          <p className="text-xs md:text-sm text-muted-foreground mt-1">
-            Organize preparation routines, watchlists, research ideas, and pre-execution trade items.
-          </p>
+          <h1 className="text-xl md:text-2xl font-bold tracking-tight text-foreground">
+            Trading To-Do &amp; Tasks
+          </h1>
         </div>
 
         {/* Action Buttons & View Mode Toggle */}
@@ -681,49 +676,34 @@ export function TradingTodoView() {
         <button
           type="button"
           onClick={() => handleOpenCreate("market_bias")}
-          className="shrink-0 w-64 sm:w-auto p-3 text-left rounded-xl border border-border bg-card hover:border-primary/50 transition-colors shadow-xs space-y-1 group"
+          className="shrink-0 w-64 sm:w-auto p-3 text-left rounded-xl border border-border bg-card hover:border-primary/50 transition-colors shadow-xs group flex items-center justify-between"
         >
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-foreground group-hover:text-primary">
-              Market Bias Template
-            </span>
-            <Sparkles className="h-3.5 w-3.5 text-primary" />
-          </div>
-          <p className="text-[11px] text-muted-foreground line-clamp-2">
-            Pre-populate weekly/daily key levels, HTF order flow, and news event checks.
-          </p>
+          <span className="text-xs font-semibold text-foreground group-hover:text-primary">
+            Market Bias Template
+          </span>
+          <Sparkles className="h-3.5 w-3.5 text-primary shrink-0" />
         </button>
 
         <button
           type="button"
           onClick={() => handleOpenCreate("watchlist")}
-          className="shrink-0 w-64 sm:w-auto p-3 text-left rounded-xl border border-border bg-card hover:border-primary/50 transition-colors shadow-xs space-y-1 group"
+          className="shrink-0 w-64 sm:w-auto p-3 text-left rounded-xl border border-border bg-card hover:border-primary/50 transition-colors shadow-xs group flex items-center justify-between"
         >
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-foreground group-hover:text-primary">
-              Watchlist Template
-            </span>
-            <Sparkles className="h-3.5 w-3.5 text-primary" />
-          </div>
-          <p className="text-[11px] text-muted-foreground line-clamp-2">
-            Organize session instruments, overnight highs/lows, and entry trigger alerts.
-          </p>
+          <span className="text-xs font-semibold text-foreground group-hover:text-primary">
+            Watchlist Template
+          </span>
+          <Sparkles className="h-3.5 w-3.5 text-primary shrink-0" />
         </button>
 
         <button
           type="button"
           onClick={() => handleOpenCreate("potential_setup")}
-          className="shrink-0 w-64 sm:w-auto p-3 text-left rounded-xl border border-border bg-card hover:border-primary/50 transition-colors shadow-xs space-y-1 group"
+          className="shrink-0 w-64 sm:w-auto p-3 text-left rounded-xl border border-border bg-card hover:border-primary/50 transition-colors shadow-xs group flex items-center justify-between"
         >
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-foreground group-hover:text-primary">
-              Pre-Execution Checklist
-            </span>
-            <Sparkles className="h-3.5 w-3.5 text-primary" />
-          </div>
-          <p className="text-[11px] text-muted-foreground line-clamp-2">
-            Verify HTF bias, sweep displacement, and lot sizing before entering.
-          </p>
+          <span className="text-xs font-semibold text-foreground group-hover:text-primary">
+            Pre-Execution Checklist
+          </span>
+          <Sparkles className="h-3.5 w-3.5 text-primary shrink-0" />
         </button>
       </div>
 
@@ -1368,10 +1348,7 @@ export function TradingTodoView() {
             <div className="flex items-center justify-between p-2.5 rounded-md border border-border/60 bg-muted/20">
               <div className="flex items-center gap-2">
                 <Bell className="h-4 w-4 text-sky-500 shrink-0" />
-                <div>
-                  <div className="text-xs font-medium text-foreground">Telegram Private Reminder</div>
-                  <div className="text-[11px] text-muted-foreground">Receive an alert on your personal Telegram before scheduled time</div>
-                </div>
+                <div className="text-xs font-medium text-foreground">Telegram Private Reminder</div>
               </div>
               <Select
                 value={formReminderMins}

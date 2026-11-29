@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -10,7 +10,6 @@ import { Textarea } from "@/components/ui/textarea";
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -233,14 +232,9 @@ export function WatchlistOutcomesTab() {
     <div className="space-y-5">
       {/* Overview & Action Toolbar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h3 className="text-base font-semibold text-foreground flex items-center gap-2">
-            <Eye className="h-4 w-4 text-primary" /> Watchlist &amp; Setup Outcomes (Feature 55)
-          </h3>
-          <p className="text-xs text-muted-foreground">
-            Track planned setups and monitor what happened without executing. Isolated from real trade statistics.
-          </p>
-        </div>
+        <h3 className="text-base font-semibold text-foreground flex items-center gap-2">
+          <Eye className="h-4 w-4 text-primary" /> Watchlist &amp; Setup Outcomes
+        </h3>
 
         <Button
           onClick={() => setIsCreateModalOpen(true)}
@@ -434,9 +428,6 @@ export function WatchlistOutcomesTab() {
         <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle className="text-base font-semibold">Add Planned Setup to Watchlist</DialogTitle>
-            <DialogDescription className="text-xs">
-              Record a potential trade idea. Watchlist setups are strictly isolated from real executed trades.
-            </DialogDescription>
           </DialogHeader>
 
           <div className="space-y-3.5 py-2 text-xs">

@@ -144,8 +144,7 @@ export function SyncStatusIndicator() {
               </div>
             )}
 
-            <div className="pt-2 border-t border-border flex items-center justify-between">
-              <span className="text-[10px] text-muted-foreground">IndexedDB cache active</span>
+            <div className="pt-2 border-t border-border flex items-center justify-end">
               <Button
                 size="sm"
                 variant="outline"

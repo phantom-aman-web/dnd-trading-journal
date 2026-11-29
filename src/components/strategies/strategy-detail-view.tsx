@@ -240,14 +240,9 @@ export function StrategyDetailView({ strategyId, onBack }: StrategyDetailViewPro
             {/* Left: Active Checklist Rules */}
             <div className="md:col-span-2 bg-card rounded-xl border border-border p-4 space-y-3">
               <div className="flex items-center justify-between">
-                <div>
-                  <h3 className="text-sm font-semibold text-foreground flex items-center gap-1.5">
-                    <ListChecks className="h-4 w-4 text-primary" /> Active Rules Checklist (v{latestVersion?.versionLabel ?? "1.0"})
-                  </h3>
-                  <p className="text-[11px] text-muted-foreground">
-                    Rules scored and verified when executing trades under this setup.
-                  </p>
-                </div>
+                <h3 className="text-sm font-semibold text-foreground flex items-center gap-1.5">
+                  <ListChecks className="h-4 w-4 text-primary" /> Active Rules Checklist (v{latestVersion?.versionLabel ?? "1.0"})
+                </h3>
                 <Badge variant="outline" className="text-xs">
                   {activeChecklist.filter((r) => r.required).length} Required
                 </Badge>
@@ -294,9 +289,6 @@ export function StrategyDetailView({ strategyId, onBack }: StrategyDetailViewPro
                 <h3 className="font-semibold text-foreground flex items-center gap-1.5">
                   <GitCompare className="h-4 w-4 text-primary" /> Version Management
                 </h3>
-                <p className="text-muted-foreground leading-relaxed">
-                  AlphaPips uses immutable strategy versioning. Editing rules never alters past trades or historical version snapshots.
-                </p>
                 <div className="p-2.5 rounded-lg bg-muted/40 border border-border space-y-1">
                   <div>Active: <strong>v{latestVersion?.versionLabel ?? "1.0"}</strong></div>
                   <div>Historical Versions: <strong>{versions.length}</strong></div>
@@ -508,14 +500,9 @@ export function StrategyDetailView({ strategyId, onBack }: StrategyDetailViewPro
         {/* ---------------- Tab 3: Version History & Comparison ---------------- */}
         <TabsContent value="history" className="space-y-4 mt-0">
           <div className="flex items-center justify-between">
-            <div>
-              <h3 className="text-sm font-semibold text-foreground flex items-center gap-1.5">
-                <History className="h-4 w-4 text-primary" /> Version History &amp; Evolution
-              </h3>
-              <p className="text-[11px] text-muted-foreground">
-                Chronological list of all strategy revisions and their historically attributed metrics.
-              </p>
-            </div>
+            <h3 className="text-sm font-semibold text-foreground flex items-center gap-1.5">
+              <History className="h-4 w-4 text-primary" /> Version History &amp; Evolution
+            </h3>
             {versions.length >= 2 && (
               <Button
                 onClick={() => setIsCompareModalOpen(true)}

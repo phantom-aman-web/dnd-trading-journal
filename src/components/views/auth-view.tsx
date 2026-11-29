@@ -95,11 +95,6 @@ export function AuthView() {
             <h1 className="text-xl font-bold text-slate-900 tracking-tight">
               {isSignup ? "Create your AlphaPips account" : "Sign in to AlphaPips"}
             </h1>
-            <p className="text-xs text-slate-500">
-              {isSignup
-                ? "Start journaling trades, building playbooks and tracking performance."
-                : "Welcome back. Sign in to continue."}
-            </p>
           </div>
 
           <form onSubmit={onSubmit} className="space-y-4">

@@ -16,7 +16,6 @@ import {
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
@@ -294,16 +293,11 @@ export function TelegramSettingsTab() {
       {/* ── 1. CONNECTION & SETUP ────────────────────────────────────────── */}
       <div className="rounded-lg border border-border bg-card p-6 space-y-6">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <div className="flex items-center gap-2">
-              <div className="p-1.5 rounded-md bg-primary/10 text-primary">
-                <Send className="h-5 w-5" />
-              </div>
-              <h3 className="text-base font-semibold text-foreground">Telegram Integration</h3>
+          <div className="flex items-center gap-2">
+            <div className="p-1.5 rounded-md bg-primary/10 text-primary">
+              <Send className="h-5 w-5" />
             </div>
-            <p className="text-xs text-muted-foreground mt-1">
-              Automatically publish executed trades to your channel and receive private Trading To-Do reminders.
-            </p>
+            <h3 className="text-base font-semibold text-foreground">Telegram Integration</h3>
           </div>
 
           <div className="flex items-center gap-2">
@@ -432,11 +426,11 @@ export function TelegramSettingsTab() {
               <Bell className="h-4 w-4 text-primary" />
               <span className="text-xs font-semibold text-foreground">Private Chat for To-Do Reminders</span>
             </div>
-            <p className="text-xs text-muted-foreground">
-              {connection?.isPrivateLinked
-                ? `Linked to @${connection.privateChatUsername || connection.privateFirstName || "Personal Chat"}`
-                : "Link your personal Telegram conversation to receive private reminders for scheduled tasks."}
-            </p>
+            {connection?.isPrivateLinked && (
+              <p className="text-xs text-muted-foreground">
+                Linked to @{connection.privateChatUsername || connection.privateFirstName || "Personal Chat"}
+              </p>
+            )}
           </div>
 
           <div>
@@ -528,14 +522,9 @@ export function TelegramSettingsTab() {
       </div>
 
       {/* ── 2. TRADE PUBLISHING CONTROLS ─────────────────────────────────── */}
-      <div className="rounded-lg border border-border bg-card p-6 space-y-6">
+      <div className="rounded-lg border border-border bg-card p-6 space-y-5">
         <div className="flex items-center justify-between">
-          <div>
-            <h3 className="text-base font-semibold text-foreground">Trade Publishing</h3>
-            <p className="text-xs text-muted-foreground mt-0.5">
-              Control which data and screenshots are automatically published to your channel.
-            </p>
-          </div>
+          <h3 className="text-base font-semibold text-foreground">Trade Publishing</h3>
 
           <div className="flex items-center gap-3">
             <span className="text-xs font-medium text-foreground">Enable Publishing</span>
@@ -551,13 +540,10 @@ export function TelegramSettingsTab() {
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4 pt-2">
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
           {/* Screenshots */}
           <div className="flex items-center justify-between p-3 rounded-md border border-border/60 bg-muted/20">
-            <div>
-              <div className="text-xs font-medium text-foreground">Include Screenshots</div>
-              <div className="text-[11px] text-muted-foreground">Attach trade evidence photos</div>
-            </div>
+            <div className="text-xs font-medium text-foreground">Include Screenshots</div>
             <Switch
               checked={pub?.includeScreenshots ?? true}
               onCheckedChange={(c) => updateSettingsMutation.mutate({ publishing: { includeScreenshots: c } })}
@@ -566,10 +552,7 @@ export function TelegramSettingsTab() {
 
           {/* Tags */}
           <div className="flex items-center justify-between p-3 rounded-md border border-border/60 bg-muted/20">
-            <div>
-              <div className="text-xs font-medium text-foreground">Include Tags</div>
-              <div className="text-[11px] text-muted-foreground">Convert to Telegram #hashtags</div>
-            </div>
+            <div className="text-xs font-medium text-foreground">Include Tags</div>
             <Switch
               checked={pub?.includeTags ?? true}
               onCheckedChange={(c) => updateSettingsMutation.mutate({ publishing: { includeTags: c } })}
@@ -578,10 +561,7 @@ export function TelegramSettingsTab() {
 
           {/* Descriptions */}
           <div className="flex items-center justify-between p-3 rounded-md border border-border/60 bg-muted/20">
-            <div>
-              <div className="text-xs font-medium text-foreground">Notes &amp; Description</div>
-              <div className="text-[11px] text-muted-foreground">Include user trade notes</div>
-            </div>
+            <div className="text-xs font-medium text-foreground">Notes &amp; Description</div>
             <Switch
               checked={pub?.includeDescription ?? true}
               onCheckedChange={(c) => updateSettingsMutation.mutate({ publishing: { includeDescription: c } })}
@@ -590,10 +570,7 @@ export function TelegramSettingsTab() {
 
           {/* Risk */}
           <div className="flex items-center justify-between p-3 rounded-md border border-border/60 bg-muted/20">
-            <div>
-              <div className="text-xs font-medium text-foreground">Risk Metrics</div>
-              <div className="text-[11px] text-muted-foreground">Planned Risk % and R:R</div>
-            </div>
+            <div className="text-xs font-medium text-foreground">Risk Metrics</div>
             <Switch
               checked={pub?.includeRisk ?? true}
               onCheckedChange={(c) => updateSettingsMutation.mutate({ publishing: { includeRisk: c } })}
@@ -602,10 +579,7 @@ export function TelegramSettingsTab() {
 
           {/* Performance */}
           <div className="flex items-center justify-between p-3 rounded-md border border-border/60 bg-muted/20">
-            <div>
-              <div className="text-xs font-medium text-foreground">Performance &amp; P&amp;L</div>
-              <div className="text-[11px] text-muted-foreground">Net P&amp;L and actual R-multiple</div>
-            </div>
+            <div className="text-xs font-medium text-foreground">Performance &amp; P&amp;L</div>
             <Switch
               checked={pub?.includePerformance ?? true}
               onCheckedChange={(c) => updateSettingsMutation.mutate({ publishing: { includePerformance: c } })}
@@ -627,14 +601,9 @@ export function TelegramSettingsTab() {
       </div>
 
       {/* ── 3. TRADING TO-DO REMINDERS ───────────────────────────────────── */}
-      <div className="rounded-lg border border-border bg-card p-6 space-y-6">
+      <div className="rounded-lg border border-border bg-card p-6 space-y-5">
         <div className="flex items-center justify-between">
-          <div>
-            <h3 className="text-base font-semibold text-foreground">Trading To-Do Notifications</h3>
-            <p className="text-xs text-muted-foreground mt-0.5">
-              Private scheduled reminders delivered to your personal Telegram conversation.
-            </p>
-          </div>
+          <h3 className="text-base font-semibold text-foreground">Trading To-Do Notifications</h3>
 
           <div className="flex items-center gap-3">
             <span className="text-xs font-medium text-foreground">Enable Reminders</span>
@@ -739,12 +708,7 @@ export function TelegramSettingsTab() {
       {/* ── 5. DELIVERY HISTORY & RETRIES ────────────────────────────────── */}
       <div className="rounded-lg border border-border bg-card p-6 space-y-4">
         <div className="flex items-center justify-between">
-          <div>
-            <h3 className="text-base font-semibold text-foreground">Delivery History &amp; Outbox</h3>
-            <p className="text-xs text-muted-foreground mt-0.5">
-              Track recent Telegram posts, To-Do reminders, and retry any failed deliveries.
-            </p>
-          </div>
+          <h3 className="text-base font-semibold text-foreground">Delivery History &amp; Outbox</h3>
 
           <Button
             size="sm"
@@ -847,9 +811,6 @@ export function TelegramSettingsTab() {
             <DialogTitle className="flex items-center gap-2">
               <Send className="h-5 w-5 text-primary" /> Link Personal Telegram
             </DialogTitle>
-            <DialogDescription className="text-xs">
-              Follow these steps to connect private Trading To-Do reminders to your Telegram conversation.
-            </DialogDescription>
           </DialogHeader>
 
           <div className="space-y-4 py-2">
@@ -1023,15 +984,10 @@ function DailyNewsAlertsAndTemplatesPanel() {
       {/* Daily Major Economic News Telegram Alert Settings */}
       <div className="rounded-lg border border-border bg-card p-6 space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h3 className="text-base font-semibold text-foreground flex items-center gap-2">
-              <Bell className="h-4 w-4 text-primary" />
-              Daily Major Economic News Alerts
-            </h3>
-            <p className="text-xs text-muted-foreground mt-0.5">
-              Automatically deliver a daily morning briefing of your verified OCR-imported high-impact news events in your chosen timezone.
-            </p>
-          </div>
+          <h3 className="text-base font-semibold text-foreground flex items-center gap-2">
+            <Bell className="h-4 w-4 text-primary" />
+            Daily Major Economic News Alerts
+          </h3>
           <div className="flex items-center gap-3">
             <span className="text-xs font-medium text-foreground">Enable Daily Briefing</span>
             <Switch

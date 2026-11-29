@@ -14,7 +14,6 @@ import {
   DialogContent,
   DialogHeader,
   DialogTitle,
-  DialogDescription,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -64,10 +63,6 @@ export function MetricDefinitionsModal({ open, onOpenChange }: MetricDefinitions
             <BookOpen className="h-5 w-5 text-primary" />
             <DialogTitle>Metric Definitions &amp; Calculation Formulas</DialogTitle>
           </div>
-          <DialogDescription>
-            Authoritative financial reference dictionary governing calculations across Analytics,
-            Dashboard, Strategy Intelligence, and Performance Reports.
-          </DialogDescription>
         </DialogHeader>
 
         {/* Filter & Search Bar */}

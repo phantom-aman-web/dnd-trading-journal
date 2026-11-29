@@ -21,7 +21,6 @@ import {
   EyeOff,
   AlertTriangle,
   Clock,
-  ShieldCheck,
   CheckCircle2,
   Search,
 } from "lucide-react";
@@ -120,25 +119,11 @@ export function ArchivedView() {
     <div className="p-4 md:p-6 space-y-6 max-w-7xl mx-auto">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2.5 flex-wrap">
-            <h1 className="text-2xl font-bold font-jakarta text-foreground">Archived Records</h1>
-            <Badge variant="outline" className="border-border text-muted-foreground font-mono text-xs">
-              {totalArchived} Archived Items
-            </Badge>
-          </div>
-          <p className="text-sm text-muted-foreground mt-0.5">
-            Archived records are kept safe and intact without altering your historical calculations or relationships. Restore them anytime.
-          </p>
-        </div>
-      </div>
-
-      {/* Safety Notice Banner */}
-      <div className="p-3.5 rounded-xl border border-border/80 bg-muted/20 flex items-start gap-3">
-        <ShieldCheck className="h-5 w-5 text-primary shrink-0 mt-0.5" />
-        <div className="text-xs text-muted-foreground space-y-0.5">
-          <strong className="text-foreground font-semibold">Reversible Archiving Safety: </strong>
-          Archiving is non-destructive. Archived accounts preserve their trades and equity, archived setups preserve historical executions and version diffs, and archived trades continue informing your long-term aggregate statistics unless explicitly excluded.
+        <div className="flex items-center gap-2.5 flex-wrap">
+          <h1 className="text-2xl font-bold font-jakarta text-foreground">Archived Records</h1>
+          <Badge variant="outline" className="border-border text-muted-foreground font-mono text-xs">
+            {totalArchived} Archived Items
+          </Badge>
         </div>
       </div>
 
@@ -265,7 +250,7 @@ export function ArchivedView() {
                         </Badge>
                       </div>
                       <div className="text-xs text-muted-foreground">
-                        {acc._count?.trades || 0} associated historical trades retained.
+                        {acc._count?.trades || 0} trades
                       </div>
                     </div>
 
@@ -310,7 +295,7 @@ export function ArchivedView() {
                         </Badge>
                       </div>
                       <div className="text-xs text-muted-foreground">
-                        {strat._count?.trades || 0} trades attributed. Definitions and rules preserved.
+                        {strat._count?.trades || 0} trades
                       </div>
                     </div>
 
@@ -390,9 +375,6 @@ function EmptyArchiveState({ label }: { label: string }) {
     <div className="p-10 text-center space-y-2">
       <Archive className="h-6 w-6 text-muted-foreground mx-auto" />
       <div className="text-xs font-semibold text-foreground">{label}</div>
-      <p className="text-[11px] text-muted-foreground">
-        When you archive items from the active workspace, they will appear here safely stored.
-      </p>
     </div>
   );
 }

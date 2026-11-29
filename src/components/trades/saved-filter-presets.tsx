@@ -8,7 +8,6 @@ import { Input } from "@/components/ui/input";
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -421,9 +420,6 @@ export function SavedFilterPresets({
         <DialogContent className="sm:max-w-[425px]">
           <DialogHeader>
             <DialogTitle>Save Filter Preset</DialogTitle>
-            <DialogDescription>
-              Save your current filter configuration to quickly restore it anytime.
-            </DialogDescription>
           </DialogHeader>
 
           <div className="space-y-4 py-2">

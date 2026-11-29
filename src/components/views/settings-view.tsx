@@ -366,14 +366,9 @@ export function SettingsView() {
     <div className="min-h-full bg-background">
       <div className="mx-auto max-w-4xl px-4 py-6 md:px-6 md:py-8 lg:px-8 space-y-6">
         {/* Header */}
-        <div>
-          <h1 className="text-2xl md:text-3xl font-bold text-foreground tracking-tight">
-            Settings
-          </h1>
-          <p className="text-sm text-muted-foreground mt-1">
-            Personal profile, trading defaults, preferences center &amp; legal policies.
-          </p>
-        </div>
+        <h1 className="text-2xl md:text-3xl font-bold text-foreground tracking-tight">
+          Settings
+        </h1>
 
         {/* Mobile Settings Category Index (when no sub-tab is chosen) */}
         {mobileTab === null && (
@@ -391,10 +386,7 @@ export function SettingsView() {
                   <div className="p-2 rounded-lg bg-primary/10 text-primary">
                     <User className="h-5 w-5" />
                   </div>
-                  <div>
-                    <div className="text-sm font-semibold text-foreground">Profile &amp; Regional</div>
-                    <div className="text-xs text-muted-foreground mt-0.5">Display name, email, timezone, date &amp; time formatting</div>
-                  </div>
+                  <div className="text-sm font-semibold text-foreground">Profile &amp; Regional</div>
                 </div>
                 <ChevronRight className="h-4 w-4 text-muted-foreground shrink-0" />
               </button>
@@ -411,10 +403,7 @@ export function SettingsView() {
                   <div className="p-2 rounded-lg bg-primary/10 text-primary">
                     <Sliders className="h-5 w-5" />
                   </div>
-                  <div>
-                    <div className="text-sm font-semibold text-foreground">Trading Defaults &amp; Risk</div>
-                    <div className="text-xs text-muted-foreground mt-0.5">Default account, position risk, daily limits, instruments</div>
-                  </div>
+                  <div className="text-sm font-semibold text-foreground">Trading Defaults &amp; Risk</div>
                 </div>
                 <ChevronRight className="h-4 w-4 text-muted-foreground shrink-0" />
               </button>
@@ -431,10 +420,7 @@ export function SettingsView() {
                   <div className="p-2 rounded-lg bg-primary/10 text-primary">
                     <SlidersHorizontal className="h-5 w-5" />
                   </div>
-                  <div>
-                    <div className="text-sm font-semibold text-foreground">Preferences Center</div>
-                    <div className="text-xs text-muted-foreground mt-0.5">Theme (Nordic, Terminal, Slate Contrast), typography &amp; density</div>
-                  </div>
+                  <div className="text-sm font-semibold text-foreground">Preferences Center</div>
                 </div>
                 <ChevronRight className="h-4 w-4 text-muted-foreground shrink-0" />
               </button>
@@ -451,10 +437,7 @@ export function SettingsView() {
                   <div className="p-2 rounded-lg bg-primary/10 text-primary">
                     <Shield className="h-5 w-5" />
                   </div>
-                  <div>
-                    <div className="text-sm font-semibold text-foreground">Legal &amp; Compliance</div>
-                    <div className="text-xs text-muted-foreground mt-0.5">Terms of Service, Privacy Policy, Risk Disclosures</div>
-                  </div>
+                  <div className="text-sm font-semibold text-foreground">Legal &amp; Compliance</div>
                 </div>
                 <ChevronRight className="h-4 w-4 text-muted-foreground shrink-0" />
               </button>
@@ -471,10 +454,7 @@ export function SettingsView() {
                   <div className="p-2 rounded-lg bg-sky-500/10 text-sky-500">
                     <Send className="h-5 w-5" />
                   </div>
-                  <div>
-                    <div className="text-sm font-semibold text-foreground">Telegram Integration</div>
-                    <div className="text-xs text-muted-foreground mt-0.5">Automated Trade Publishing &amp; To-Do Reminders</div>
-                  </div>
+                  <div className="text-sm font-semibold text-foreground">Telegram Integration</div>
                 </div>
                 <ChevronRight className="h-4 w-4 text-muted-foreground shrink-0" />
               </button>
@@ -529,12 +509,9 @@ export function SettingsView() {
             {/* Personal */}
             <SettingsCard>
               <SettingsSectionHeading>Personal</SettingsSectionHeading>
-              <p className="text-xs text-muted-foreground mt-1">
-                How AlphaPips addresses you. Email is read-only — used for sign-in and audit.
-              </p>
-              <div className="grid sm:grid-cols-2 gap-4 mt-5">
+              <div className="grid sm:grid-cols-2 gap-4 mt-4">
                 <div className="space-y-1.5">
-                  <FieldLabel hint="Display name shown across the app">Display Name</FieldLabel>
+                  <FieldLabel>Display Name</FieldLabel>
                   <Input
                     value={name}
                     onChange={(e) => setName(e.target.value)}
@@ -543,7 +520,7 @@ export function SettingsView() {
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <FieldLabel hint="Email is read-only">Email</FieldLabel>
+                  <FieldLabel>Email</FieldLabel>
                   <Input
                     value={email}
                     readOnly
@@ -558,16 +535,13 @@ export function SettingsView() {
             {/* Regional Preferences */}
             <SettingsCard>
               <SettingsSectionHeading>Regional Preferences</SettingsSectionHeading>
-              <p className="text-xs text-muted-foreground mt-1">
-                Used for calendar day bucketing, date/time rendering and weekly aggregation.
-              </p>
-              <div className="grid sm:grid-cols-2 gap-4 mt-5">
+              <div className="grid sm:grid-cols-2 gap-4 mt-4">
                 <div className="space-y-1.5 sm:col-span-2">
                   <FieldLabel required hint="IANA timezone for calendar bucketing">Timezone</FieldLabel>
                   <TimezoneSelect value={timezone} onChange={setTimezone} />
                 </div>
                 <div className="space-y-1.5">
-                  <FieldLabel hint="How dates are rendered across the app">Date Format</FieldLabel>
+                  <FieldLabel>Date Format</FieldLabel>
                   <Select value={dateFormat} onValueChange={setDateFormat}>
                     <SelectTrigger className="border-input rounded-lg focus-visible:ring-foreground focus-visible:border-foreground">
                       <SelectValue />
@@ -580,7 +554,7 @@ export function SettingsView() {
                   </Select>
                 </div>
                 <div className="space-y-1.5">
-                  <FieldLabel hint="How times are rendered">Time Format</FieldLabel>
+                  <FieldLabel>Time Format</FieldLabel>
                   <Select value={timeFormat} onValueChange={setTimeFormat}>
                     <SelectTrigger className="border-input rounded-lg focus-visible:ring-foreground focus-visible:border-foreground">
                       <SelectValue />
@@ -593,7 +567,7 @@ export function SettingsView() {
                   </Select>
                 </div>
                 <div className="space-y-1.5">
-                  <FieldLabel hint="First day of the week in calendars">Week Starts On</FieldLabel>
+                  <FieldLabel>Week Starts On</FieldLabel>
                   <Select value={weekStartsOn} onValueChange={setWeekStartsOn}>
                     <SelectTrigger className="border-input rounded-lg focus-visible:ring-foreground focus-visible:border-foreground">
                       <SelectValue />
@@ -605,19 +579,11 @@ export function SettingsView() {
                     </SelectContent>
                   </Select>
                 </div>
-                <div className="space-y-1.5">
-                  <p className="text-xs text-muted-foreground italic">
-                    The New York market clock in the navbar automatically handles DST (EDT/EST). No manual configuration needed.
-                  </p>
-                </div>
               </div>
             </SettingsCard>
 
             <SettingsCard>
               <SettingsSectionHeading>Guided Setup &amp; Product Walkthrough</SettingsSectionHeading>
-              <p className="text-xs text-muted-foreground mt-1">
-                Revisit the 5-step workspace setup or replay the interactive tour across all current AlphaPips features.
-              </p>
               <div className="mt-4 flex flex-wrap gap-2.5">
                 <Button
                   type="button"
@@ -653,13 +619,9 @@ export function SettingsView() {
             {/* Defaults */}
             <SettingsCard>
               <SettingsSectionHeading>Defaults</SettingsSectionHeading>
-              <p className="text-xs text-muted-foreground mt-1">
-                Pre-filled when you create a new trade. Pick the account and instrument you
-                trade most often to skip a step every time.
-              </p>
-              <div className="grid sm:grid-cols-2 gap-4 mt-5">
+              <div className="grid sm:grid-cols-2 gap-4 mt-4">
                 <div className="space-y-1.5">
-                  <FieldLabel hint="Pre-selected account in the trade form">Default Trading Account</FieldLabel>
+                  <FieldLabel>Default Trading Account</FieldLabel>
                   <Select value={defaultAccountId} onValueChange={setDefaultAccountId}>
                     <SelectTrigger className="border-input rounded-lg focus-visible:ring-foreground focus-visible:border-foreground">
                       <SelectValue />
@@ -681,7 +643,7 @@ export function SettingsView() {
                 </div>
 
                 <div className="space-y-1.5">
-                  <FieldLabel hint="Symbol pre-filled in the trade form">Default Instrument</FieldLabel>
+                  <FieldLabel>Default Instrument</FieldLabel>
                   <InstrumentSelector
                     value={defaultInstrument}
                     onChange={(sym) => setDefaultInstrument(sym)}
@@ -702,7 +664,7 @@ export function SettingsView() {
                 </div>
 
                 <div className="space-y-1.5">
-                  <FieldLabel hint="Default session for new trades">Default Session</FieldLabel>
+                  <FieldLabel>Default Session</FieldLabel>
                   <Select value={defaultSession} onValueChange={setDefaultSession}>
                     <SelectTrigger className="border-input rounded-lg focus-visible:ring-foreground focus-visible:border-foreground">
                       <SelectValue />
@@ -716,7 +678,7 @@ export function SettingsView() {
                 </div>
 
                 <div className="space-y-1.5">
-                  <FieldLabel hint="Default chart timeframe for new trades">Default Timeframe</FieldLabel>
+                  <FieldLabel>Default Timeframe</FieldLabel>
                   <Select value={defaultTimeframe} onValueChange={setDefaultTimeframe}>
                     <SelectTrigger className="border-input rounded-lg focus-visible:ring-foreground focus-visible:border-foreground">
                       <SelectValue />
@@ -734,12 +696,9 @@ export function SettingsView() {
             {/* Risk Management */}
             <SettingsCard>
               <SettingsSectionHeading>Risk Management</SettingsSectionHeading>
-              <p className="text-xs text-muted-foreground mt-1">
-                Hard limits AlphaPips will flag during trade entry. Leave blank to disable a guardrail.
-              </p>
-              <div className="grid sm:grid-cols-3 gap-4 mt-5">
+              <div className="grid sm:grid-cols-3 gap-4 mt-4">
                 <div className="space-y-1.5">
-                  <FieldLabel hint="Maximum number of trades per day">Max Trades / Day</FieldLabel>
+                  <FieldLabel>Max Trades / Day</FieldLabel>
                   <Input
                     type="number"
                     min="0"
@@ -764,7 +723,7 @@ export function SettingsView() {
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <FieldLabel hint="Maximum risk allowed on any single trade">Max Risk / Trade %</FieldLabel>
+                  <FieldLabel>Max Risk / Trade %</FieldLabel>
                   <Input
                     type="number"
                     min="0"
@@ -780,12 +739,9 @@ export function SettingsView() {
               <Separator className="bg-border my-5" />
 
               {/* Compact risk threshold banners */}
-              <div className="text-[10px] uppercase tracking-wide text-muted-foreground font-semibold mb-2">
-                Risk Threshold Banners (compact)
+              <div className="text-[10px] uppercase tracking-wide text-muted-foreground font-semibold mb-3">
+                Risk Threshold Banners
               </div>
-              <p className="text-xs text-muted-foreground mb-3">
-                AlphaPips flags a trade&apos;s planned risk against these thresholds.
-              </p>
               <div className="grid sm:grid-cols-3 gap-3">
                 <CompactThreshold
                   label="Normal"
@@ -811,10 +767,6 @@ export function SettingsView() {
             {/* Instrument Preferences */}
             <SettingsCard>
               <SettingsSectionHeading>Instrument Preferences</SettingsSectionHeading>
-              <p className="text-xs text-muted-foreground mt-1">
-                Favourite the instruments you trade most. They appear first in selectors,
-                quick-add menus and analytics filters.
-              </p>
 
               {preferredInstruments.length > 0 && (
                 <div className="mt-4 flex flex-wrap gap-1.5">
@@ -838,7 +790,7 @@ export function SettingsView() {
 
               <div className="mt-4 grid sm:grid-cols-2 gap-4">
                 <div className="space-y-1.5 sm:col-span-2">
-                  <FieldLabel hint="Tick instruments to mark them as favourites">
+                  <FieldLabel>
                     Available Instruments
                   </FieldLabel>
                   {instruments.length === 0 ? (
@@ -885,7 +837,7 @@ export function SettingsView() {
                 </div>
 
                 <div className="space-y-1.5 sm:col-span-2">
-                  <FieldLabel hint="Add a symbol not listed above">Add Custom Symbol</FieldLabel>
+                  <FieldLabel>Add Custom Symbol</FieldLabel>
                   <div className="flex gap-2">
                     <Input
                       placeholder="e.g. NAS100, SPX500"
@@ -925,10 +877,7 @@ export function SettingsView() {
             {/* Data Portability & Connected Integrations (Feature 95) */}
             <SettingsCard>
               <SettingsSectionHeading>Data Portability &amp; Connected Integrations</SettingsSectionHeading>
-              <p className="text-xs text-muted-foreground mt-1">
-                Export your full trading journal archive, or manage external read-only authorizations.
-              </p>
-              <div className="mt-5 space-y-4">
+              <div className="mt-4 space-y-4">
                 <div className="flex flex-col sm:flex-row gap-3">
                   <Button
                     variant="outline"
@@ -950,11 +899,8 @@ export function SettingsView() {
                   <span className="font-semibold text-foreground block">Connected Integrations</span>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div className="p-3 rounded-lg bg-muted/30 border border-border/50 flex items-center justify-between">
-                      <div className="space-y-0.5">
-                        <div className="font-semibold text-foreground flex items-center gap-1.5">
-                          <Send className="h-3.5 w-3.5 text-primary" /> Telegram Bot
-                        </div>
-                        <div className="text-[11px] text-muted-foreground">Automated publishing &amp; notifications</div>
+                      <div className="font-semibold text-foreground flex items-center gap-1.5">
+                        <Send className="h-3.5 w-3.5 text-primary" /> Telegram Bot
                       </div>
                       <Button
                         variant="ghost"
@@ -970,11 +916,8 @@ export function SettingsView() {
                     </div>
 
                     <div className="p-3 rounded-lg bg-muted/30 border border-border/50 flex items-center justify-between">
-                      <div className="space-y-0.5">
-                        <div className="font-semibold text-foreground flex items-center gap-1.5">
-                          <Shield className="h-3.5 w-3.5 text-emerald-500" /> Read-Only Broker Sync
-                        </div>
-                        <div className="text-[11px] text-muted-foreground">MT4/MT5 read-only trade ingestion</div>
+                      <div className="font-semibold text-foreground flex items-center gap-1.5">
+                        <Shield className="h-3.5 w-3.5 text-emerald-500" /> Read-Only Broker Sync
                       </div>
                       <Button
                         variant="ghost"
@@ -993,10 +936,7 @@ export function SettingsView() {
             {/* Account & Session */}
             <SettingsCard>
               <SettingsSectionHeading>Account &amp; Session</SettingsSectionHeading>
-              <p className="text-xs text-muted-foreground mt-1">
-                Manage your active session and account. Signing out will return you to the landing page.
-              </p>
-              <div className="mt-5 flex flex-col sm:flex-row gap-3">
+              <div className="mt-4 flex flex-col sm:flex-row gap-3">
                 <Button
                   variant="outline"
                   onClick={() => signOut()}
@@ -1015,7 +955,7 @@ export function SettingsView() {
                 </Button>
               </div>
               <p className="mt-3 text-xs text-muted-foreground">
-                "Clear User Data" permanently deletes all your trades, strategies, accounts, media, and settings. This action cannot be undone.
+                &quot;Clear User Data&quot; permanently deletes all your trades, strategies, accounts, media, and settings. This action cannot be undone.
               </p>
             </SettingsCard>
 
@@ -1025,7 +965,7 @@ export function SettingsView() {
               <p className="text-xs text-muted-foreground mt-1">
                 Permanently delete your entire account, including all data, credentials, and settings. This action is irreversible.
               </p>
-              <div className="mt-5">
+              <div className="mt-4">
                 <Button
                   variant="outline"
                   onClick={() => setDeleteAccountOpen(true)}
@@ -1034,9 +974,6 @@ export function SettingsView() {
                   <UserX className="h-4 w-4" />
                   Delete Account
                 </Button>
-                <p className="mt-3 text-xs text-muted-foreground">
-                  "Delete Account" removes your user record entirely. You will need to sign up again to use AlphaPips. All data is permanently lost.
-                </p>
               </div>
             </SettingsCard>
 
@@ -1368,11 +1305,7 @@ export function SettingsView() {
           <TabsContent value="legal" className="mt-6 space-y-6 focus-visible:outline-none">
             <SettingsCard>
               <SettingsSectionHeading>Legal Documents</SettingsSectionHeading>
-              <p className="text-xs text-muted-foreground mt-1">
-                Review the policies that govern your use of AlphaPips. Acceptance is recorded against
-                the version shown.
-              </p>
-              <div className="mt-5 space-y-2">
+              <div className="mt-4 space-y-2">
                 <LegalDoc doc="terms" label="Terms of Service" />
                 <LegalDoc doc="privacy" label="Privacy Policy" />
                 <LegalDoc doc="cookies" label="Cookie Policy" />
@@ -1463,7 +1396,7 @@ function CompactThreshold({
         : "border-red-200 bg-red-50 text-loss";
   return (
     <div className="space-y-1.5">
-      <FieldLabel hint={`Up to this % is ${label.toLowerCase()}`}>{label} Max %</FieldLabel>
+      <FieldLabel>{label} Max %</FieldLabel>
       <Input
         type="number"
         min="0"

@@ -7,7 +7,6 @@ import {
   DialogContent,
   DialogHeader,
   DialogTitle,
-  DialogDescription,
   DialogFooter,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -202,12 +201,7 @@ export function NoTradeDialog({ open, onOpenChange, initialData, onSuccess }: No
             <div className="h-8 w-8 rounded-lg bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-500">
               <EyeOff className="h-4 w-4" />
             </div>
-            <div>
-              <DialogTitle className="text-lg font-bold font-jakarta">Log No-Trade Observation</DialogTitle>
-              <DialogDescription className="text-xs text-muted-foreground">
-                Record deliberate restraint, missed setups, or market conditions that kept you out of the market.
-              </DialogDescription>
-            </div>
+            <DialogTitle className="text-lg font-bold font-jakarta">Log No-Trade Observation</DialogTitle>
           </div>
         </DialogHeader>
 

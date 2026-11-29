@@ -20,7 +20,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Plus, PencilLine, Trash2, Wallet, Loader2, AlertTriangle, ShieldAlert, Trophy, Info, Archive } from "lucide-react";
+import { Plus, PencilLine, Trash2, Wallet, Loader2, AlertTriangle, ShieldAlert, Trophy, Archive } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { formatSignedCents } from "@/lib/money";
@@ -229,12 +229,7 @@ export function AccountsView() {
     <div className="p-4 md:p-6 space-y-5 max-w-6xl">
       {/* Heading */}
       <div className="flex flex-col sm:flex-row sm:items-center gap-3">
-        <div>
-          <h1 className="text-2xl font-bold text-foreground">Accounts</h1>
-          <p className="text-sm text-muted-foreground mt-0.5">
-            Manage your trading accounts, balances, and risk limits.
-          </p>
-        </div>
+        <h1 className="text-2xl font-bold text-foreground">Accounts</h1>
         <div className="sm:ml-auto flex items-center gap-2">
           <Button variant="outline" onClick={() => navigate("archived")} className="gap-1.5 text-xs h-9">
             <Archive className="h-4 w-4 text-muted-foreground" /> Archived Accounts
@@ -245,33 +240,13 @@ export function AccountsView() {
         </div>
       </div>
 
-      {/* Financial Source Transparency Notice */}
-      <div className="flex items-center gap-2.5 p-3 rounded-lg border border-border/70 bg-muted/20 text-xs text-muted-foreground">
-        <Info className="h-4 w-4 text-primary shrink-0" />
-        <span>
-          <strong className="text-foreground">Capital &amp; Trades:</strong> Account balances reflect initial capital plus realized net P&amp;L from closed executions. To monitor evaluation phases, profit targets, and drawdown thresholds, visit{" "}
-          <button
-            type="button"
-            onClick={() => navigate("propChallenges")}
-            className="text-primary hover:underline font-medium cursor-pointer"
-          >
-            Prop Challenges
-          </button>
-          .
-        </span>
-      </div>
-
-      {/* Multi-Currency Notice & Grouped Aggregates (D-017) */}
+      {/* Multi-Currency Filter & Grouped Aggregates (D-017) */}
       {accounts.length > 0 && (
         <div className="space-y-3">
           {portfolioSummary.isMultiCurrency && (
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 p-3 rounded-lg border border-border/80 bg-muted/40 text-xs text-muted-foreground">
-              <div className="flex items-center gap-2">
-                <span className="font-semibold text-foreground">Multi-Currency Portfolio:</span>
-                <span>Balances and P&amp;L are grouped by currency denomination to prevent inaccurate unconverted sums.</span>
-              </div>
+            <div className="flex flex-wrap items-center justify-between gap-2.5 p-3 rounded-lg border border-border/80 bg-muted/40 text-xs text-muted-foreground">
+              <span className="font-semibold text-foreground">Currency Filter</span>
               <div className="flex items-center gap-1.5 flex-wrap shrink-0">
-                <span className="text-[11px] font-medium text-muted-foreground mr-1">Filter:</span>
                 <button
                   type="button"
                   onClick={() => setCurrencyFilter("ALL")}
@@ -420,9 +395,8 @@ export function AccountsView() {
           </Button>
         </div>
       ) : displayedAccounts.length === 0 ? (
-        <div className="bg-card rounded-xl border border-border shadow-sm p-8 text-center space-y-2">
+        <div className="bg-card rounded-xl border border-border shadow-sm p-8 text-center space-y-3">
           <h3 className="font-semibold text-foreground">No accounts denominated in {currencyFilter}</h3>
-          <p className="text-xs text-muted-foreground">Select another currency or clear the filter to view your accounts.</p>
           <Button variant="outline" size="sm" onClick={() => setCurrencyFilter("ALL")}>
             Show All Accounts
           </Button>
@@ -1110,12 +1084,7 @@ function AccountDialog({
               checked={isDefault}
               onCheckedChange={(v) => setIsDefault(v === true)}
             />
-            <div className="min-w-0">
-              <div className="text-sm font-medium text-foreground">Default account</div>
-              <div className="text-xs text-muted-foreground">
-                Use this account for new trades by default.
-              </div>
-            </div>
+            <span className="text-sm font-medium text-foreground">Default account</span>
           </label>
 
           <Button onClick={submit} disabled={loading} className="w-full">

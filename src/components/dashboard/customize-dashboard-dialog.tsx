@@ -5,7 +5,6 @@ import {
   DialogContent,
   DialogHeader,
   DialogTitle,
-  DialogDescription,
   DialogFooter,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -101,9 +100,6 @@ export function CustomizeDashboardDialog({
             </div>
             <span>Customize Dashboard Layout</span>
           </DialogTitle>
-          <DialogDescription className="text-xs text-muted-foreground">
-            Rearrange, show, hide, and resize your widgets. Changes are saved automatically.
-          </DialogDescription>
         </DialogHeader>
 
         <div className="py-2 max-h-[60vh] overflow-y-auto space-y-2 pr-1">
@@ -221,9 +217,6 @@ function SortableWidgetRow({
               {widget.size === "full" ? "Full Width" : "Half Width"}
             </Badge>
           </div>
-          <p className="text-[11px] text-muted-foreground truncate hidden sm:block">
-            {widget.description}
-          </p>
         </div>
       </div>
 

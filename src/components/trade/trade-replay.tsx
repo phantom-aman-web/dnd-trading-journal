@@ -150,9 +150,6 @@ export function TradeReplay({ trade }: TradeReplayProps) {
       <Card className="p-6 text-center text-muted-foreground">
         <Activity className="h-8 w-8 mx-auto mb-2 opacity-40" />
         <p className="text-sm font-medium">No execution fills to replay</p>
-        <p className="text-xs text-muted-foreground mt-1">
-          Execution fills must be recorded on this trade to enable Trade Replay mode.
-        </p>
       </Card>
     );
   }
@@ -355,7 +352,6 @@ export function TradeReplay({ trade }: TradeReplayProps) {
         <Card className="p-4 bg-card/50 border-border">
           <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-2.5 flex items-center justify-between">
             <span>Planned vs Actual Comparison</span>
-            <span className="text-[11px] font-normal text-muted-foreground">Execution fidelity</span>
           </h4>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
             <div className="p-2.5 rounded-lg bg-muted/20 border border-border">

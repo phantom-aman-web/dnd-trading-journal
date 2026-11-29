@@ -6,11 +6,9 @@ import {
   DialogContent,
   DialogHeader,
   DialogTitle,
-  DialogDescription,
 } from "@/components/ui/dialog";
 import { useNav, type ViewKey } from "@/lib/nav-store";
 import { Keyboard, Command, Compass, Plus, Star, Search, Sliders, PanelLeftClose } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
 
 export interface ShortcutItem {
   keys: string[];
@@ -64,13 +62,7 @@ export function KeyboardShortcutsDialog({
               <Keyboard className="h-4 w-4" />
             </div>
             <span>Keyboard Shortcuts</span>
-            <Badge variant="outline" className="ml-auto text-[10px] font-mono">
-              Pro Workflow
-            </Badge>
           </DialogTitle>
-          <DialogDescription className="text-xs text-muted-foreground">
-            Speed up your trading workflow with instant keyboard controls.
-          </DialogDescription>
         </DialogHeader>
 
         <div className="py-3 space-y-6 max-h-[65vh] overflow-y-auto pr-1">
@@ -106,11 +98,6 @@ export function KeyboardShortcutsDialog({
               </div>
             );
           })}
-        </div>
-
-        <div className="pt-3 border-t border-border flex items-center justify-between text-xs text-muted-foreground">
-          <span>Press <kbd className="px-1.5 py-0.5 rounded bg-muted font-mono text-[10px]">?</kbd> anytime to open this guide</span>
-          <span className="text-[11px] font-mono">AlphaPips OS</span>
         </div>
       </DialogContent>
     </Dialog>

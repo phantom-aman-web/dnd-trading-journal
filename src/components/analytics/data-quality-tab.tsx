@@ -119,9 +119,6 @@ export function DataQualityTab({ data, onFixTrade }: DataQualityTabProps) {
       <Card className="p-10 text-center border-border">
         <ShieldCheck className="h-10 w-10 mx-auto text-muted-foreground/50 mb-3" />
         <h3 className="font-semibold text-foreground text-base">No trade records evaluated</h3>
-        <p className="text-xs text-muted-foreground mt-1 max-w-sm mx-auto">
-          Execute and log trades in your journal to calculate data quality scores and audit actionable completeness gaps.
-        </p>
       </Card>
     );
   }
@@ -144,9 +141,6 @@ export function DataQualityTab({ data, onFixTrade }: DataQualityTabProps) {
                 Journal Completeness &amp; Integrity Score
               </h2>
             </div>
-            <p className="text-xs text-muted-foreground max-w-2xl leading-relaxed">
-              Audits initial risk definition, valid exit timestamps, strategy attribution, checklist adherence responses, and duplicate avoidance across {totalScanned} evaluated closed trades.
-            </p>
             <button
               type="button"
               onClick={() => setShowFormulaGuide(!showFormulaGuide)}
@@ -221,14 +215,9 @@ export function DataQualityTab({ data, onFixTrade }: DataQualityTabProps) {
 
       {/* Filter / Search Bar */}
       <div className="flex items-center justify-between gap-4 flex-wrap">
-        <div>
-          <h3 className="text-base font-bold text-foreground font-display">
-            Grouped Diagnostic Findings ({Object.keys(groupedIssues).length} Issue Categories)
-          </h3>
-          <p className="text-xs text-muted-foreground">
-            Repeated issue types are consolidated so you can review root causes and resolve affected trades efficiently.
-          </p>
-        </div>
+        <h3 className="text-base font-bold text-foreground font-display">
+          Grouped Diagnostic Findings ({Object.keys(groupedIssues).length} Issue Categories)
+        </h3>
 
         <div className="relative w-64">
           <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
@@ -246,9 +235,6 @@ export function DataQualityTab({ data, onFixTrade }: DataQualityTabProps) {
         <Card className="p-10 text-center border-border">
           <CheckCircle2 className="h-10 w-10 mx-auto text-emerald-500 mb-2" />
           <h4 className="font-bold text-foreground text-sm">Zero Data Quality Issues Detected</h4>
-          <p className="text-xs text-muted-foreground mt-1 max-w-md mx-auto">
-            Every trade in the active scope is completely documented with initial risk, exit timestamps, strategy associations, and checklist confirmations.
-          </p>
         </Card>
       ) : (
         <div className="space-y-4">

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { formatSignedCents, formatR, formatWinRate, formatProfitFactor } from "@/lib/money";
@@ -115,14 +115,9 @@ export function ReportBuilderTab({
       {/* Configuration Toolbar */}
       <div className="rounded-xl border border-border bg-card p-4 space-y-4 shadow-xs print:hidden">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <h3 className="text-sm font-semibold text-foreground flex items-center gap-1.5">
-              <FileText className="h-4 w-4 text-primary" /> Report Builder &amp; Export Center
-            </h3>
-            <p className="text-xs text-muted-foreground mt-0.5">
-              Select modular sections to include in your customized performance dossier.
-            </p>
-          </div>
+          <h3 className="text-sm font-semibold text-foreground flex items-center gap-1.5">
+            <FileText className="h-4 w-4 text-primary" /> Report Builder &amp; Export Center
+          </h3>
 
           <div className="flex items-center gap-2">
             <Button

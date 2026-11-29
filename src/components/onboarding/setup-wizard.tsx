@@ -42,37 +42,31 @@ import { useNav } from "@/lib/nav-store";
 const STEP_META: Array<{
   key: SetupStep;
   title: string;
-  subtitle: string;
   icon: typeof Palette;
 }> = [
   {
     key: "welcome",
     title: "Workspace & Theme",
-    subtitle: "Choose your visual environment and local timezone.",
     icon: Palette,
   },
   {
     key: "instruments",
     title: "Markets & Instruments",
-    subtitle: "Select the pairs, metals, indices, futures, or crypto you trade.",
     icon: CandlestickChart,
   },
   {
     key: "account",
     title: "Trading Account (Optional)",
-    subtitle: "Add your starting account or keep existing accounts as-is.",
     icon: Wallet,
   },
   {
     key: "preferences",
     title: "Trading & Risk Rules",
-    subtitle: "Set your default session and personal risk guardrails.",
     icon: ShieldAlert,
   },
   {
     key: "alerts",
     title: "Alerts & Review",
-    subtitle: "Enable daily workflow preferences and launch AlphaPips.",
     icon: Bell,
   },
 ];
@@ -80,25 +74,21 @@ const STEP_META: Array<{
 const THEME_CHOICES: Array<{
   id: DndTheme;
   name: string;
-  desc: string;
   swatches: [string, string, string];
 }> = [
   {
     id: "nordic",
     name: "Nordic Daylight",
-    desc: "Clean crisp light canvas for long analytical sessions",
     swatches: ["#FFFFFF", "#0F172A", "#2F6DF6"],
   },
   {
     id: "terminal",
     name: "Sleek Terminal",
-    desc: "Hybrid deep teal sidebar, bright white cards & #BBE6E4 aqua",
     swatches: ["#BBE6E4", "#FFFFFF", "#3C6E71"],
   },
   {
     id: "institutional",
     name: "Slate Contrast",
-    desc: "High-legibility slate grey workspace palette",
     swatches: ["#141923", "#1F2937", "#E2E8F0"],
   },
 ];
@@ -428,9 +418,6 @@ export function SetupWizard() {
                   <Badge variant="outline" className="text-[10px] font-mono">
                     Step {setupStep + 1} of {TOTAL_SETUP_STEPS}
                   </Badge>
-                  <span className="text-[11px] text-muted-foreground hidden sm:inline">
-                    AlphaPips Workspace Setup
-                  </span>
                 </div>
                 <h2 id="setup-wizard-title" className="text-base sm:text-lg font-semibold tracking-tight truncate mt-0.5">
                   {currentMeta.title}
@@ -463,7 +450,6 @@ export function SetupWizard() {
               />
             ))}
           </div>
-          <p className="text-xs text-muted-foreground">{currentMeta.subtitle}</p>
         </div>
 
         {/* Scrollable Step Content */}
@@ -505,9 +491,6 @@ export function SetupWizard() {
                           {active && <Check className="h-4 w-4 text-primary shrink-0" />}
                         </div>
                         <div className="text-xs font-semibold text-foreground">{tc.name}</div>
-                        <div className="text-[11px] text-muted-foreground mt-0.5 leading-snug">
-                          {tc.desc}
-                        </div>
                       </button>
                     );
                   })}
@@ -626,9 +609,6 @@ export function SetupWizard() {
                       </Badge>
                     ))}
                   </div>
-                  <p className="text-[11px] text-muted-foreground">
-                    Your existing accounts will remain untouched unless you opt in to create an additional account below.
-                  </p>
                 </div>
               )}
 
@@ -636,9 +616,6 @@ export function SetupWizard() {
                 <div>
                   <div className="text-xs font-semibold text-foreground">
                     Create a New Trading Account Now
-                  </div>
-                  <div className="text-[11px] text-muted-foreground">
-                    Optional — you can also add or sync broker accounts later under Accounts.
                   </div>
                 </div>
                 <Switch
@@ -734,9 +711,6 @@ export function SetupWizard() {
                     ))}
                   </SelectContent>
                 </Select>
-                <p className="text-[11px] text-muted-foreground">
-                  Pre-selected when logging new trades.
-                </p>
               </div>
 
               <div className="space-y-1.5">
@@ -750,9 +724,6 @@ export function SetupWizard() {
                   onChange={(e) => updateDraft({ defaultRiskPct: e.target.value })}
                   className="h-9 text-xs font-mono"
                 />
-                <p className="text-[11px] text-muted-foreground">
-                  Used by the Risk Calculator &amp; trade form.
-                </p>
               </div>
 
               <div className="space-y-1.5">
@@ -790,9 +761,6 @@ export function SetupWizard() {
                     <div className="text-xs font-semibold text-foreground">
                       Daily Risk &amp; Drawdown Alerts
                     </div>
-                    <div className="text-[11px] text-muted-foreground">
-                      Flag in-app warnings when daily risk limits approach threshold.
-                    </div>
                   </div>
                   <Switch
                     checked={setupDraft.enableDailySummary}
@@ -804,9 +772,6 @@ export function SetupWizard() {
                   <div>
                     <div className="text-xs font-semibold text-foreground">
                       Telegram Task &amp; Daily News Integration
-                    </div>
-                    <div className="text-[11px] text-muted-foreground">
-                      You can connect your bot token anytime under Preferences → Telegram &amp; Calendar News Alerts.
                     </div>
                   </div>
                   <Switch

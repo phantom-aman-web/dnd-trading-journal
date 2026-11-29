@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { formatSignedCents, formatR } from "@/lib/money";
@@ -55,7 +55,6 @@ export function BehavioralAnalyticsTab({ data, isLoading }: BehavioralAnalyticsT
               <AlertTriangle className="h-3.5 w-3.5 text-amber-500" />
               Active Behavioral Warnings ({visibleWarnings.length})
             </span>
-            <span className="text-[11px] text-muted-foreground">Objective pattern telemetry</span>
           </div>
 
           <div className="space-y-2">
@@ -118,9 +117,6 @@ export function BehavioralAnalyticsTab({ data, isLoading }: BehavioralAnalyticsT
               </CardTitle>
               <span className="text-[10px] font-mono text-muted-foreground">Trade N vs Trade N-1</span>
             </div>
-            <CardDescription className="text-xs">
-              Compares execution quality and performance immediately following a win versus immediately following a loss.
-            </CardDescription>
           </CardHeader>
           <CardContent className="space-y-3 text-xs">
             <div className="grid grid-cols-2 gap-3">
@@ -206,9 +202,6 @@ export function BehavioralAnalyticsTab({ data, isLoading }: BehavioralAnalyticsT
                 {riskConsistency.rating}
               </Badge>
             </div>
-            <CardDescription className="text-xs">
-              Evaluates variance in position sizing to ensure predictable risk allocation across trades.
-            </CardDescription>
           </CardHeader>
           <CardContent className="space-y-3 text-xs">
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
@@ -245,12 +238,9 @@ export function BehavioralAnalyticsTab({ data, isLoading }: BehavioralAnalyticsT
 
       {/* 3. Session Discipline Breakdown */}
       <div className="space-y-3">
-        <div className="flex items-center justify-between">
-          <h4 className="font-semibold text-sm text-foreground flex items-center gap-1.5">
-            <Clock className="h-4 w-4 text-primary" /> Session Discipline &amp; Timing Edge
-          </h4>
-          <span className="text-xs text-muted-foreground">Performance distributed across market sessions</span>
-        </div>
+        <h4 className="font-semibold text-sm text-foreground flex items-center gap-1.5">
+          <Clock className="h-4 w-4 text-primary" /> Session Discipline &amp; Timing Edge
+        </h4>
 
         <div className="rounded-xl border border-border bg-card overflow-hidden">
           <table className="w-full text-xs text-left">
@@ -290,16 +280,13 @@ export function BehavioralAnalyticsTab({ data, isLoading }: BehavioralAnalyticsT
 
       {/* 4. Psychological & Mistake Tags Financial Cost */}
       <div className="space-y-3">
-        <div className="flex items-center justify-between">
-          <h4 className="font-semibold text-sm text-foreground flex items-center gap-1.5">
-            <Tag className="h-4 w-4 text-primary" /> Execution Leakage &amp; Mistake Tag Audit
-          </h4>
-          <span className="text-xs text-muted-foreground">Financial cost attributed to recorded execution mistakes</span>
-        </div>
+        <h4 className="font-semibold text-sm text-foreground flex items-center gap-1.5">
+          <Tag className="h-4 w-4 text-primary" /> Execution Leakage &amp; Mistake Tag Audit
+        </h4>
 
         {mistakeTags.length === 0 ? (
           <div className="rounded-xl border border-dashed border-border bg-card/40 p-8 text-center text-xs text-muted-foreground">
-            No execution mistake tags recorded in the selected period. Excellent journal discipline!
+            No execution mistake tags recorded in the selected period.
           </div>
         ) : (
           <div className="rounded-xl border border-border bg-card overflow-hidden">

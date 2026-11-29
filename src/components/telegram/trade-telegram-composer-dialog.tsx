@@ -4,7 +4,6 @@ import { useEffect, useState } from "react";
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
@@ -249,20 +248,15 @@ export function TradeTelegramComposerDialog({
       <DialogContent className="max-w-4xl max-h-[92vh] overflow-hidden flex flex-col p-0">
         <DialogHeader className="px-5 py-4 border-b border-border bg-secondary/30">
           <div className="flex items-center justify-between gap-2 pr-6">
-            <div>
-              <DialogTitle className="flex items-center gap-2 text-base">
-                <Send className="h-4 w-4 text-primary" />
-                Compose Telegram Trade Post
-                {data?.trade && (
-                  <Badge variant="outline" className="font-mono text-xs">
-                    {data.trade.instrumentSymbol} · {data.trade.direction.toUpperCase()}
-                  </Badge>
-                )}
-              </DialogTitle>
-              <DialogDescription className="text-xs mt-0.5">
-                Compose a blank message or insert an optional template, select screenshots, and preview before publishing.
-              </DialogDescription>
-            </div>
+            <DialogTitle className="flex items-center gap-2 text-base">
+              <Send className="h-4 w-4 text-primary" />
+              Compose Telegram Trade Post
+              {data?.trade && (
+                <Badge variant="outline" className="font-mono text-xs">
+                  {data.trade.instrumentSymbol} · {data.trade.direction.toUpperCase()}
+                </Badge>
+              )}
+            </DialogTitle>
             {data?.integration && (
               <Badge
                 variant={data.integration.connected ? "default" : "destructive"}
