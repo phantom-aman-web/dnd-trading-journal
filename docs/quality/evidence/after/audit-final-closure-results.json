@@ -1,0 +1,617 @@
+{
+  "def008Checks": {
+    "dashboard": {
+      "hasNetProfitFactor": true,
+      "hasNetWinLossRatio": true,
+      "hasOldGrossRatio": false,
+      "value556": true
+    },
+    "analytics": {
+      "hasNetProfitFactor": true,
+      "value556": true
+    },
+    "metricFormulasModal": {
+      "hasNetProfitFactor": true,
+      "hasNetFormula": true,
+      "hasOldGrossFormula": false
+    }
+  },
+  "def009Checks": {
+    "propUi": {
+      "hasNetProfitFactor": true,
+      "has556": true,
+      "has667Pct": true,
+      "has2W1L": true
+    }
+  },
+  "def010ModalChecks": [
+    {
+      "theme": "nordic",
+      "viewport": "mobile-320",
+      "pageOverflowX": false,
+      "cardWidth": 296,
+      "viewportWidth": 320,
+      "allButtonsInsideCard": true,
+      "buttonBounds": [
+        {
+          "label": "Neat Arrange",
+          "found": true,
+          "clippedRight": false,
+          "clippedLeft": false,
+          "clippedViewport": false,
+          "rect": {
+            "left": 25,
+            "right": 128,
+            "top": 225,
+            "bottom": 249
+          }
+        },
+        {
+          "label": "Minimize All",
+          "found": true,
+          "clippedRight": false,
+          "clippedLeft": false,
+          "clippedViewport": false,
+          "rect": {
+            "left": 134,
+            "right": 233,
+            "top": 225,
+            "bottom": 249
+          }
+        },
+        {
+          "label": "Restore All",
+          "found": true,
+          "clippedRight": false,
+          "clippedLeft": false,
+          "clippedViewport": false,
+          "rect": {
+            "left": 25,
+            "right": 116,
+            "top": 255,
+            "bottom": 279
+          }
+        },
+        {
+          "label": "Reset Defaults",
+          "found": true,
+          "clippedRight": false,
+          "clippedLeft": false,
+          "clippedViewport": false,
+          "rect": {
+            "left": 218,
+            "right": 295,
+            "top": 287,
+            "bottom": 302
+          }
+        }
+      ]
+    },
+    {
+      "theme": "nordic",
+      "viewport": "mobile-375",
+      "pageOverflowX": false,
+      "cardWidth": 351,
+      "viewportWidth": 375,
+      "allButtonsInsideCard": true,
+      "buttonBounds": [
+        {
+          "label": "Neat Arrange",
+          "found": true,
+          "clippedRight": false,
+          "clippedLeft": false,
+          "clippedViewport": false,
+          "rect": {
+            "left": 25,
+            "right": 128,
+            "top": 234,
+            "bottom": 258
+          }
+        },
+        {
+          "label": "Minimize All",
+          "found": true,
+          "clippedRight": false,
+          "clippedLeft": false,
+          "clippedViewport": false,
+          "rect": {
+            "left": 134,
+            "right": 233,
+            "top": 234,
+            "bottom": 258
+          }
+        },
+        {
+          "label": "Restore All",
+          "found": true,
+          "clippedRight": false,
+          "clippedLeft": false,
+          "clippedViewport": false,
+          "rect": {
+            "left": 239,
+            "right": 329,
+            "top": 234,
+            "bottom": 258
+          }
+        },
+        {
+          "label": "Reset Defaults",
+          "found": true,
+          "clippedRight": false,
+          "clippedLeft": false,
+          "clippedViewport": false,
+          "rect": {
+            "left": 273,
+            "right": 350,
+            "top": 266,
+            "bottom": 281
+          }
+        }
+      ]
+    },
+    {
+      "theme": "nordic",
+      "viewport": "mobile-390",
+      "pageOverflowX": false,
+      "cardWidth": 366,
+      "viewportWidth": 390,
+      "allButtonsInsideCard": true,
+      "buttonBounds": [
+        {
+          "label": "Neat Arrange",
+          "found": true,
+          "clippedRight": false,
+          "clippedLeft": false,
+          "clippedViewport": false,
+          "rect": {
+            "left": 25,
+            "right": 128,
+            "top": 235,
+            "bottom": 259
+          }
+        },
+        {
+          "label": "Minimize All",
+          "found": true,
+          "clippedRight": false,
+          "clippedLeft": false,
+          "clippedViewport": false,
+          "rect": {
+            "left": 134,
+            "right": 233,
+            "top": 235,
+            "bottom": 259
+          }
+        },
+        {
+          "label": "Restore All",
+          "found": true,
+          "clippedRight": false,
+          "clippedLeft": false,
+          "clippedViewport": false,
+          "rect": {
+            "left": 239,
+            "right": 329,
+            "top": 235,
+            "bottom": 259
+          }
+        },
+        {
+          "label": "Reset Defaults",
+          "found": true,
+          "clippedRight": false,
+          "clippedLeft": false,
+          "clippedViewport": false,
+          "rect": {
+            "left": 288,
+            "right": 365,
+            "top": 267,
+            "bottom": 282
+          }
+        }
+      ]
+    },
+    {
+      "theme": "nordic",
+      "viewport": "tablet-768",
+      "pageOverflowX": false,
+      "cardWidth": 576,
+      "viewportWidth": 768,
+      "allButtonsInsideCard": true,
+      "buttonBounds": [
+        {
+          "label": "Neat Arrange",
+          "found": true,
+          "clippedRight": false,
+          "clippedLeft": false,
+          "clippedViewport": false,
+          "rect": {
+            "left": 109,
+            "right": 212,
+            "top": 261,
+            "bottom": 285
+          }
+        },
+        {
+          "label": "Minimize All",
+          "found": true,
+          "clippedRight": false,
+          "clippedLeft": false,
+          "clippedViewport": false,
+          "rect": {
+            "left": 218,
+            "right": 317,
+            "top": 261,
+            "bottom": 285
+          }
+        },
+        {
+          "label": "Restore All",
+          "found": true,
+          "clippedRight": false,
+          "clippedLeft": false,
+          "clippedViewport": false,
+          "rect": {
+            "left": 323,
+            "right": 413,
+            "top": 261,
+            "bottom": 285
+          }
+        },
+        {
+          "label": "Reset Defaults",
+          "found": true,
+          "clippedRight": false,
+          "clippedLeft": false,
+          "clippedViewport": false,
+          "rect": {
+            "left": 582,
+            "right": 659,
+            "top": 266,
+            "bottom": 281
+          }
+        }
+      ]
+    },
+    {
+      "theme": "nordic",
+      "viewport": "desktop-1440",
+      "pageOverflowX": false,
+      "cardWidth": 576,
+      "viewportWidth": 1440,
+      "allButtonsInsideCard": true,
+      "buttonBounds": [
+        {
+          "label": "Neat Arrange",
+          "found": true,
+          "clippedRight": false,
+          "clippedLeft": false,
+          "clippedViewport": false,
+          "rect": {
+            "left": 445,
+            "right": 548,
+            "top": 220,
+            "bottom": 244
+          }
+        },
+        {
+          "label": "Minimize All",
+          "found": true,
+          "clippedRight": false,
+          "clippedLeft": false,
+          "clippedViewport": false,
+          "rect": {
+            "left": 554,
+            "right": 653,
+            "top": 220,
+            "bottom": 244
+          }
+        },
+        {
+          "label": "Restore All",
+          "found": true,
+          "clippedRight": false,
+          "clippedLeft": false,
+          "clippedViewport": false,
+          "rect": {
+            "left": 659,
+            "right": 749,
+            "top": 220,
+            "bottom": 244
+          }
+        },
+        {
+          "label": "Reset Defaults",
+          "found": true,
+          "clippedRight": false,
+          "clippedLeft": false,
+          "clippedViewport": false,
+          "rect": {
+            "left": 918,
+            "right": 995,
+            "top": 225,
+            "bottom": 240
+          }
+        }
+      ]
+    },
+    {
+      "theme": "terminal",
+      "viewport": "mobile-390",
+      "pageOverflowX": false,
+      "cardWidth": 366,
+      "viewportWidth": 390,
+      "allButtonsInsideCard": true,
+      "buttonBounds": [
+        {
+          "label": "Neat Arrange",
+          "found": true,
+          "clippedRight": false,
+          "clippedLeft": false,
+          "clippedViewport": false,
+          "rect": {
+            "left": 25,
+            "right": 128,
+            "top": 235,
+            "bottom": 259
+          }
+        },
+        {
+          "label": "Minimize All",
+          "found": true,
+          "clippedRight": false,
+          "clippedLeft": false,
+          "clippedViewport": false,
+          "rect": {
+            "left": 134,
+            "right": 233,
+            "top": 235,
+            "bottom": 259
+          }
+        },
+        {
+          "label": "Restore All",
+          "found": true,
+          "clippedRight": false,
+          "clippedLeft": false,
+          "clippedViewport": false,
+          "rect": {
+            "left": 239,
+            "right": 329,
+            "top": 235,
+            "bottom": 259
+          }
+        },
+        {
+          "label": "Reset Defaults",
+          "found": true,
+          "clippedRight": false,
+          "clippedLeft": false,
+          "clippedViewport": false,
+          "rect": {
+            "left": 288,
+            "right": 365,
+            "top": 267,
+            "bottom": 282
+          }
+        }
+      ]
+    },
+    {
+      "theme": "terminal",
+      "viewport": "desktop-1440",
+      "pageOverflowX": false,
+      "cardWidth": 576,
+      "viewportWidth": 1440,
+      "allButtonsInsideCard": true,
+      "buttonBounds": [
+        {
+          "label": "Neat Arrange",
+          "found": true,
+          "clippedRight": false,
+          "clippedLeft": false,
+          "clippedViewport": false,
+          "rect": {
+            "left": 445,
+            "right": 548,
+            "top": 220,
+            "bottom": 244
+          }
+        },
+        {
+          "label": "Minimize All",
+          "found": true,
+          "clippedRight": false,
+          "clippedLeft": false,
+          "clippedViewport": false,
+          "rect": {
+            "left": 554,
+            "right": 653,
+            "top": 220,
+            "bottom": 244
+          }
+        },
+        {
+          "label": "Restore All",
+          "found": true,
+          "clippedRight": false,
+          "clippedLeft": false,
+          "clippedViewport": false,
+          "rect": {
+            "left": 659,
+            "right": 749,
+            "top": 220,
+            "bottom": 244
+          }
+        },
+        {
+          "label": "Reset Defaults",
+          "found": true,
+          "clippedRight": false,
+          "clippedLeft": false,
+          "clippedViewport": false,
+          "rect": {
+            "left": 918,
+            "right": 995,
+            "top": 225,
+            "bottom": 240
+          }
+        }
+      ]
+    },
+    {
+      "theme": "institutional",
+      "viewport": "mobile-390",
+      "pageOverflowX": false,
+      "cardWidth": 366,
+      "viewportWidth": 390,
+      "allButtonsInsideCard": true,
+      "buttonBounds": [
+        {
+          "label": "Neat Arrange",
+          "found": true,
+          "clippedRight": false,
+          "clippedLeft": false,
+          "clippedViewport": false,
+          "rect": {
+            "left": 25,
+            "right": 128,
+            "top": 235,
+            "bottom": 259
+          }
+        },
+        {
+          "label": "Minimize All",
+          "found": true,
+          "clippedRight": false,
+          "clippedLeft": false,
+          "clippedViewport": false,
+          "rect": {
+            "left": 134,
+            "right": 233,
+            "top": 235,
+            "bottom": 259
+          }
+        },
+        {
+          "label": "Restore All",
+          "found": true,
+          "clippedRight": false,
+          "clippedLeft": false,
+          "clippedViewport": false,
+          "rect": {
+            "left": 239,
+            "right": 329,
+            "top": 235,
+            "bottom": 259
+          }
+        },
+        {
+          "label": "Reset Defaults",
+          "found": true,
+          "clippedRight": false,
+          "clippedLeft": false,
+          "clippedViewport": false,
+          "rect": {
+            "left": 288,
+            "right": 365,
+            "top": 267,
+            "bottom": 282
+          }
+        }
+      ]
+    },
+    {
+      "theme": "institutional",
+      "viewport": "desktop-1440",
+      "pageOverflowX": false,
+      "cardWidth": 576,
+      "viewportWidth": 1440,
+      "allButtonsInsideCard": true,
+      "buttonBounds": [
+        {
+          "label": "Neat Arrange",
+          "found": true,
+          "clippedRight": false,
+          "clippedLeft": false,
+          "clippedViewport": false,
+          "rect": {
+            "left": 445,
+            "right": 548,
+            "top": 220,
+            "bottom": 244
+          }
+        },
+        {
+          "label": "Minimize All",
+          "found": true,
+          "clippedRight": false,
+          "clippedLeft": false,
+          "clippedViewport": false,
+          "rect": {
+            "left": 554,
+            "right": 653,
+            "top": 220,
+            "bottom": 244
+          }
+        },
+        {
+          "label": "Restore All",
+          "found": true,
+          "clippedRight": false,
+          "clippedLeft": false,
+          "clippedViewport": false,
+          "rect": {
+            "left": 659,
+            "right": 749,
+            "top": 220,
+            "bottom": 244
+          }
+        },
+        {
+          "label": "Reset Defaults",
+          "found": true,
+          "clippedRight": false,
+          "clippedLeft": false,
+          "clippedViewport": false,
+          "rect": {
+            "left": 918,
+            "right": 995,
+            "top": 225,
+            "bottom": 240
+          }
+        }
+      ]
+    }
+  ],
+  "contrastFailures": {
+    "nordic:metricFormulasModal": [],
+    "nordic:dashboard": [],
+    "nordic:accounts": [],
+    "nordic:addAccountModal": [],
+    "nordic:tradesLogTable": [],
+    "nordic:floatingWidgetsModal": [],
+    "terminal:dashboard": [],
+    "terminal:accounts": [],
+    "terminal:addAccountModal": [],
+    "terminal:tradesLogTable": [],
+    "terminal:floatingWidgetsModal": [],
+    "institutional:dashboard": [],
+    "institutional:accounts": [],
+    "institutional:addAccountModal": [],
+    "institutional:tradesLogTable": [],
+    "institutional:floatingWidgetsModal": []
+  },
+  "interactiveFormModalChecks": {},
+  "totalContrastFailures": 0,
+  "consoleErrors": [
+    "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+  ],
+  "pageErrors": [],
+  "failedRequests": [
+    {
+      "url": "http://localhost:3000/api/auth",
+      "status": 401
+    }
+  ]
+}

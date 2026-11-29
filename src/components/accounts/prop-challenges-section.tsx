@@ -949,7 +949,7 @@ export function PropChallengesSection({ accounts: rawAccounts, hideHeader = fals
                   </div>
 
                   <div className="space-y-0.5 min-w-0">
-                    <span className="text-[10px] text-muted-foreground uppercase tracking-wider font-mono block">Profit Factor</span>
+                    <span className="text-[10px] text-muted-foreground uppercase tracking-wider font-mono block">Net Profit Factor</span>
                     <div className="font-bold text-foreground text-sm font-mono truncate">
                       {formatProfitFactor(m.profitFactor)}
                     </div>

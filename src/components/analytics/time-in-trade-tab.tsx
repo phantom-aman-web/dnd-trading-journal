@@ -184,7 +184,7 @@ export function TimeInTradeTab({ data }: TimeInTradeTabProps) {
                 <th className="px-3 py-2.5 text-right">Net P&amp;L</th>
                 <th className="px-3 py-2.5 text-right">Avg R</th>
                 <th className="px-3 py-2.5 text-right">Expectancy</th>
-                <th className="px-4 py-2.5 text-right">Profit Factor</th>
+                <th className="px-4 py-2.5 text-right">Net Profit Factor</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">

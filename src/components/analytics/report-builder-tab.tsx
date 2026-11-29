@@ -76,7 +76,7 @@ export function ReportBuilderTab({
       ["Win Rate", formatWinRate(aggregate.winRate)],
       ["Total Realized P&L ($)", ((aggregate.netPnlCents ?? 0) / 100).toFixed(2)],
       ["Average R", aggregate.avgR ?? 0],
-      ["Profit Factor", formatProfitFactor(aggregate.profitFactor)],
+      ["Net Profit Factor", formatProfitFactor(aggregate.profitFactor)],
       ["Expectancy ($)", ((aggregate.expectancyCents ?? 0) / 100).toFixed(2)],
       [],
       ["PROCESS VS OUTCOME MATRIX"],
@@ -228,7 +228,7 @@ export function ReportBuilderTab({
                 </div>
               </div>
               <div className="p-3 rounded-lg bg-muted/40 border border-border/50">
-                <div className="text-[10px] font-mono uppercase text-muted-foreground">Profit Factor</div>
+                <div className="text-[10px] font-mono uppercase text-muted-foreground">Net Profit Factor</div>
                 <div className="text-base font-bold font-mono text-foreground mt-0.5">
                   {formatProfitFactor(aggregate.profitFactor)}
                 </div>

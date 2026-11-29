@@ -1,5 +1,6 @@
-import { describe, it, expect, afterAll } from "bun:test";
+import { describe, it, expect, beforeAll, afterAll } from "bun:test";
 import { db } from "./db";
+import { assertIsolatedTestDatabase } from "./test-db-guard";
 
 describe("Security & Multi-User Isolation Engine", () => {
   const testRunId = Date.now();
@@ -11,6 +12,10 @@ describe("Security & Multi-User Isolation Engine", () => {
   let tradeAId: string;
   let accountAId: string;
   let externalSnapshotId: string;
+
+  beforeAll(async () => {
+    await assertIsolatedTestDatabase(db);
+  });
 
   afterAll(async () => {
     // Clean up test data completely

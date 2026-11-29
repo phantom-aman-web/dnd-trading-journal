@@ -3,6 +3,7 @@ import { describe, it, expect, beforeAll, afterAll, setDefaultTimeout } from "bu
 setDefaultTimeout(90000);
 
 import { db } from "@/lib/db";
+import { assertIsolatedTestDatabase } from "@/lib/test-db-guard";
 import {
   addCalendarDays,
   computeDefaultExpandedDays,
@@ -232,6 +233,7 @@ describe("Economic Calendar Bulk & Delete-All Persistence Integrity", () => {
   let batchAId = "";
 
   beforeAll(async () => {
+    await assertIsolatedTestDatabase(db);
     const suffix = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
     const userA = await db.user.create({
       data: {

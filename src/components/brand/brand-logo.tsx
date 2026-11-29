@@ -123,7 +123,7 @@ export function BrandLogo({
           <div className="flex items-center gap-1.5 leading-none">
             <span
               className={cn(
-                "font-bold tracking-tight text-foreground font-jakarta",
+                "font-bold tracking-tight text-current font-jakarta",
                 textSizes
               )}
             >

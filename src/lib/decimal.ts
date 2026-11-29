@@ -119,3 +119,51 @@ export function dSum(values: (Decimal | number | null | undefined)[]): Decimal {
   }
   return dNormalize(acc.toString());
 }
+
+/** Round a decimal string to dp decimal places using banker's rounding (ROUND_HALF_EVEN). */
+export function dRound(v: Decimal | number | null | undefined, dp = 10): Decimal {
+  return dNormalize(toDecimalJs(v).toDecimalPlaces(dp, DecimalJs.ROUND_HALF_EVEN).toString());
+}
+
+/**
+ * Floor a decimal quantity to an exact multiple of `step` without binary float drift.
+ * Example: dFloorToStep("0.29", "0.01") === "0.29" (unlike JS float 0.29 / 0.01 = 28.999999999999996).
+ */
+export function dFloorToStep(
+  quantity: Decimal | number | null | undefined,
+  step: Decimal | number | null | undefined,
+): Decimal {
+  try {
+    const qStr = quantity == null ? "" : String(quantity).trim();
+    const sStr = step == null ? "" : String(step).trim();
+    if (!qStr || !sStr) return "0";
+    const q = new DecimalJs(qStr);
+    const s = new DecimalJs(sStr);
+    if (!q.isFinite() || !s.isFinite() || s.lte(0) || q.lt(0)) return "0";
+    return dNormalize(q.dividedBy(s).floor().times(s).toString());
+  } catch {
+    return "0";
+  }
+}
+
+/** Compute volume-weighted average price using arbitrary-precision decimal math. */
+export function dVwap(
+  fills: { price: Decimal | number; quantity: Decimal | number }[],
+  dp = 10,
+): Decimal | null {
+  let pq = new DecimalJs(0);
+  let q = new DecimalJs(0);
+  for (const f of fills) {
+    try {
+      const p = new DecimalJs(String(f.price).trim());
+      const qt = new DecimalJs(String(f.quantity).trim());
+      if (!p.isFinite() || !qt.isFinite()) continue;
+      pq = pq.plus(p.times(qt));
+      q = q.plus(qt);
+    } catch {
+      continue;
+    }
+  }
+  if (q.isZero()) return null;
+  return dNormalize(pq.dividedBy(q).toDecimalPlaces(dp, DecimalJs.ROUND_HALF_EVEN).toString());
+}

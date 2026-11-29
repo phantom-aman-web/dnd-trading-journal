@@ -2,6 +2,7 @@ import { describe, it, expect, beforeAll, afterAll, setDefaultTimeout } from "bu
 
 setDefaultTimeout(90000);
 import { db } from "@/lib/db";
+import { assertIsolatedTestDatabase } from "@/lib/test-db-guard";
 import {
   parseForexFactoryJsonRoot,
   parseIsoTimestampWithExplicitOffset,
@@ -133,6 +134,7 @@ describe("Asynchronous Forex Factory JSON Import System", () => {
   const userB = `test_ffjson_b_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
 
   beforeAll(async () => {
+    await assertIsolatedTestDatabase(db);
     await db.user.createMany({
       data: [
         { id: userA, email: `${userA}@example.com`, name: "FF JSON User A", passwordHash: "x" },

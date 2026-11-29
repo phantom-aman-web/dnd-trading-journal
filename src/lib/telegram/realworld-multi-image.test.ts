@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from "bun:test";
 import { db } from "@/lib/db";
+import { assertIsolatedTestDatabase } from "@/lib/test-db-guard";
 import { encryptBotToken } from "./encryption";
 import {
   queueTradePublication,
@@ -21,6 +22,7 @@ describe("Real-World Telegram Multi-Image Publishing Verification", () => {
   const tempImgDir = path.join(process.cwd(), ".tmp_test_images");
 
   beforeAll(async () => {
+    await assertIsolatedTestDatabase(db);
     if (!fs.existsSync(tempImgDir)) {
       fs.mkdirSync(tempImgDir, { recursive: true });
     }

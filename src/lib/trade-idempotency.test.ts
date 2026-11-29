@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from "bun:test";
 import { db } from "./db";
+import { assertIsolatedTestDatabase } from "./test-db-guard";
 import {
   ensureIdempotencyTable,
   computeTradePayloadHash,
@@ -21,6 +22,7 @@ describe("Trade Creation Idempotency & Concurrency Hardening", () => {
   const createdTradeIds: string[] = [];
 
   beforeAll(async () => {
+    await assertIsolatedTestDatabase(db);
     await ensureIdempotencyTable();
 
     // 1. Create two isolated test users and accounts

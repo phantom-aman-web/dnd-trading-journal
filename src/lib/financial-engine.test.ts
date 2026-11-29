@@ -12,6 +12,7 @@ import {
   calculateTradeMetrics,
   calculatePositionSize,
   computeAggregateMetrics,
+  normalizeTradeOutcome,
   type InstrumentEconomics,
   type FinancialCalcInput,
   type ExecutionFill,
@@ -1282,4 +1283,80 @@ test("G60 — Historical instrument snapshot: catalog change does not affect exi
   // r2 uses the NEW pointValueCents (20000) → gross = 10 × 0.10 × 20000 = 20000 = $200
   expect(r2.grossPnlNativeCents).toBe(20000); // $200
   // The snapshot is the instrument passed in — proves the engine respects the snapshot.
+});
+
+test("G61 — Position sizing exact decimal step floor (0.29 / 0.01 must not drift to 0.28)", () => {
+  // Exact binary float trap: 0.29 / 0.01 === 28.999999999999996 in IEEE 754 JS Number.
+  // Balance = $10,000 (1,000,000 cents), riskPct = 0.029 (2.9% -> $290 = 29,000 cents),
+  // XAUUSD pointValueCents = 10000, stopDistance = 10 ($10 -> $1,000 risk/lot).
+  // Exact rawQuantity = 29000 / 100000 = 0.29 lots -> roundedQuantity MUST be "0.29".
+  const res = calculatePositionSize({
+    instrument: XAUUSD,
+    accountBalanceCents: 1_000_000,
+    accountCurrency: "USD",
+    riskPct: "0.029",
+    entryPrice: "2650.00",
+    stopPrice: "2640.00",
+  });
+  expect(res.validationError).toBeNull();
+  expect(res.rawQuantity).toBe("0.29");
+  expect(res.roundedQuantity).toBe("0.29");
+  expect(res.actualRiskCents).toBe(29000);
+});
+
+test("G62 — normalizeTradeOutcome handles closed/partial statuses consistently", () => {
+  expect(normalizeTradeOutcome({ status: "closed", netPnlCents: 78000 })).toEqual({
+    status: "closed",
+    outcome: "win",
+  });
+  expect(normalizeTradeOutcome({ status: "closed", netPnlCents: -40500 })).toEqual({
+    status: "closed",
+    outcome: "loss",
+  });
+  expect(normalizeTradeOutcome({ status: "closed", netPnlCents: 0 })).toEqual({
+    status: "closed",
+    outcome: "breakeven",
+  });
+  expect(normalizeTradeOutcome({ status: "partial", netPnlCents: 1500 })).toEqual({
+    status: "partial",
+    outcome: "partial_win",
+  });
+  expect(normalizeTradeOutcome({ status: "win", netPnlCents: 100 })).toEqual({
+    status: "closed",
+    outcome: "win",
+  });
+  expect(normalizeTradeOutcome({ status: "cancelled", netPnlCents: 0 })).toEqual({
+    status: "cancelled",
+    outcome: "cancelled",
+  });
+  expect(normalizeTradeOutcome({ status: "open", isDraft: true, netPnlCents: 0 })).toEqual({
+    status: "draft",
+    outcome: "open",
+  });
+});
+
+test("G63 — Aggregate metrics reconcile 3-trade QA fixture when persisted status is closed", () => {
+  const fixture = [
+    { id: "t1", status: "closed", grossPnlCents: 80000, netPnlCents: 78000, actualR: "1.95", entryTime: "2026-11-20T08:00:00Z", exitTime: "2026-11-20T10:30:00Z", instrumentSymbol: "EURUSD", direction: "long" },
+    { id: "t2", status: "closed", grossPnlCents: 150000, netPnlCents: 147000, actualR: "2.94", entryTime: "2026-11-22T13:30:00Z", exitTime: "2026-11-22T15:00:00Z", instrumentSymbol: "XAUUSD", direction: "short" },
+    { id: "t3", status: "closed", grossPnlCents: -40000, netPnlCents: -40500, actualR: "-1.01", entryTime: "2026-11-25T14:30:00Z", exitTime: "2026-11-25T14:45:00Z", instrumentSymbol: "NQ", direction: "long" },
+  ];
+  const rows: TradeMetricRow[] = fixture.map((t) => {
+    const norm = normalizeTradeOutcome({ status: t.status, netPnlCents: t.netPnlCents });
+    return {
+      ...t,
+      status: norm.status,
+      outcome: norm.outcome as any,
+    };
+  });
+  const agg = computeAggregateMetrics(rows, 10_000_000);
+  expect(agg.closedTrades).toBe(3);
+  expect(agg.wins).toBe(2);
+  expect(agg.losses).toBe(1);
+  expect(agg.netPnlCents).toBe(184500);
+  expect(agg.grossPnlCents).toBe(190000);
+  expect(agg.grossProfitCents).toBe(225000);
+  expect(agg.grossLossCents).toBe(-40500);
+  expect(agg.winRate).toBe("0.666667");
+  expect(agg.profitFactor).toBe("5.555556");
 });

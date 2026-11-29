@@ -379,7 +379,7 @@ export function FundedPhaseDetailModal({
                   <div className="text-lg font-bold font-mono text-foreground">{lifecycle.winRate}%</div>
                 </div>
                 <div className="p-3.5 rounded-xl border border-border/60 bg-card space-y-1">
-                  <div className="text-[10px] text-muted-foreground uppercase font-mono">Profit Factor</div>
+                  <div className="text-[10px] text-muted-foreground uppercase font-mono">Net Profit Factor</div>
                   <div className="text-lg font-bold font-mono text-foreground">
                     {formatProfitFactor(lifecycle.profitFactor)}
                   </div>

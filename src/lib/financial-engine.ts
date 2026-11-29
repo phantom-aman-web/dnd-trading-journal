@@ -1,4 +1,18 @@
-import { Decimal, dToNumber, dDiv, dAbs, dIsZero, dSub, dCmp, dNormalize } from "./decimal";
+import {
+  Decimal,
+  dToNumber,
+  dDiv,
+  dAbs,
+  dIsZero,
+  dSub,
+  dCmp,
+  dNormalize,
+  dRound,
+  dFloorToStep,
+  dVwap,
+  dSum,
+  dMin,
+} from "./decimal";
 /**
  * DnD — Authoritative Financial Engine
  *
@@ -669,6 +683,50 @@ export interface AggregateMetrics {
 }
 
 /**
+ * Normalize a persisted Trade record into canonical { status, outcome } values.
+ * Handles records stored with status="closed" or "partial" (in addition to
+ * legacy outcome-as-status values "win", "loss", "breakeven", "partial_win", etc.).
+ */
+export function normalizeTradeOutcome(t: {
+  status?: string | null;
+  netPnlCents?: number | null;
+  isDraft?: boolean | null;
+}): { status: TradeStatus | "cancelled"; outcome: TradeOutcome | "cancelled" } {
+  if (t.status === "cancelled") {
+    return { status: "cancelled", outcome: "cancelled" };
+  }
+  if (t.isDraft || t.status === "draft") {
+    return { status: "draft", outcome: "open" };
+  }
+  if (t.status === "planned" || t.status === "open" || !t.status) {
+    return { status: (t.status === "planned" ? "planned" : "open"), outcome: "open" };
+  }
+  const pnl = t.netPnlCents ?? 0;
+  if (
+    t.status === "partial" ||
+    t.status === "partial_win" ||
+    t.status === "partial_loss" ||
+    t.status === "partial_breakeven"
+  ) {
+    const outcome: TradeOutcome =
+      t.status !== "partial"
+        ? (t.status as TradeOutcome)
+        : pnl > 0
+          ? "partial_win"
+          : pnl < 0
+            ? "partial_loss"
+            : "partial_breakeven";
+    return { status: "partial", outcome };
+  }
+  if (t.status === "win" || t.status === "loss" || t.status === "breakeven") {
+    return { status: "closed", outcome: t.status };
+  }
+  // status === "closed" (or any other closed state): derive outcome from netPnlCents
+  const outcome: TradeOutcome = pnl > 0 ? "win" : pnl < 0 ? "loss" : "breakeven";
+  return { status: "closed", outcome };
+}
+
+/**
  * Compute aggregate metrics from a list of trade metric rows.
  * Population: closedTrades = WIN+LOSS+BREAKEVEN; partialTrades = PARTIAL_*.
  * Drawdown requires startingBalanceCents (null for all-accounts aggregate).
@@ -1004,61 +1062,36 @@ export function computeAggregateMetrics(
 // ---------------------------------------------------------------------------
 
 function vwap(fills: ExecutionFill[]): string | null {
-  if (fills.length === 0) return null;
-  let pq = 0;
-  let q = 0;
-  for (const f of fills) {
-    const p = Number(f.price);
-    const qt = Number(f.quantity);
-    if (!Number.isFinite(p) || !Number.isFinite(qt)) continue;
-    pq += p * qt;
-    q += qt;
-  }
-  if (q === 0) return null;
-  return normalizeDecimal(+(pq / q).toFixed(10));
+  return dVwap(fills, 10);
 }
 
 function sumQty(fills: ExecutionFill[]): string {
-  let s = 0;
-  for (const f of fills) s += Number(f.quantity);
-  return normalizeDecimal(+s.toFixed(10));
+  return dRound(dSum(fills.map((f) => f.quantity)), 10);
 }
 
 function normalizeDecimal(v: number | string): string {
-  const n = typeof v === "string" ? Number(v) : v;
-  if (!Number.isFinite(n)) return "0";
-  let s = String(n);
-  if (s.includes(".")) {
-    s = s.replace(/(\.\d*?)0+$/, "$1");
-    if (s.endsWith(".")) s = s.slice(0, -1);
-  }
-  return s === "-0" ? "0" : s;
+  return dNormalize(v);
 }
 
 function subDecimal(a: string, b: string): string {
-  return normalizeDecimal(+(Number(a) - Number(b)).toFixed(10));
+  return dRound(dSub(a, b), 10);
 }
 
 function minDecimal(a: string, b: string): string {
-  return Number(a) <= Number(b) ? a : b;
+  return dMin(a, b);
 }
 
 function isZeroDecimal(a: string): boolean {
-  return Number(a) === 0;
+  return dIsZero(a);
 }
 
 function cmpDecimal(a: string, b: string): number {
-  const an = Number(a);
-  const bn = Number(b);
-  if (an < bn) return -1;
-  if (an > bn) return 1;
-  return 0;
+  return dCmp(a, b);
 }
 
 function divDecimal(a: string, b: string): string | null {
-  const bn = Number(b);
-  if (bn === 0 || !Number.isFinite(bn)) return null;
-  return normalizeDecimal(+(Number(a) / bn).toFixed(10));
+  const res = dDiv(a, b);
+  return res == null ? null : dRound(res, 10);
 }
 
 function absDistance(
@@ -1066,11 +1099,8 @@ function absDistance(
   b: string | null | undefined,
 ): string | null {
   if (a == null || b == null || a === "" || b === "") return null;
-  const an = Number(a);
-  const bn = Number(b);
-  if (!Number.isFinite(an) || !Number.isFinite(bn)) return null;
-  const diff = Math.abs(an - bn);
-  return normalizeDecimal(+diff.toFixed(10));
+  if (!Number.isFinite(Number(a)) || !Number.isFinite(Number(b))) return null;
+  return dRound(dAbs(dSub(a, b)), 10);
 }
 
 /**
@@ -1117,17 +1147,11 @@ function divCentsQty(cents: number, perUnitCents: number): string {
 }
 
 /**
- * Floor a decimal quantity to the nearest step.
- * Example: 1.237 with step 0.01 → 1.23 (NOT 1.24).
+ * Floor a decimal quantity to the nearest step using arbitrary-precision decimal division.
+ * Example: 1.237 with step 0.01 → 1.23 (NOT 1.24); 0.29 with step 0.01 → 0.29 (no float drift).
  */
 function floorToStep(quantity: string, step: string): string {
-  const qn = Number(quantity);
-  const sn = Number(step);
-  if (!Number.isFinite(qn) || !Number.isFinite(sn) || sn <= 0) return "0";
-  const floored = Math.floor(qn / sn) * sn;
-  // Round to step's decimal places to avoid float drift
-  const stepDp = (step.split(".")[1] || "").length;
-  return normalizeDecimal(+floored.toFixed(stepDp));
+  return dFloorToStep(quantity, step);
 }
 
 /**

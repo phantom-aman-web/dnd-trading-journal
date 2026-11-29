@@ -3,7 +3,7 @@ import { db } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { ok, toApiError } from "@/lib/api";
 import { getCached, setCached } from "@/lib/server-cache";
-import { TradeMetricRow, computeAggregateMetrics, groupBy, safeParsePsychTags } from "@/lib/financial-engine";
+import { TradeMetricRow, computeAggregateMetrics, groupBy, safeParsePsychTags, normalizeTradeOutcome } from "@/lib/financial-engine";
 import { computeTimeInTradeAnalytics } from "@/lib/duration-analytics";
 import { computeChecklistAdherence, type TradeChecklistRecord } from "@/lib/checklist-adherence";
 import { evaluateDataQuality, type ScannableTradeRecord } from "@/lib/data-quality-engine";
@@ -110,25 +110,32 @@ export async function GET(req: NextRequest) {
   }
   const rawTrades = await db.trade.findMany({ where, orderBy: { exitTime: "asc" } });
   const trades = rawTrades.filter((t) => !isSyntheticSampleTrade(t));
-  const rows: TradeMetricRow[] = trades.map((t) => ({
-    id: t.id,
-    netPnlCents: t.netPnlCents,
-    grossPnlCents: t.grossPnlCents,
-    actualR: t.actualR,
-    status: (["win","loss","breakeven"].includes(t.status) ? "closed" : t.status) as any,
-    outcome: t.status as any,
-    direction: t.direction,
-    entryTime: t.entryTime ? t.entryTime.toISOString() : null,
-    exitTime: t.exitTime ? t.exitTime.toISOString() : null,
-    setupGrade: t.setupGrade,
-    instrumentSymbol: t.instrumentSymbol,
-    session: t.session,
-    strategyId: t.strategyId,
-    strategyVersionId: t.strategyVersionId,
-    behaviorFlags: safeParseArr(t.behaviorFlagsJson),
-    psychTags: safeParsePsychTags(t.psychBeforeJson),
-    ruleCompliant: !(safeParseArr(t.behaviorFlagsJson).length > 0),
-  }));
+  const rows: TradeMetricRow[] = trades.map((t) => {
+    const norm = normalizeTradeOutcome({
+      status: t.status,
+      netPnlCents: t.netPnlCents,
+      isDraft: t.isDraft,
+    });
+    return {
+      id: t.id,
+      netPnlCents: t.netPnlCents,
+      grossPnlCents: t.grossPnlCents,
+      actualR: t.actualR,
+      status: norm.status,
+      outcome: norm.outcome as any,
+      direction: t.direction,
+      entryTime: t.entryTime ? t.entryTime.toISOString() : null,
+      exitTime: t.exitTime ? t.exitTime.toISOString() : null,
+      setupGrade: t.setupGrade,
+      instrumentSymbol: t.instrumentSymbol,
+      session: t.session,
+      strategyId: t.strategyId,
+      strategyVersionId: t.strategyVersionId,
+      behaviorFlags: safeParseArr(t.behaviorFlagsJson),
+      psychTags: safeParsePsychTags(t.psychBeforeJson),
+      ruleCompliant: !(safeParseArr(t.behaviorFlagsJson).length > 0),
+    };
+  });
 
   // Holding duration calculation (closed trades with entry & exit times)
   const tradesWithDuration = trades.filter((t) => t.entryTime && t.exitTime);
@@ -139,8 +146,8 @@ export async function GET(req: NextRequest) {
   if (tradesWithDuration.length > 0) {
     const getMinutes = (t: any) =>
       Math.max(0, (new Date(t.exitTime!).getTime() - new Date(t.entryTime!).getTime()) / 60000);
-    const winTrades = tradesWithDuration.filter((t) => t.status === "win");
-    const lossTrades = tradesWithDuration.filter((t) => t.status === "loss");
+    const winTrades = tradesWithDuration.filter((t) => normalizeTradeOutcome(t).outcome === "win");
+    const lossTrades = tradesWithDuration.filter((t) => normalizeTradeOutcome(t).outcome === "loss");
 
     const totalMin = tradesWithDuration.reduce((s, t) => s + getMinutes(t), 0);
     avgHoldMinutesAll = Math.round(totalMin / tradesWithDuration.length);
@@ -172,7 +179,7 @@ export async function GET(req: NextRequest) {
       if (pa.mfeR != null && Number.isFinite(Number(pa.mfeR))) {
         mfeSum += Number(pa.mfeR);
         mfeCount++;
-        if (t.status === "win" && t.actualR && Number(pa.mfeR) > 0) {
+        if (normalizeTradeOutcome(t).outcome === "win" && t.actualR && Number(pa.mfeR) > 0) {
           const ret = (Number(t.actualR) / Number(pa.mfeR)) * 100;
           retentionSum += Math.min(100, Math.max(0, ret));
           retentionCount++;
@@ -300,7 +307,7 @@ export async function GET(req: NextRequest) {
         strategyVersionLabel: t.strategyVersion?.versionLabel,
         rulesJson: t.strategyVersion?.rulesJson,
         rawAnswersJson: latestEval?.rawAnswersJson ?? null,
-        outcome: t.status,
+        outcome: normalizeTradeOutcome(t).outcome,
         netPnlCents: t.netPnlCents,
         actualR: t.actualR,
       };
@@ -389,7 +396,14 @@ export async function GET(req: NextRequest) {
     });
   }
   if (dimension === "holding-time" || dimension === "time-in-trade") {
-    return send(computeTimeInTradeAnalytics(trades));
+    return send(
+      computeTimeInTradeAnalytics(
+        trades.map((t) => ({
+          ...t,
+          status: normalizeTradeOutcome(t).outcome,
+        })),
+      ),
+    );
   }
   if (dimension === "data-quality") {
     const rawTradesForQuality = await db.trade.findMany({
@@ -462,7 +476,7 @@ export async function GET(req: NextRequest) {
         id: t.id,
         netPnlCents: t.netPnlCents,
         exitTime: t.exitTime,
-        status: t.status,
+        status: normalizeTradeOutcome(t).outcome,
         plannedRiskAmountCents: t.plannedRiskAmountCents,
       })),
       startingBalanceCents,
@@ -485,13 +499,14 @@ export async function GET(req: NextRequest) {
         } catch {}
       }
 
+      const norm = normalizeTradeOutcome(t);
       return {
         id: t.id,
         instrumentSymbol: t.instrumentSymbol,
         direction: t.direction as "long" | "short",
         entryTime: t.entryTime ? t.entryTime.toISOString() : null,
         exitTime: t.exitTime ? t.exitTime.toISOString() : null,
-        status: (["win", "loss", "breakeven"].includes(t.status) ? t.status : "open") as any,
+        status: (["win", "loss", "breakeven"].includes(norm.outcome) ? norm.outcome : "open") as any,
         netPnlCents: t.netPnlCents,
         actualR: t.actualR ? parseFloat(t.actualR) : null,
         plannedRiskCents: t.plannedRiskAmountCents,
@@ -518,13 +533,14 @@ export async function GET(req: NextRequest) {
         } catch {}
       }
 
+      const norm = normalizeTradeOutcome(t);
       return {
         id: t.id,
         instrumentSymbol: t.instrumentSymbol,
         direction: t.direction as "long" | "short",
         entryTime: t.entryTime ? t.entryTime.toISOString() : null,
         exitTime: t.exitTime ? t.exitTime.toISOString() : null,
-        status: (["win", "loss", "breakeven"].includes(t.status) ? t.status : "open") as any,
+        status: (["win", "loss", "breakeven"].includes(norm.outcome) ? norm.outcome : "open") as any,
         netPnlCents: t.netPnlCents,
         actualR: t.actualR ? parseFloat(t.actualR) : null,
         plannedRiskCents: t.plannedRiskAmountCents,

@@ -1136,7 +1136,7 @@ export function PropChallengeDetail({ challengeId, onBack }: PropChallengeDetail
                   </span>
                 </div>
                 <div className="flex justify-between items-center text-xs">
-                  <span className="text-muted-foreground">Profit Factor:</span>
+                  <span className="text-muted-foreground">Net Profit Factor:</span>
                   <span className="font-mono font-semibold text-foreground">
                     {formatProfitFactor(lifecycle.profitFactor)}
                   </span>
@@ -1291,20 +1291,21 @@ export function PropChallengeDetail({ challengeId, onBack }: PropChallengeDetail
               <CardContent>
                 <div className="text-2xl font-bold font-mono text-foreground">{lifecycle.winRate ?? 0}%</div>
                 <div className="text-xs text-muted-foreground mt-1">
-                  {lifecycle.winCount ?? 0} wins / {lifecycle.tradeCount ?? 0} total trades
+                  {lifecycle.winCount ?? 0} wins / {(lifecycle.winCount ?? 0) + (lifecycle.lossCount ?? 0)} decisive
+                  {(lifecycle.breakevenCount ?? 0) > 0 ? ` (${lifecycle.breakevenCount} BE excl.)` : ""}
                 </div>
               </CardContent>
             </Card>
 
             <Card>
               <CardHeader className="pb-2">
-                <CardTitle className="text-xs font-mono uppercase text-muted-foreground">Profit Factor</CardTitle>
+                <CardTitle className="text-xs font-mono uppercase text-muted-foreground">Net Profit Factor</CardTitle>
               </CardHeader>
               <CardContent>
                 <div className="text-2xl font-bold font-mono text-foreground">
                   {formatProfitFactor(lifecycle.profitFactor)}
                 </div>
-                <div className="text-xs text-muted-foreground mt-1">Gross Win / Gross Loss ratio</div>
+                <div className="text-xs text-muted-foreground mt-1">Net Win / Net Loss ratio</div>
               </CardContent>
             </Card>
 

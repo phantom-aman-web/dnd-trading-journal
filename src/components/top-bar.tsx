@@ -90,7 +90,10 @@ export function TopBar({ onOpenMobileNav, onOpenShortcuts }: TopBarProps) {
   }
 
   return (
-    <header className="sticky top-0 z-30 h-14 border-b border-border bg-card/95 backdrop-blur-md flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 pt-safe">
+    <header
+      data-app-header="true"
+      className="sticky top-0 z-30 h-14 border-b border-border bg-card/95 backdrop-blur-md flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 pt-safe"
+    >
       <button
         className="md:hidden p-1 text-muted-foreground"
         onClick={onOpenMobileNav}

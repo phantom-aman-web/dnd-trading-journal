@@ -1,187 +1,583 @@
 {
-  "timestamp": "2026-11-17T08:08:16.285Z",
-  "totalSuites": 22,
-  "passedSuites": 21,
-  "failedSuites": 1,
-  "totalPass": 259,
-  "totalFail": 1,
-  "totalExpect": 1246,
+  "timestamp": "2026-11-29T19:08:39.660Z",
+  "mode": "offline",
+  "totalSuites": 56,
+  "ranSuites": 47,
+  "passedSuites": 47,
+  "failedSuites": 0,
+  "blockedSuites": 9,
+  "totalPass": 435,
+  "totalFail": 0,
+  "totalExpect": 2156,
   "suites": [
     {
+      "file": "src/lib/accounts-currency.test.ts",
+      "category": "offline",
+      "status": "PASS",
+      "ran": true,
+      "passCount": 7,
+      "failCount": 0,
+      "expectCount": 46,
+      "durationMs": 125
+    },
+    {
+      "file": "src/lib/analytics-honesty.test.ts",
+      "category": "offline",
+      "status": "PASS",
+      "ran": true,
+      "passCount": 6,
+      "failCount": 0,
+      "expectCount": 24,
+      "durationMs": 80
+    },
+    {
       "file": "src/lib/backup-safety.test.ts",
-      "pass": true,
+      "category": "offline",
+      "status": "PASS",
+      "ran": true,
       "passCount": 10,
       "failCount": 0,
       "expectCount": 39,
-      "durationMs": 53
-    },
-    {
-      "file": "src/lib/broker-csv-mappings.test.ts",
-      "pass": true,
-      "passCount": 35,
-      "failCount": 0,
-      "expectCount": 146,
-      "durationMs": 67
-    },
-    {
-      "file": "src/lib/checklist-adherence.test.ts",
-      "pass": true,
-      "passCount": 5,
-      "failCount": 0,
-      "expectCount": 34,
-      "durationMs": 44
-    },
-    {
-      "file": "src/lib/duration-analytics.test.ts",
-      "pass": true,
-      "passCount": 5,
-      "failCount": 0,
-      "expectCount": 29,
-      "durationMs": 52
-    },
-    {
-      "file": "src/lib/filter-presets.test.ts",
-      "pass": true,
-      "passCount": 4,
-      "failCount": 0,
-      "expectCount": 16,
-      "durationMs": 41
-    },
-    {
-      "file": "src/lib/financial-engine.test.ts",
-      "pass": true,
-      "passCount": 60,
-      "failCount": 0,
-      "expectCount": 135,
       "durationMs": 58
     },
     {
+      "file": "src/lib/behavioral-engine.test.ts",
+      "category": "offline",
+      "status": "PASS",
+      "ran": true,
+      "passCount": 6,
+      "failCount": 0,
+      "expectCount": 26,
+      "durationMs": 86
+    },
+    {
+      "file": "src/lib/broker-csv-mappings.test.ts",
+      "category": "offline",
+      "status": "PASS",
+      "ran": true,
+      "passCount": 35,
+      "failCount": 0,
+      "expectCount": 146,
+      "durationMs": 91
+    },
+    {
+      "file": "src/lib/checklist-adherence.test.ts",
+      "category": "offline",
+      "status": "PASS",
+      "ran": true,
+      "passCount": 5,
+      "failCount": 0,
+      "expectCount": 34,
+      "durationMs": 60
+    },
+    {
+      "file": "src/lib/confirm-dialog.test.ts",
+      "category": "offline",
+      "status": "PASS",
+      "ran": true,
+      "passCount": 2,
+      "failCount": 0,
+      "expectCount": 4,
+      "durationMs": 75
+    },
+    {
+      "file": "src/lib/duration-analytics.test.ts",
+      "category": "offline",
+      "status": "PASS",
+      "ran": true,
+      "passCount": 5,
+      "failCount": 0,
+      "expectCount": 29,
+      "durationMs": 112
+    },
+    {
+      "file": "src/lib/filter-presets.test.ts",
+      "category": "offline",
+      "status": "PASS",
+      "ran": true,
+      "passCount": 4,
+      "failCount": 0,
+      "expectCount": 16,
+      "durationMs": 76
+    },
+    {
+      "file": "src/lib/financial-engine.test.ts",
+      "category": "offline",
+      "status": "PASS",
+      "ran": true,
+      "passCount": 63,
+      "failCount": 0,
+      "expectCount": 155,
+      "durationMs": 114
+    },
+    {
       "file": "src/lib/global-search-domains.test.ts",
-      "pass": true,
+      "category": "offline",
+      "status": "PASS",
+      "ran": true,
       "passCount": 9,
       "failCount": 0,
       "expectCount": 28,
-      "durationMs": 40
+      "durationMs": 76
+    },
+    {
+      "file": "src/lib/import-and-sync.test.ts",
+      "category": "offline",
+      "status": "PASS",
+      "ran": true,
+      "passCount": 7,
+      "failCount": 0,
+      "expectCount": 36,
+      "durationMs": 388
     },
     {
       "file": "src/lib/instrument-catalog.test.ts",
-      "pass": true,
+      "category": "offline",
+      "status": "PASS",
+      "ran": true,
       "passCount": 10,
       "failCount": 0,
       "expectCount": 87,
-      "durationMs": 53
+      "durationMs": 60
     },
     {
-      "file": "src/lib/multi-user-isolation.test.ts",
-      "pass": true,
-      "passCount": 2,
+      "file": "src/lib/offline-sync.test.ts",
+      "category": "offline",
+      "status": "PASS",
+      "ran": true,
+      "passCount": 6,
       "failCount": 0,
-      "expectCount": 13,
-      "durationMs": 19665
+      "expectCount": 17,
+      "durationMs": 73
+    },
+    {
+      "file": "src/lib/onboarding-and-walkthrough.test.ts",
+      "category": "offline",
+      "status": "PASS",
+      "ran": true,
+      "passCount": 3,
+      "failCount": 0,
+      "expectCount": 23,
+      "durationMs": 154
+    },
+    {
+      "file": "src/lib/optimistic-mutations.test.ts",
+      "category": "offline",
+      "status": "PASS",
+      "ran": true,
+      "passCount": 7,
+      "failCount": 0,
+      "expectCount": 33,
+      "durationMs": 85
+    },
+    {
+      "file": "src/lib/optimistic.test.ts",
+      "category": "offline",
+      "status": "PASS",
+      "ran": true,
+      "passCount": 8,
+      "failCount": 0,
+      "expectCount": 28,
+      "durationMs": 57
     },
     {
       "file": "src/lib/phase1-4-acceptance-deep.test.ts",
-      "pass": true,
+      "category": "offline",
+      "status": "PASS",
+      "ran": true,
       "passCount": 11,
       "failCount": 0,
       "expectCount": 51,
-      "durationMs": 63
+      "durationMs": 58
     },
     {
       "file": "src/lib/phase1-hardening.test.ts",
-      "pass": true,
+      "category": "offline",
+      "status": "PASS",
+      "ran": true,
       "passCount": 12,
       "failCount": 0,
       "expectCount": 57,
-      "durationMs": 77
+      "durationMs": 73
     },
     {
       "file": "src/lib/phase2-workflow.test.ts",
-      "pass": true,
+      "category": "offline",
+      "status": "PASS",
+      "ran": true,
       "passCount": 17,
       "failCount": 0,
       "expectCount": 85,
-      "durationMs": 87
+      "durationMs": 73
     },
     {
       "file": "src/lib/phase3-analytics.test.ts",
-      "pass": true,
-      "passCount": 10,
+      "category": "offline",
+      "status": "PASS",
+      "ran": true,
+      "passCount": 11,
       "failCount": 0,
-      "expectCount": 153,
-      "durationMs": 116
+      "expectCount": 158,
+      "durationMs": 83
     },
     {
       "file": "src/lib/phase4-secondary-workflows.test.ts",
-      "pass": true,
+      "category": "offline",
+      "status": "PASS",
+      "ran": true,
       "passCount": 12,
       "failCount": 0,
       "expectCount": 51,
-      "durationMs": 140
+      "durationMs": 86
     },
     {
       "file": "src/lib/phase5-workspace-widgets.test.ts",
-      "pass": true,
+      "category": "offline",
+      "status": "PASS",
+      "ran": true,
       "passCount": 10,
       "failCount": 0,
       "expectCount": 128,
-      "durationMs": 113
+      "durationMs": 63
     },
     {
       "file": "src/lib/population.test.ts",
-      "pass": true,
+      "category": "offline",
+      "status": "PASS",
+      "ran": true,
       "passCount": 12,
       "failCount": 0,
       "expectCount": 49,
-      "durationMs": 93
-    },
-    {
-      "file": "src/lib/prop-firm-engine.test.ts",
-      "pass": true,
-      "passCount": 8,
-      "failCount": 0,
-      "expectCount": 30,
-      "durationMs": 97
-    },
-    {
-      "file": "src/lib/strategy-comparison.test.ts",
-      "pass": true,
-      "passCount": 5,
-      "failCount": 0,
-      "expectCount": 22,
-      "durationMs": 77
-    },
-    {
-      "file": "src/lib/strategy-management.test.ts",
-      "pass": true,
-      "passCount": 4,
-      "failCount": 0,
-      "expectCount": 24,
-      "durationMs": 95
-    },
-    {
-      "file": "src/lib/trade-idempotency.test.ts",
-      "pass": false,
-      "passCount": 7,
-      "failCount": 1,
-      "expectCount": 30,
-      "durationMs": 72386
-    },
-    {
-      "file": "src/lib/trades-filtering.test.ts",
-      "pass": true,
-      "passCount": 6,
-      "failCount": 0,
-      "expectCount": 13,
       "durationMs": 50
     },
     {
+      "file": "src/lib/prop-firm-engine.test.ts",
+      "category": "offline",
+      "status": "PASS",
+      "ran": true,
+      "passCount": 10,
+      "failCount": 0,
+      "expectCount": 46,
+      "durationMs": 53
+    },
+    {
+      "file": "src/lib/prop-lifecycle.test.ts",
+      "category": "offline",
+      "status": "PASS",
+      "ran": true,
+      "passCount": 27,
+      "failCount": 0,
+      "expectCount": 146,
+      "durationMs": 106
+    },
+    {
+      "file": "src/lib/prop-phase-isolation.test.ts",
+      "category": "offline",
+      "status": "PASS",
+      "ran": true,
+      "passCount": 6,
+      "failCount": 0,
+      "expectCount": 40,
+      "durationMs": 66
+    },
+    {
+      "file": "src/lib/prop-simulator.test.ts",
+      "category": "offline",
+      "status": "PASS",
+      "ran": true,
+      "passCount": 11,
+      "failCount": 0,
+      "expectCount": 41,
+      "durationMs": 137
+    },
+    {
+      "file": "src/lib/refresh-stability.test.ts",
+      "category": "offline",
+      "status": "PASS",
+      "ran": true,
+      "passCount": 3,
+      "failCount": 0,
+      "expectCount": 27,
+      "durationMs": 45
+    },
+    {
+      "file": "src/lib/report-builder-formatting.test.ts",
+      "category": "offline",
+      "status": "PASS",
+      "ran": true,
+      "passCount": 3,
+      "failCount": 0,
+      "expectCount": 22,
+      "durationMs": 48
+    },
+    {
+      "file": "src/lib/strategy-comparison.test.ts",
+      "category": "offline",
+      "status": "PASS",
+      "ran": true,
+      "passCount": 5,
+      "failCount": 0,
+      "expectCount": 22,
+      "durationMs": 39
+    },
+    {
+      "file": "src/lib/strategy-custom-fields.test.ts",
+      "category": "offline",
+      "status": "PASS",
+      "ran": true,
+      "passCount": 2,
+      "failCount": 0,
+      "expectCount": 24,
+      "durationMs": 40
+    },
+    {
+      "file": "src/lib/strategy-management.test.ts",
+      "category": "offline",
+      "status": "PASS",
+      "ran": true,
+      "passCount": 8,
+      "failCount": 0,
+      "expectCount": 55,
+      "durationMs": 57
+    },
+    {
+      "file": "src/lib/terminal-theme.test.ts",
+      "category": "offline",
+      "status": "PASS",
+      "ran": true,
+      "passCount": 2,
+      "failCount": 0,
+      "expectCount": 23,
+      "durationMs": 79
+    },
+    {
+      "file": "src/lib/test-db-guard.test.ts",
+      "category": "offline",
+      "status": "PASS",
+      "ran": true,
+      "passCount": 8,
+      "failCount": 0,
+      "expectCount": 28,
+      "durationMs": 52
+    },
+    {
+      "file": "src/lib/trade-form-risk.test.ts",
+      "category": "offline",
+      "status": "PASS",
+      "ran": true,
+      "passCount": 4,
+      "failCount": 0,
+      "expectCount": 19,
+      "durationMs": 55
+    },
+    {
+      "file": "src/lib/trades-filtering.test.ts",
+      "category": "offline",
+      "status": "PASS",
+      "ran": true,
+      "passCount": 6,
+      "failCount": 0,
+      "expectCount": 13,
+      "durationMs": 70
+    },
+    {
+      "file": "src/lib/trades-log-tabs.test.ts",
+      "category": "offline",
+      "status": "PASS",
+      "ran": true,
+      "passCount": 2,
+      "failCount": 0,
+      "expectCount": 9,
+      "durationMs": 56
+    },
+    {
       "file": "src/lib/trades-pagination-search.test.ts",
-      "pass": true,
+      "category": "offline",
+      "status": "PASS",
+      "ran": true,
       "passCount": 5,
       "failCount": 0,
       "expectCount": 26,
-      "durationMs": 49
+      "durationMs": 62
+    },
+    {
+      "file": "src/lib/watchlist-outcomes.test.ts",
+      "category": "offline",
+      "status": "PASS",
+      "ran": true,
+      "passCount": 2,
+      "failCount": 0,
+      "expectCount": 12,
+      "durationMs": 65
+    },
+    {
+      "file": "src/lib/xlsx-importer.test.ts",
+      "category": "offline",
+      "status": "PASS",
+      "ran": true,
+      "passCount": 3,
+      "failCount": 0,
+      "expectCount": 24,
+      "durationMs": 271
+    },
+    {
+      "file": "src/lib/telegram/advanced-templates.test.ts",
+      "category": "offline",
+      "status": "PASS",
+      "ran": true,
+      "passCount": 4,
+      "failCount": 0,
+      "expectCount": 43,
+      "durationMs": 57
+    },
+    {
+      "file": "src/lib/telegram/encryption.test.ts",
+      "category": "offline",
+      "status": "PASS",
+      "ran": true,
+      "passCount": 7,
+      "failCount": 0,
+      "expectCount": 16,
+      "durationMs": 525
+    },
+    {
+      "file": "src/lib/telegram/formatter.test.ts",
+      "category": "offline",
+      "status": "PASS",
+      "ran": true,
+      "passCount": 8,
+      "failCount": 0,
+      "expectCount": 43,
+      "durationMs": 68
+    },
+    {
+      "file": "src/lib/telegram/multi-image-publishing.test.ts",
+      "category": "offline",
+      "status": "PASS",
+      "ran": true,
+      "passCount": 3,
+      "failCount": 0,
+      "expectCount": 18,
+      "durationMs": 236
+    },
+    {
+      "file": "src/lib/telegram/telegram-integration.test.ts",
+      "category": "offline",
+      "status": "PASS",
+      "ran": true,
+      "passCount": 22,
+      "failCount": 0,
+      "expectCount": 87,
+      "durationMs": 471
+    },
+    {
+      "file": "src/lib/telegram/worker-auth.test.ts",
+      "category": "offline",
+      "status": "PASS",
+      "ran": true,
+      "passCount": 6,
+      "failCount": 0,
+      "expectCount": 22,
+      "durationMs": 6988
+    },
+    {
+      "file": "src/lib/economic-calendar-json.test.ts",
+      "category": "db-dependent",
+      "status": "BLOCKED",
+      "ran": false,
+      "passCount": 0,
+      "failCount": 0,
+      "expectCount": 0,
+      "durationMs": 0,
+      "reason": "Skipped DB-dependent suites (--offline mode requested)."
+    },
+    {
+      "file": "src/lib/economic-calendar-weekly-bulk.test.ts",
+      "category": "db-dependent",
+      "status": "BLOCKED",
+      "ran": false,
+      "passCount": 0,
+      "failCount": 0,
+      "expectCount": 0,
+      "durationMs": 0,
+      "reason": "Skipped DB-dependent suites (--offline mode requested)."
+    },
+    {
+      "file": "src/lib/multi-user-isolation.test.ts",
+      "category": "db-dependent",
+      "status": "BLOCKED",
+      "ran": false,
+      "passCount": 0,
+      "failCount": 0,
+      "expectCount": 0,
+      "durationMs": 0,
+      "reason": "Skipped DB-dependent suites (--offline mode requested)."
+    },
+    {
+      "file": "src/lib/trade-idempotency.test.ts",
+      "category": "db-dependent",
+      "status": "BLOCKED",
+      "ran": false,
+      "passCount": 0,
+      "failCount": 0,
+      "expectCount": 0,
+      "durationMs": 0,
+      "reason": "Skipped DB-dependent suites (--offline mode requested)."
+    },
+    {
+      "file": "src/lib/user-data-deletion.test.ts",
+      "category": "db-dependent",
+      "status": "BLOCKED",
+      "ran": false,
+      "passCount": 0,
+      "failCount": 0,
+      "expectCount": 0,
+      "durationMs": 0,
+      "reason": "Skipped DB-dependent suites (--offline mode requested)."
+    },
+    {
+      "file": "src/lib/telegram/custom-composer.test.ts",
+      "category": "db-dependent",
+      "status": "BLOCKED",
+      "ran": false,
+      "passCount": 0,
+      "failCount": 0,
+      "expectCount": 0,
+      "durationMs": 0,
+      "reason": "Skipped DB-dependent suites (--offline mode requested)."
+    },
+    {
+      "file": "src/lib/telegram/news-alert-scheduler.test.ts",
+      "category": "db-dependent",
+      "status": "BLOCKED",
+      "ran": false,
+      "passCount": 0,
+      "failCount": 0,
+      "expectCount": 0,
+      "durationMs": 0,
+      "reason": "Skipped DB-dependent suites (--offline mode requested)."
+    },
+    {
+      "file": "src/lib/telegram/realworld-multi-image.test.ts",
+      "category": "db-dependent",
+      "status": "BLOCKED",
+      "ran": false,
+      "passCount": 0,
+      "failCount": 0,
+      "expectCount": 0,
+      "durationMs": 0,
+      "reason": "Skipped DB-dependent suites (--offline mode requested)."
+    },
+    {
+      "file": "src/lib/telegram/webhook.test.ts",
+      "category": "db-dependent",
+      "status": "BLOCKED",
+      "ran": false,
+      "passCount": 0,
+      "failCount": 0,
+      "expectCount": 0,
+      "durationMs": 0,
+      "reason": "Skipped DB-dependent suites (--offline mode requested)."
     }
   ]
 }

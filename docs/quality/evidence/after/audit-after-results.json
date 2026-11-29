@@ -1,0 +1,236 @@
+{
+  "timestamp": "2026-11-29T14:15:23.730Z",
+  "summary": {
+    "nordic": 0,
+    "terminal": 0,
+    "institutional": 0
+  },
+  "landingHeaderCheck": {
+    "headerBg": "lab(3.09426 0.884637 -7.64577 / 0.7)",
+    "logoColor": "rgb(255, 255, 255)"
+  },
+  "landingMobileOverflow": false,
+  "dashboardMobileOverflow": false,
+  "floatingWidgetsInfo": {
+    "foundDockBtn": true,
+    "headerBtnsCount": 9,
+    "titles": [
+      "Open menu",
+      "All Accounts (1)",
+      "Open Command Palette (⌘K or /)",
+      "Open Command Palette (⌘K or /)",
+      "New York market clock",
+      "Offline Mode & Synchronization Status",
+      "Toggle Multi-Panel Workspace (Pro Mode)",
+      "Floating Mini Widgets Manager",
+      "Q"
+    ]
+  },
+  "riskCalcTest": {
+    "rendered": false,
+    "hasExactRaw": true
+  },
+  "settingsPatchStatus": null,
+  "localAfterClick": "terminal",
+  "persistedThemeAfterReload": "terminal",
+  "crossSurfaceChecks": {
+    "dashboard": {
+      "has1845": true,
+      "has556": true,
+      "has67": true,
+      "has000Only": false
+    },
+    "calendar": {
+      "has1845": true,
+      "has556": false,
+      "has67": false,
+      "has000Only": false
+    },
+    "analytics": {
+      "has1845": true,
+      "has556": true,
+      "has67": true,
+      "has000Only": false
+    },
+    "setups": {
+      "has1845": false,
+      "has556": false,
+      "has67": false,
+      "has000Only": false
+    },
+    "accounts": {
+      "has1845": true,
+      "has556": false,
+      "has67": true,
+      "has000Only": false
+    },
+    "propChallenges": {
+      "has1845": true,
+      "has556": true,
+      "has67": false,
+      "has000Only": false
+    }
+  },
+  "themeMatrix": {
+    "nordic": {
+      "dashboard": {
+        "failureCount": 0,
+        "failures": []
+      },
+      "tradesLog": {
+        "failureCount": 0,
+        "failures": []
+      },
+      "calendar": {
+        "failureCount": 0,
+        "failures": []
+      },
+      "analytics": {
+        "failureCount": 0,
+        "failures": []
+      },
+      "setups": {
+        "failureCount": 0,
+        "failures": []
+      },
+      "accounts": {
+        "failureCount": 0,
+        "failures": []
+      },
+      "propChallenges": {
+        "failureCount": 0,
+        "failures": []
+      },
+      "riskCalculator": {
+        "failureCount": 0,
+        "failures": []
+      },
+      "tradingTodo": {
+        "failureCount": 0,
+        "failures": []
+      },
+      "settings": {
+        "failureCount": 0,
+        "failures": []
+      },
+      "archived": {
+        "failureCount": 0,
+        "failures": []
+      },
+      "backup": {
+        "failureCount": 0,
+        "failures": []
+      }
+    },
+    "terminal": {
+      "dashboard": {
+        "failureCount": 0,
+        "failures": []
+      },
+      "tradesLog": {
+        "failureCount": 0,
+        "failures": []
+      },
+      "calendar": {
+        "failureCount": 0,
+        "failures": []
+      },
+      "analytics": {
+        "failureCount": 0,
+        "failures": []
+      },
+      "setups": {
+        "failureCount": 0,
+        "failures": []
+      },
+      "accounts": {
+        "failureCount": 0,
+        "failures": []
+      },
+      "propChallenges": {
+        "failureCount": 0,
+        "failures": []
+      },
+      "riskCalculator": {
+        "failureCount": 0,
+        "failures": []
+      },
+      "tradingTodo": {
+        "failureCount": 0,
+        "failures": []
+      },
+      "settings": {
+        "failureCount": 0,
+        "failures": []
+      },
+      "archived": {
+        "failureCount": 0,
+        "failures": []
+      },
+      "backup": {
+        "failureCount": 0,
+        "failures": []
+      }
+    },
+    "institutional": {
+      "dashboard": {
+        "failureCount": 0,
+        "failures": []
+      },
+      "tradesLog": {
+        "failureCount": 0,
+        "failures": []
+      },
+      "calendar": {
+        "failureCount": 0,
+        "failures": []
+      },
+      "analytics": {
+        "failureCount": 0,
+        "failures": []
+      },
+      "setups": {
+        "failureCount": 0,
+        "failures": []
+      },
+      "accounts": {
+        "failureCount": 0,
+        "failures": []
+      },
+      "propChallenges": {
+        "failureCount": 0,
+        "failures": []
+      },
+      "riskCalculator": {
+        "failureCount": 0,
+        "failures": []
+      },
+      "tradingTodo": {
+        "failureCount": 0,
+        "failures": []
+      },
+      "settings": {
+        "failureCount": 0,
+        "failures": []
+      },
+      "archived": {
+        "failureCount": 0,
+        "failures": []
+      },
+      "backup": {
+        "failureCount": 0,
+        "failures": []
+      }
+    }
+  },
+  "consoleErrors": [
+    "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+  ],
+  "pageErrors": [],
+  "failedRequests": [
+    {
+      "url": "http://localhost:3000/api/auth",
+      "status": 401
+    }
+  ]
+}

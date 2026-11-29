@@ -206,7 +206,8 @@ export async function GET(req: Request) {
       dictionary,
     });
   } catch (err: any) {
-    if (err.message === "UNAUTHENTICATED") {
+    const errMsg = String(err?.message ?? "").toUpperCase();
+    if (errMsg === "UNAUTHORIZED" || errMsg === "UNAUTHENTICATED") {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
     return NextResponse.json(

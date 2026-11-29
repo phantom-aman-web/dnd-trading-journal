@@ -58,27 +58,39 @@ interface TradingAccount {
 export function RiskCalculatorView() {
   const { navigate } = useNav();
 
-  // Fetch user accounts
-  const { data: accounts = [] } = useQuery<TradingAccount[]>({
+  // Fetch user accounts (defensively normalized whether cache holds T[] or { items: T[] })
+  const { data: accountsData } = useQuery<any>({
     queryKey: ["accounts"],
     queryFn: async () => {
       const res = await fetch("/api/accounts", { cache: "no-store" });
       if (!res.ok) return [];
       const json = await res.json();
-      return Array.isArray(json) ? json : json.items ?? [];
+      const arr = Array.isArray(json) ? json : (json?.items ?? json?.accounts ?? []);
+      return Array.isArray(arr) ? arr : [];
     },
   });
+  const accounts: TradingAccount[] = useMemo(() => {
+    if (Array.isArray(accountsData)) return accountsData;
+    const nested = accountsData?.items ?? accountsData?.accounts;
+    return Array.isArray(nested) ? nested : [];
+  }, [accountsData]);
 
   // Fetch prop challenges to check if selected account is in an active evaluation
-  const { data: propChallenges = [] } = useQuery<any[]>({
+  const { data: propChallengesData } = useQuery<any>({
     queryKey: ["prop-challenges"],
     queryFn: async () => {
       const res = await fetch("/api/prop-challenges", { cache: "no-store" });
       if (!res.ok) return [];
       const json = await res.json();
-      return Array.isArray(json) ? json : json.items ?? [];
+      const arr = Array.isArray(json) ? json : (json?.items ?? json?.challenges ?? []);
+      return Array.isArray(arr) ? arr : [];
     },
   });
+  const propChallenges: any[] = useMemo(() => {
+    if (Array.isArray(propChallengesData)) return propChallengesData;
+    const nested = propChallengesData?.items ?? propChallengesData?.challenges;
+    return Array.isArray(nested) ? nested : [];
+  }, [propChallengesData]);
 
   // State
   const [selectedAccountId, setSelectedAccountId] = useState<string>("");

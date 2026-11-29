@@ -252,7 +252,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
           {!sidebarCollapsed && (
             <div className="flex items-center justify-between w-full">
               <span>Collapse</span>
-              <kbd className="text-[10px] font-mono text-sidebar-foreground/50">[</kbd>
+              <kbd className="text-[10px] font-mono text-sidebar-foreground/85">[</kbd>
             </div>
           )}
         </button>

@@ -675,7 +675,7 @@ function OverallMetrics({
           icon={Target}
         />
         <BigMetric
-          label="Profit Factor"
+          label="Net Profit Factor"
           value={pf != null ? pf.toFixed(2) : "N/A"}
           tone={pf != null && pf >= 1 ? "profit" : "loss"}
           icon={Activity}

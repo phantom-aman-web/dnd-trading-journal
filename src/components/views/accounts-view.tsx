@@ -87,9 +87,9 @@ const CURRENCIES = ["USD", "EUR", "GBP", "JPY", "AUD", "CAD", "CHF", "NZD"];
 function typeBadgeClasses(type: string): string {
   switch (type) {
     case "personal":
-      return "bg-primary/15 text-blue-700";
+      return "bg-primary/15 text-primary";
     case "prop":
-      return "bg-primary/15 text-purple-700";
+      return "bg-purple-500/15 text-purple-700 dark:text-purple-300";
     case "funded":
       return "bg-profit/15 text-profit";
     case "demo":
@@ -471,7 +471,7 @@ export function AccountsView() {
                         {ACCOUNT_TYPE_LABELS[a.accountType] ?? a.accountType}
                       </span>
                       {a.isDefault && (
-                        <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wide bg-slate-900 text-primary-foreground">
+                        <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wide bg-primary text-primary-foreground">
                           Default
                         </span>
                       )}

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { METRIC_DEFINITIONS } from "@/lib/metric-definitions";
+import { computeAggregateMetrics, type TradeMetricRow } from "@/lib/financial-engine";
 import { evaluateDataQuality, type ScannableTradeRecord } from "@/lib/data-quality-engine";
 import { computeDrawdownAnalytics, type TradeDrawdownInput } from "@/lib/drawdown-analytics-engine";
 
@@ -265,5 +266,24 @@ describe("Phase 3: Drawdown & Equity Analytics Engine (§ C5)", () => {
     expect(result.normalizedLossDistribution?.length).toBe(4);
     const n1 = result.normalizedLossDistribution?.find((nb) => nb.bracket === "< 0.5% Capital");
     expect(n1?.count).toBe(1); // -$40 on $10,000 is 0.4% (< 0.5%)
+  });
+
+  it("DEF-008: defines Profit Factor consistently as Net Profit Factor matching Net P&L formula", () => {
+    const pfDef = METRIC_DEFINITIONS.profitFactor;
+    expect(pfDef.name).toBe("Net Profit Factor");
+    expect(pfDef.shortLabel).toBe("Net Profit Factor");
+    expect(pfDef.formula).toBe("Net Profits / |Net Losses|");
+    expect(pfDef.formula.toLowerCase()).not.toContain("gross profits");
+
+    // Verify computeAggregateMetrics calculates Net Profit Factor (after fees), not Gross Profit Factor:
+    // Win: gross +$800, net +$780; Win 2: gross +$1500, net +$1470; Loss: gross -$400, net -$405.
+    // Net PF = (780 + 1470) / 405 = 2250 / 405 = 5.555556 (5.56), NOT pre-fee 2300 / 400 = 5.75.
+    const rows: TradeMetricRow[] = [
+      { id: "1", netPnlCents: 78000, grossPnlCents: 80000, actualR: "1.95", status: "closed", outcome: "win", entryTime: "2026-11-20T08:00:00Z", exitTime: "2026-11-20T10:30:00Z", instrumentSymbol: "EURUSD", direction: "long" },
+      { id: "2", netPnlCents: 147000, grossPnlCents: 150000, actualR: "2.94", status: "closed", outcome: "win", entryTime: "2026-11-22T13:30:00Z", exitTime: "2026-11-22T15:00:00Z", instrumentSymbol: "XAUUSD", direction: "short" },
+      { id: "3", netPnlCents: -40500, grossPnlCents: -40000, actualR: "-1.01", status: "closed", outcome: "loss", entryTime: "2026-11-25T14:30:00Z", exitTime: "2026-11-25T14:45:00Z", instrumentSymbol: "NQ", direction: "long" },
+    ];
+    const agg = computeAggregateMetrics(rows, 10_000_000);
+    expect(agg.profitFactor).toBe("5.555556");
   });
 });

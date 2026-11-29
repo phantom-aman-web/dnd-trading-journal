@@ -198,5 +198,65 @@ describe("Prop Firm Challenge Engine", () => {
     const cycleSummer2 = getTradingCycleKey(afterResetSummer, "America/New_York", 17);
     expect(cycleSummer1).not.toBe(cycleSummer2);
   });
+
+  test("PROP-9 (DEF-009): Win rate excludes breakevens, open trades, planned/draft/cancelled, and out-of-range trades", () => {
+    const windowConfig: PropChallengeConfig = {
+      ...baseConfig,
+      startDate: "2026-01-01T00:00:00Z",
+      endDate: "2026-01-31T23:59:59Z",
+    };
+
+    const trades: TradeForChallenge[] = [
+      // 2 Wins
+      { id: "w1", netPnlCents: 200_000, entryTime: "2026-01-02T10:00:00Z", exitTime: "2026-01-02T12:00:00Z", status: "closed" },
+      { id: "w2", netPnlCents: 100_000, entryTime: "2026-01-03T10:00:00Z", exitTime: "2026-01-03T12:00:00Z", status: "win" },
+      // 1 Loss
+      { id: "l1", netPnlCents: -100_000, entryTime: "2026-01-04T10:00:00Z", exitTime: "2026-01-04T12:00:00Z", status: "loss" },
+      // 2 Breakevens (must increment breakevenCount & tradeCount, but MUST NOT dilute winRate)
+      { id: "be1", netPnlCents: 0, entryTime: "2026-01-05T10:00:00Z", exitTime: "2026-01-05T12:00:00Z", status: "closed" },
+      { id: "be2", netPnlCents: 0, entryTime: "2026-01-06T10:00:00Z", exitTime: "2026-01-06T12:00:00Z", status: "breakeven" },
+      // Open trade, Draft, Planned, Cancelled, Synthetic (all MUST be excluded)
+      { id: "open1", netPnlCents: 0, entryTime: "2026-01-07T10:00:00Z", exitTime: null, status: "open" },
+      { id: "draft1", netPnlCents: 500_000, entryTime: "2026-01-08T10:00:00Z", exitTime: "2026-01-08T12:00:00Z", status: "closed", isDraft: true },
+      { id: "plan1", netPnlCents: 500_000, entryTime: "2026-01-09T10:00:00Z", exitTime: "2026-01-09T12:00:00Z", status: "planned" },
+      { id: "cancel1", netPnlCents: -300_000, entryTime: "2026-01-10T10:00:00Z", exitTime: "2026-01-10T12:00:00Z", status: "cancelled" },
+      { id: "synth1", netPnlCents: 900_000, entryTime: "2026-01-11T10:00:00Z", exitTime: "2026-01-11T12:00:00Z", status: "closed", tagsJson: '["synthetic_sample"]' },
+      // Outside startDate / endDate range (MUST be excluded)
+      { id: "before1", netPnlCents: 500_000, entryTime: "2025-12-31T10:00:00Z", exitTime: "2025-12-31T12:00:00Z", status: "closed" },
+      { id: "after1", netPnlCents: -500_000, entryTime: "2026-02-01T10:00:00Z", exitTime: "2026-02-01T12:00:00Z", status: "closed" },
+    ];
+
+    const m = evaluatePropChallenge(windowConfig, trades, new Date("2026-01-15T12:00:00Z"));
+    expect(m.tradeCount).toBe(5);
+    expect(m.winCount).toBe(2);
+    expect(m.lossCount).toBe(1);
+    expect(m.breakevenCount).toBe(2);
+    // Win rate = 2 / (2 + 1) = 66.7% (NOT 2 / 5 = 40.0%)
+    expect(m.winRate).toBe(66.7);
+    expect(m.netProfitCents).toBe(200_000); // $200k + $100k - $100k = +$2,000
+    expect(m.profitFactor).toBe(3); // $300k / $100k = 3.00
+  });
+
+  test("PROP-10 (DEF-009): Empty and all-breakeven datasets return 0 winRate and null profitFactor", () => {
+    const emptyMetrics = evaluatePropChallenge(baseConfig, [], new Date("2026-01-10T12:00:00Z"));
+    expect(emptyMetrics.tradeCount).toBe(0);
+    expect(emptyMetrics.winRate).toBe(0);
+    expect(emptyMetrics.profitFactor).toBeNull();
+
+    const beOnlyMetrics = evaluatePropChallenge(
+      baseConfig,
+      [
+        { id: "be1", netPnlCents: 0, entryTime: "2026-01-02T10:00:00Z", exitTime: "2026-01-02T12:00:00Z", status: "closed" },
+        { id: "open1", netPnlCents: 100_000, entryTime: "2026-01-03T10:00:00Z", exitTime: null, status: "open" },
+      ],
+      new Date("2026-01-10T12:00:00Z")
+    );
+    expect(beOnlyMetrics.tradeCount).toBe(1);
+    expect(beOnlyMetrics.breakevenCount).toBe(1);
+    expect(beOnlyMetrics.winCount).toBe(0);
+    expect(beOnlyMetrics.lossCount).toBe(0);
+    expect(beOnlyMetrics.winRate).toBe(0);
+    expect(beOnlyMetrics.profitFactor).toBeNull();
+  });
 });
 

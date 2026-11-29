@@ -236,9 +236,9 @@ export function StrategyVersionComparisonModal({
                 </div>
               </div>
 
-              {/* Profit Factor */}
+              {/* Net Profit Factor */}
               <div className="p-3 bg-card rounded-lg border border-border space-y-1">
-                <div className="text-[11px] font-medium text-muted-foreground">Profit Factor</div>
+                <div className="text-[11px] font-medium text-muted-foreground">Net Profit Factor</div>
                 <div className="flex items-baseline justify-between">
                   <span className="text-lg font-bold">
                     {v1?.metrics.profitFactor ? parseFloat(v1.metrics.profitFactor).toFixed(2) : "—"} →{" "}

@@ -12,6 +12,7 @@ import {
   groupBy,
   generateInsights,
   safeParsePsychTags,
+  normalizeTradeOutcome,
 } from "@/lib/financial-engine";
 import { isSyntheticSampleTrade } from "@/lib/prop-firm-engine";
 
@@ -38,25 +39,32 @@ async function loadTrades(userId: string, from?: Date, to?: Date, accountId?: st
     orderBy: { exitTime: "asc" },
   });
   const trades = rawTrades.filter((t) => !isSyntheticSampleTrade(t));
-  return trades.map((t): TradeMetricRow => ({
-    id: t.id,
-    netPnlCents: t.netPnlCents,
-    grossPnlCents: t.grossPnlCents,
-    actualR: t.actualR,
-    status: (["win","loss","breakeven"].includes(t.status) ? "closed" : t.status) as any,
-    outcome: t.status as any,
-    direction: t.direction,
-    entryTime: t.entryTime ? t.entryTime.toISOString() : null,
-    exitTime: t.exitTime ? t.exitTime.toISOString() : null,
-    setupGrade: t.setupGrade,
-    instrumentSymbol: t.instrumentSymbol,
-    session: t.session,
-    strategyId: t.strategyId,
-    strategyVersionId: t.strategyVersionId,
-    behaviorFlags: safeParseArr(t.behaviorFlagsJson),
-    psychTags: safeParsePsychTags(t.psychBeforeJson),
-    ruleCompliant: !(safeParseArr(t.behaviorFlagsJson).length > 0),
-  }));
+  return trades.map((t): TradeMetricRow => {
+    const norm = normalizeTradeOutcome({
+      status: t.status,
+      netPnlCents: t.netPnlCents,
+      isDraft: t.isDraft,
+    });
+    return {
+      id: t.id,
+      netPnlCents: t.netPnlCents,
+      grossPnlCents: t.grossPnlCents,
+      actualR: t.actualR,
+      status: norm.status,
+      outcome: norm.outcome as any,
+      direction: t.direction,
+      entryTime: t.entryTime ? t.entryTime.toISOString() : null,
+      exitTime: t.exitTime ? t.exitTime.toISOString() : null,
+      setupGrade: t.setupGrade,
+      instrumentSymbol: t.instrumentSymbol,
+      session: t.session,
+      strategyId: t.strategyId,
+      strategyVersionId: t.strategyVersionId,
+      behaviorFlags: safeParseArr(t.behaviorFlagsJson),
+      psychTags: safeParsePsychTags(t.psychBeforeJson),
+      ruleCompliant: !(safeParseArr(t.behaviorFlagsJson).length > 0),
+    };
+  });
 }
 
 function safeParseArr(json: string | null): string[] {

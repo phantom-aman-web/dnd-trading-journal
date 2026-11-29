@@ -364,14 +364,14 @@ export function StrategyDetailView({ strategyId, onBack }: StrategyDetailViewPro
               </div>
             </div>
 
-            {/* Profit Factor */}
+            {/* Net Profit Factor */}
             <div className="p-3.5 bg-card rounded-xl border border-border shadow-sm space-y-1">
-              <div className="text-muted-foreground font-medium">Profit Factor</div>
+              <div className="text-muted-foreground font-medium">Net Profit Factor</div>
               <div className="text-2xl font-bold text-foreground">
                 {aggregate.profitFactor ? parseFloat(aggregate.profitFactor).toFixed(2) : "—"}
               </div>
               <div className="text-[11px] text-muted-foreground">
-                Gross Win / Gross Loss
+                Net Win / Net Loss
               </div>
             </div>
 

@@ -1,13 +1,18 @@
-import { describe, it, expect, beforeEach, afterEach } from "bun:test";
+import { describe, it, expect, beforeAll, beforeEach, afterEach } from "bun:test";
 import { resolveWebhookBaseUrl, ensureWebhookRegistered } from "./bot-api";
 import { POST, GET } from "@/app/api/telegram/webhook/route";
 import { GET as getLinkToken, POST as postLinkToken } from "@/app/api/telegram/link-token/route";
 import { db } from "@/lib/db";
+import { assertIsolatedTestDatabase } from "@/lib/test-db-guard";
 import { NextRequest } from "next/server";
 import crypto from "crypto";
 
 describe("Telegram Inbound Webhook & Private Chat Linking Tests", () => {
   const origEnv = { ...process.env };
+
+  beforeAll(async () => {
+    await assertIsolatedTestDatabase(db);
+  });
 
   beforeEach(() => {
     process.env = { ...origEnv };

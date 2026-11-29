@@ -168,7 +168,7 @@ export function ProcessOutcomeTab({ data, isLoading }: ProcessOutcomeTabProps) {
                   <div className="font-bold text-foreground">{formatR(quadrants.disciplinedWin.avgR)}</div>
                 </div>
                 <div>
-                  <div className="text-[10px] text-muted-foreground">Profit Factor</div>
+                  <div className="text-[10px] text-muted-foreground">Net Profit Factor</div>
                   <div className="font-bold text-foreground">{formatProfitFactor(quadrants.disciplinedWin.profitFactor)}</div>
                 </div>
               </div>
@@ -210,7 +210,7 @@ export function ProcessOutcomeTab({ data, isLoading }: ProcessOutcomeTabProps) {
                   <div className="font-bold text-foreground">{formatR(quadrants.luckyWin.avgR)}</div>
                 </div>
                 <div>
-                  <div className="text-[10px] text-muted-foreground">Profit Factor</div>
+                  <div className="text-[10px] text-muted-foreground">Net Profit Factor</div>
                   <div className="font-bold text-foreground">{formatProfitFactor(quadrants.luckyWin.profitFactor)}</div>
                 </div>
               </div>

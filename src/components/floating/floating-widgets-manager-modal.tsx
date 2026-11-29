@@ -72,31 +72,31 @@ export function FloatingWidgetsManagerModal({ onClose }: { onClose: () => void }
   const visibleCount = widgets.filter((w) => w.visible).length;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-background/80 backdrop-blur-xs select-none">
-      <Card className="bg-card border border-border shadow-2xl rounded-2xl w-full max-w-xl overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-background/80 backdrop-blur-xs select-none">
+      <Card className="bg-card border border-border shadow-2xl rounded-2xl w-full max-w-xl max-h-[90vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150">
         {/* Header */}
-        <div className="h-12 px-4 border-b border-border flex items-center justify-between bg-muted/30">
-          <div className="flex items-center gap-2">
-            <div className="h-7 w-7 rounded-lg bg-primary/10 border border-primary/20 flex items-center justify-center text-primary">
+        <div className="h-12 px-4 border-b border-border flex items-center justify-between bg-muted/30 shrink-0">
+          <div className="flex items-center gap-2 min-w-0">
+            <div className="h-7 w-7 rounded-lg bg-primary/10 border border-primary/20 flex items-center justify-center text-primary shrink-0">
               <Sliders className="h-4 w-4" />
             </div>
-            <div>
-              <h2 className="text-sm font-bold font-jakarta text-foreground">Floating Mini Widgets</h2>
-              <p className="text-[10px] text-muted-foreground">
+            <div className="min-w-0">
+              <h2 className="text-sm font-bold font-jakarta text-foreground truncate">Floating Mini Widgets</h2>
+              <p className="text-[10px] text-muted-foreground truncate">
                 {visibleCount} of {widgets.length} widgets active on workspace
               </p>
             </div>
           </div>
 
-          <Button variant="ghost" size="sm" onClick={onClose} className="h-8 w-8 p-0">
+          <Button variant="ghost" size="sm" onClick={onClose} className="h-8 w-8 p-0 shrink-0">
             <X className="h-4 w-4" />
           </Button>
         </div>
 
         {/* Toolbar: Search & Category Filter */}
-        <div className="p-3 border-b border-border bg-muted/10 space-y-2">
-          <div className="flex items-center gap-2">
-            <div className="relative flex-1">
+        <div className="p-3 border-b border-border bg-muted/10 space-y-2 shrink-0">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+            <div className="relative flex-1 min-w-0">
               <Search className="h-3.5 w-3.5 absolute left-2.5 top-2.5 text-muted-foreground" />
               <Input
                 value={search}
@@ -109,7 +109,7 @@ export function FloatingWidgetsManagerModal({ onClose }: { onClose: () => void }
             <select
               value={selectedCategory}
               onChange={(e) => setSelectedCategory(e.target.value)}
-              className="h-8 px-2 rounded-md bg-muted/50 border border-border text-xs text-foreground focus:outline-hidden"
+              className="h-8 w-full sm:w-auto px-2 rounded-md bg-muted/50 border border-border text-xs text-foreground focus:outline-hidden"
             >
               <option value="all">All Categories</option>
               <option value="risk">Risk Management</option>
@@ -120,13 +120,13 @@ export function FloatingWidgetsManagerModal({ onClose }: { onClose: () => void }
           </div>
 
           {/* Quick Layout Actions */}
-          <div className="flex items-center justify-between text-[11px] pt-1">
-            <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] pt-1">
+            <div className="flex flex-wrap items-center gap-1.5 min-w-0">
               <Button
                 variant="outline"
                 size="sm"
                 onClick={repositionAll}
-                className="h-6 text-[10px] px-2 gap-1"
+                className="h-6 text-[10px] px-2 gap-1 shrink-0"
                 title="Arrange all open widgets neatly across the screen"
               >
                 <Grid2X2 className="h-2.5 w-2.5" />
@@ -136,7 +136,7 @@ export function FloatingWidgetsManagerModal({ onClose }: { onClose: () => void }
                 variant="outline"
                 size="sm"
                 onClick={minimizeAll}
-                className="h-6 text-[10px] px-2 gap-1"
+                className="h-6 text-[10px] px-2 gap-1 shrink-0"
               >
                 <Minus className="h-2.5 w-2.5" />
                 <span>Minimize All</span>
@@ -145,7 +145,7 @@ export function FloatingWidgetsManagerModal({ onClose }: { onClose: () => void }
                 variant="outline"
                 size="sm"
                 onClick={restoreAll}
-                className="h-6 text-[10px] px-2 gap-1"
+                className="h-6 text-[10px] px-2 gap-1 shrink-0"
               >
                 <Maximize2 className="h-2.5 w-2.5" />
                 <span>Restore All</span>
@@ -155,7 +155,7 @@ export function FloatingWidgetsManagerModal({ onClose }: { onClose: () => void }
             <button
               type="button"
               onClick={resetAll}
-              className="text-[10px] text-muted-foreground hover:text-foreground flex items-center gap-1 transition-colors"
+              className="text-[10px] text-muted-foreground hover:text-foreground inline-flex items-center gap-1 transition-colors shrink-0 ml-auto cursor-pointer"
             >
               <RotateCcw className="h-2.5 w-2.5" />
               <span>Reset Defaults</span>

@@ -55,7 +55,8 @@ export async function GET(
       },
     });
   } catch (err: any) {
-    if (err.message === "UNAUTHENTICATED") {
+    const errMsg = String(err?.message ?? "").toUpperCase();
+    if (errMsg === "UNAUTHORIZED" || errMsg === "UNAUTHENTICATED") {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
     return NextResponse.json({ error: err.message || "Failed to load task" }, { status: 500 });
@@ -137,7 +138,8 @@ export async function PATCH(
       },
     });
   } catch (err: any) {
-    if (err.message === "UNAUTHENTICATED") {
+    const errMsg = String(err?.message ?? "").toUpperCase();
+    if (errMsg === "UNAUTHORIZED" || errMsg === "UNAUTHENTICATED") {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
     if (err instanceof z.ZodError) {
@@ -172,7 +174,8 @@ export async function DELETE(
 
     return NextResponse.json({ success: true, id });
   } catch (err: any) {
-    if (err.message === "UNAUTHENTICATED") {
+    const errMsg = String(err?.message ?? "").toUpperCase();
+    if (errMsg === "UNAUTHORIZED" || errMsg === "UNAUTHENTICATED") {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
     return NextResponse.json({ error: err.message || "Failed to delete task" }, { status: 500 });

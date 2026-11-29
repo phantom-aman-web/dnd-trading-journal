@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from "bun:test";
 import { db } from "@/lib/db";
+import { assertIsolatedTestDatabase } from "@/lib/test-db-guard";
 import {
   auditPrismaSchemaForManifestCoverage,
   clearUserWorkspaceData,
@@ -14,6 +15,7 @@ describe("Comprehensive User-Owned Data Deletion & Ownership Manifest", () => {
   const deletedStoragePaths: string[] = [];
 
   beforeAll(async () => {
+    await assertIsolatedTestDatabase(db);
     await db.user.createMany({
       data: [
         {

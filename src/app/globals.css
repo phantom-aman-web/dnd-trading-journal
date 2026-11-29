@@ -68,7 +68,7 @@
   --secondary: #F1F5F9;
   --secondary-foreground: #1E293B;
   --muted: #F1F5F9;
-  --muted-foreground: #64748B;
+  --muted-foreground: #475569;
   --accent: #F1F5F9;
   --accent-foreground: #1E293B;
   --destructive: #EF4444;
@@ -108,8 +108,8 @@
   --terminal-surface-hover: #F2FAFA;
   --terminal-border: #CEE4E3;
   --terminal-text-primary: #1F3F42;
-  --terminal-text-secondary: #3C6E71;
-  --terminal-text-muted: #52797C;
+  --terminal-text-secondary: #295356;
+  --terminal-text-muted: #2C5457;
   --terminal-accent: #BBE6E4;
   --terminal-accent-soft: #E5F5F4;
   --terminal-primary-action: #3C6E71;
@@ -170,7 +170,7 @@
   --secondary: #212E3F;
   --secondary-foreground: #F0F6FC;
   --muted: #212E3F;
-  --muted-foreground: #8B949E;
+  --muted-foreground: #A3B3C6;
   --accent: #212E3F;
   --accent-foreground: #F0F6FC;
   --destructive: #FB7185;
@@ -203,53 +203,53 @@
 }
 
 /* Custom header & accent theme styling for Slate Contrast */
-[data-theme="slate"] header,
-[data-theme="institutional"] header {
+[data-theme="slate"] header[data-app-header="true"],
+[data-theme="institutional"] header[data-app-header="true"] {
   background-color: var(--header) !important;
   color: var(--header-foreground) !important;
   border-bottom-color: var(--header-border) !important;
 }
 
-[data-theme="slate"] header *,
-[data-theme="institutional"] header * {
+[data-theme="slate"] header[data-app-header="true"] *,
+[data-theme="institutional"] header[data-app-header="true"] * {
   border-color: var(--header-border);
 }
 
-[data-theme="slate"] header button,
-[data-theme="institutional"] header button {
+[data-theme="slate"] header[data-app-header="true"] button,
+[data-theme="institutional"] header[data-app-header="true"] button {
   color: var(--header-foreground) !important;
 }
 
-[data-theme="slate"] header .text-foreground,
-[data-theme="institutional"] header .text-foreground {
+[data-theme="slate"] header[data-app-header="true"] .text-foreground,
+[data-theme="institutional"] header[data-app-header="true"] .text-foreground {
   color: #FFFFFF !important;
 }
 
-[data-theme="slate"] header .text-muted-foreground,
-[data-theme="institutional"] header .text-muted-foreground {
+[data-theme="slate"] header[data-app-header="true"] .text-muted-foreground,
+[data-theme="institutional"] header[data-app-header="true"] .text-muted-foreground {
   color: #94A3B8 !important;
 }
 
-[data-theme="slate"] header input,
-[data-theme="institutional"] header input,
-[data-theme="slate"] header [data-slot="control"],
-[data-theme="institutional"] header [data-slot="control"],
-[data-theme="slate"] header button[role="combobox"],
-[data-theme="institutional"] header button[role="combobox"] {
+[data-theme="slate"] header[data-app-header="true"] input,
+[data-theme="institutional"] header[data-app-header="true"] input,
+[data-theme="slate"] header[data-app-header="true"] [data-slot="control"],
+[data-theme="institutional"] header[data-app-header="true"] [data-slot="control"],
+[data-theme="slate"] header[data-app-header="true"] button[role="combobox"],
+[data-theme="institutional"] header[data-app-header="true"] button[role="combobox"] {
   background-color: var(--header-input) !important;
   border-color: var(--header-border) !important;
   color: #FFFFFF !important;
 }
 
-[data-theme="slate"] header .bg-muted\/50,
-[data-theme="institutional"] header .bg-muted\/50 {
+[data-theme="slate"] header[data-app-header="true"] .bg-muted\/50,
+[data-theme="institutional"] header[data-app-header="true"] .bg-muted\/50 {
   background-color: var(--header-accent) !important;
   border-color: var(--header-border) !important;
   color: #FFFFFF !important;
 }
 
-[data-theme="slate"] header .hover\:bg-muted:hover,
-[data-theme="institutional"] header .hover\:bg-muted:hover {
+[data-theme="slate"] header[data-app-header="true"] .hover\:bg-muted:hover,
+[data-theme="institutional"] header[data-app-header="true"] .hover\:bg-muted:hover {
   background-color: var(--header-accent) !important;
 }
 
@@ -264,26 +264,13 @@
   color: #CBD5E1 !important;
   border-bottom-color: #1E293B !important;
 }
-[data-theme="slate"] .bg-primary,
-[data-theme="institutional"] .bg-primary {
-  background-color: #2563EB !important;
-  color: #FFFFFF !important;
-}
-[data-theme="slate"] .bg-primary\/10,
-[data-theme="institutional"] .bg-primary\/10 {
-  background-color: rgba(37, 99, 235, 0.15) !important;
-  color: #3B82F6 !important;
-}
-[data-theme="slate"] .text-primary,
-[data-theme="institutional"] .text-primary {
-  color: #3B82F6 !important;
-}
+/* Primary fills & text inherit high-contrast --primary (#83B6E4) and --primary-foreground (#080D13) */
 
 /* Universal High-Contrast Rules: Make texts lighter whenever the background is darker */
 
 /* 1. Hybrid Sleek Terminal (#3C6E71 deep teal sidebar/CTA, #FFFFFF workspace cards/tables/inputs, #BBE6E4 aqua highlights) */
-[data-theme="terminal"] header,
-[data-theme="sleek-terminal"] header {
+[data-theme="terminal"] header[data-app-header="true"],
+[data-theme="sleek-terminal"] header[data-app-header="true"] {
   background-color: #FFFFFF !important;
   color: #1F3F42 !important;
   border-bottom-color: #CEE4E3 !important;
@@ -317,9 +304,9 @@
 
 [data-theme="terminal"] aside kbd,
 [data-theme="sleek-terminal"] aside kbd {
-  background-color: rgba(255, 255, 255, 0.16) !important;
+  background-color: #234B4E !important;
   color: #FFFFFF !important;
-  border-color: rgba(255, 255, 255, 0.25) !important;
+  border-color: rgba(255, 255, 255, 0.35) !important;
 }
 
 [data-theme="terminal"] aside .bg-sidebar-accent kbd,
@@ -388,26 +375,26 @@
 }
 
 /* 2. Institutional Blue / Slate Theme (Dark surfaces & whenever background is dark) */
-[data-theme="institutional"] header,
+[data-theme="institutional"] header[data-app-header="true"],
 [data-theme="institutional"] aside,
 [data-theme="institutional"] .bg-sidebar,
 [data-theme="institutional"] thead,
-[data-theme="slate"] header,
+[data-theme="slate"] header[data-app-header="true"],
 [data-theme="slate"] aside,
 [data-theme="slate"] thead {
   color: #F8FAFC !important;
 }
 
-[data-theme="institutional"] header *,
+[data-theme="institutional"] header[data-app-header="true"] *,
 [data-theme="institutional"] aside *,
-[data-theme="slate"] header *,
+[data-theme="slate"] header[data-app-header="true"] *,
 [data-theme="slate"] aside * {
   --tw-text-opacity: 1;
 }
 
-[data-theme="institutional"] header .text-slate-900,
-[data-theme="institutional"] header .text-slate-800,
-[data-theme="institutional"] header .text-slate-700,
+[data-theme="institutional"] header[data-app-header="true"] .text-slate-900,
+[data-theme="institutional"] header[data-app-header="true"] .text-slate-800,
+[data-theme="institutional"] header[data-app-header="true"] .text-slate-700,
 [data-theme="institutional"] aside .text-slate-900,
 [data-theme="institutional"] aside .text-slate-800,
 [data-theme="institutional"] aside .text-slate-700,
@@ -417,8 +404,8 @@
   color: #FFFFFF !important;
 }
 
-[data-theme="institutional"] header .text-slate-600,
-[data-theme="institutional"] header .text-slate-500,
+[data-theme="institutional"] header[data-app-header="true"] .text-slate-600,
+[data-theme="institutional"] header[data-app-header="true"] .text-slate-500,
 [data-theme="institutional"] aside .text-slate-600,
 [data-theme="institutional"] aside .text-slate-500,
 [data-theme="institutional"] thead .text-slate-600,
@@ -426,13 +413,13 @@
   color: #CBD5E1 !important;
 }
 
-[data-theme="institutional"] header .text-muted-foreground,
+[data-theme="institutional"] header[data-app-header="true"] .text-muted-foreground,
 [data-theme="institutional"] aside .text-muted-foreground,
 [data-theme="institutional"] thead th {
   color: #CBD5E1 !important;
 }
 
-[data-theme="institutional"] header .text-primary,
+[data-theme="institutional"] header[data-app-header="true"] .text-primary,
 [data-theme="institutional"] aside .text-primary {
   color: #93C5FD !important;
 }

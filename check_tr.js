@@ -1,15 +1,20 @@
-const { PrismaClient } = require('@prisma/client');
-const prisma = new PrismaClient();
+const { openGuardedDiagnosticSession } = require("./scripts/diagnostic-guard.cjs");
 
 async function main() {
-  const user = await prisma.user.findFirst({ where: { email: "trader@dnd.local" } });
-  const trades = await prisma.trade.findMany({ where: { userId: user.id } });
-  console.log('Trades for user:', user.id);
-  let cumulative = 1000000;
-  for (const t of trades) {
-    cumulative += t.netPnlCents;
-    console.log(`- ${t.instrumentSymbol} ${t.entryTime}: PNL=${t.netPnlCents} -> Cumul=${cumulative}`);
+  const { prisma, user } = await openGuardedDiagnosticSession();
+  try {
+    const trades = await prisma.trade.findMany({
+      where: { userId: user.id },
+      select: { id: true, instrumentSymbol: true, direction: true, status: true, netPnlCents: true },
+      take: 25,
+    });
+    console.log(JSON.stringify({ user: user.email, count: trades.length, trades }, null, 2));
+  } finally {
+    await prisma.$disconnect();
   }
 }
 
-main().finally(() => prisma.$disconnect());
+main().catch((err) => {
+  console.error(err instanceof Error ? err.message : String(err));
+  process.exit(1);
+});

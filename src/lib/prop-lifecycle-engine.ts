@@ -1094,7 +1094,10 @@ export function ensurePhaseSnapshot(
     : Infinity;
 
   const phaseTrades = allTrades.filter((t) => {
-    if (t.isDraft || t.status === "planned" || isSyntheticSampleTrade(t)) return false;
+    const s = (t.status || "").toLowerCase();
+    if (t.isDraft || s === "planned" || s === "draft" || s === "open" || s === "cancelled" || isSyntheticSampleTrade(t)) {
+      return false;
+    }
     const time = t.exitTime ? new Date(t.exitTime).getTime() : t.entryTime ? new Date(t.entryTime).getTime() : 0;
     if (phase.sequence > 1 && time < pStartMs) return false;
     if (time > pEndMs) return false;
@@ -1105,6 +1108,7 @@ export function ensurePhaseSnapshot(
   let grossWin = 0;
   let grossLoss = 0;
   let winCount = 0;
+  let lossCount = 0;
   const cycleKeys = new Set<string>();
 
   for (const t of phaseTrades) {
@@ -1113,17 +1117,19 @@ export function ensurePhaseSnapshot(
     }
     const time = t.exitTime ? new Date(t.exitTime) : new Date(t.entryTime || 0);
     cycleKeys.add(getTradingCycleKey(time, timezone, resetHour));
-    if (t.netPnlCents > 0 || t.status === "win") {
+    if (t.netPnlCents > 0 || t.status === "win" || t.status === "partial_win") {
       winCount++;
       grossWin += t.netPnlCents;
-    } else if (t.netPnlCents < 0 || t.status === "loss") {
+    } else if (t.netPnlCents < 0 || t.status === "loss" || t.status === "partial_loss") {
+      lossCount++;
       grossLoss += Math.abs(t.netPnlCents);
     }
   }
 
   const netProfitCents = balanceCents - phase.startingBalanceCents;
   const tradeCount = phaseTrades.length;
-  const winRate = tradeCount > 0 ? Math.round((winCount / tradeCount) * 100) : 0;
+  const decisiveCount = winCount + lossCount;
+  const winRate = decisiveCount > 0 ? Math.round((winCount / decisiveCount) * 100) : 0;
   const profitFactor = grossLoss > 0 ? Math.round((grossWin / grossLoss) * 100) / 100 : grossWin > 0 ? "Infinity" : null;
 
   return {
@@ -1236,9 +1242,12 @@ export function evaluatePropLifecycle(
   const phaseStartMs = isFirstPhase ? 0 : new Date(activePhase.startDate || challenge.startDate).getTime();
   const phaseEndMs = activePhase.endDate ? new Date(activePhase.endDate).getTime() : null;
 
-  // Filter valid executed trades for this phase (strictly excluding drafts, planned)
+  // Filter valid active trades for this phase (strictly excluding drafts, planned, cancelled; open kept for floating equity)
   const validTrades = trades
-    .filter((t) => !t.isDraft && t.status !== "planned" && !isSyntheticSampleTrade(t))
+    .filter((t) => {
+      const s = (t.status || "").toLowerCase();
+      return !t.isDraft && s !== "planned" && s !== "draft" && s !== "cancelled" && !isSyntheticSampleTrade(t);
+    })
     .filter((t) => {
       const tradeTime = t.exitTime ? new Date(t.exitTime).getTime() : t.entryTime ? new Date(t.entryTime).getTime() : 0;
       if (tradeTime < phaseStartMs) return false;
@@ -1287,14 +1296,16 @@ export function evaluatePropLifecycle(
       lowestBalanceCents = currentBalanceCents;
     }
 
-    if (trade.netPnlCents > 0 || trade.status === "win") {
-      winCount++;
-      grossWinCents += Math.max(0, trade.netPnlCents);
-    } else if (trade.netPnlCents < 0 || trade.status === "loss") {
-      lossCount++;
-      grossLossCents += Math.abs(trade.netPnlCents);
-    } else {
-      breakevenCount++;
+    if (trade.status !== "open") {
+      if (trade.netPnlCents > 0 || trade.status === "win" || trade.status === "partial_win") {
+        winCount++;
+        grossWinCents += Math.max(0, trade.netPnlCents);
+      } else if (trade.netPnlCents < 0 || trade.status === "loss" || trade.status === "partial_loss") {
+        lossCount++;
+        grossLossCents += Math.abs(trade.netPnlCents);
+      } else {
+        breakevenCount++;
+      }
     }
   }
 
@@ -1307,8 +1318,9 @@ export function evaluatePropLifecycle(
   const currentEquityCents = currentBalanceCents + openFloatingPnlCents;
 
   const netProfitCents = currentBalanceCents - startingBalanceCents;
-  const tradeCount = validTrades.length;
-  const winRate = tradeCount > 0 ? Math.round((winCount / tradeCount) * 1000) / 10 : 0;
+  const tradeCount = winCount + lossCount + breakevenCount;
+  const decisiveCount = winCount + lossCount;
+  const winRate = decisiveCount > 0 ? Math.round((winCount / decisiveCount) * 1000) / 10 : 0;
   const profitFactor = grossLossCents > 0
     ? Math.round((grossWinCents / grossLossCents) * 100) / 100
     : grossWinCents > 0

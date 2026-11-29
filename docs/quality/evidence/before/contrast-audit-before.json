@@ -1,0 +1,4570 @@
+{
+  "themeMatrix": {
+    "nordic": {
+      "dashboard": {
+        "failureCount": 1,
+        "failures": [
+          {
+            "view": "dashboard",
+            "theme": "nordic",
+            "tag": "kbd",
+            "text": "⌘K",
+            "fg": "#64748B",
+            "bg": "#F1F5F9",
+            "ratio": 4.34,
+            "threshold": 4.5,
+            "fontSize": 10,
+            "fontWeight": 400,
+            "classes": "inline-flex items-center gap-0.5 text-[10px] font-mono px-1.5 py-0.5 rounded bg-muted text-muted-foreground border borde"
+          }
+        ],
+        "samples": [
+          {
+            "fg": "#1E293B",
+            "bg": "#FFFFFF",
+            "ratio": 14.63,
+            "sampleText": "AlphaPips",
+            "tag": "span"
+          },
+          {
+            "fg": "#F8FAFC",
+            "bg": "#1E293B",
+            "ratio": 13.98,
+            "sampleText": "New Entry",
+            "tag": "span"
+          },
+          {
+            "fg": "#1E293B",
+            "bg": "#F1F5F9",
+            "ratio": 13.35,
+            "sampleText": "Dashboard",
+            "tag": "span"
+          },
+          {
+            "fg": "#64748B",
+            "bg": "#F8FAFC",
+            "ratio": 4.55,
+            "sampleText": "Search trades, observations, setups, tas",
+            "tag": "span"
+          },
+          {
+            "fg": "#64748B",
+            "bg": "#F1F5F9",
+            "ratio": 4.34,
+            "sampleText": "⌘K",
+            "tag": "kbd"
+          },
+          {
+            "fg": "#1E293B",
+            "bg": "#F8FAFC",
+            "ratio": 13.98,
+            "sampleText": "08:52:28 AM",
+            "tag": "span"
+          },
+          {
+            "fg": "#64748B",
+            "bg": "#FFFFFF",
+            "ratio": 4.76,
+            "sampleText": "Synced",
+            "tag": "span"
+          }
+        ]
+      },
+      "tradesLog": {
+        "failureCount": 1,
+        "failures": [
+          {
+            "view": "tradesLog",
+            "theme": "nordic",
+            "tag": "kbd",
+            "text": "⌘K",
+            "fg": "#64748B",
+            "bg": "#F1F5F9",
+            "ratio": 4.34,
+            "threshold": 4.5,
+            "fontSize": 10,
+            "fontWeight": 400,
+            "classes": "inline-flex items-center gap-0.5 text-[10px] font-mono px-1.5 py-0.5 rounded bg-muted text-muted-foreground border borde"
+          }
+        ],
+        "samples": [
+          {
+            "fg": "#1E293B",
+            "bg": "#FFFFFF",
+            "ratio": 14.63,
+            "sampleText": "AlphaPips",
+            "tag": "span"
+          },
+          {
+            "fg": "#F8FAFC",
+            "bg": "#1E293B",
+            "ratio": 13.98,
+            "sampleText": "New Entry",
+            "tag": "span"
+          },
+          {
+            "fg": "#1E293B",
+            "bg": "#F1F5F9",
+            "ratio": 13.35,
+            "sampleText": "Trades Log",
+            "tag": "span"
+          },
+          {
+            "fg": "#64748B",
+            "bg": "#F8FAFC",
+            "ratio": 4.55,
+            "sampleText": "Search trades, observations, setups, tas",
+            "tag": "span"
+          },
+          {
+            "fg": "#64748B",
+            "bg": "#F1F5F9",
+            "ratio": 4.34,
+            "sampleText": "⌘K",
+            "tag": "kbd"
+          },
+          {
+            "fg": "#1E293B",
+            "bg": "#F8FAFC",
+            "ratio": 13.98,
+            "sampleText": "08:52:36 AM",
+            "tag": "span"
+          },
+          {
+            "fg": "#64748B",
+            "bg": "#FFFFFF",
+            "ratio": 4.76,
+            "sampleText": "Synced",
+            "tag": "span"
+          }
+        ]
+      },
+      "calendar": {
+        "failureCount": 1,
+        "failures": [
+          {
+            "view": "calendar",
+            "theme": "nordic",
+            "tag": "kbd",
+            "text": "⌘K",
+            "fg": "#64748B",
+            "bg": "#F1F5F9",
+            "ratio": 4.34,
+            "threshold": 4.5,
+            "fontSize": 10,
+            "fontWeight": 400,
+            "classes": "inline-flex items-center gap-0.5 text-[10px] font-mono px-1.5 py-0.5 rounded bg-muted text-muted-foreground border borde"
+          }
+        ],
+        "samples": [
+          {
+            "fg": "#1E293B",
+            "bg": "#FFFFFF",
+            "ratio": 14.63,
+            "sampleText": "AlphaPips",
+            "tag": "span"
+          },
+          {
+            "fg": "#F8FAFC",
+            "bg": "#1E293B",
+            "ratio": 13.98,
+            "sampleText": "New Entry",
+            "tag": "span"
+          },
+          {
+            "fg": "#1E293B",
+            "bg": "#F1F5F9",
+            "ratio": 13.35,
+            "sampleText": "Trading Calendar",
+            "tag": "span"
+          },
+          {
+            "fg": "#64748B",
+            "bg": "#F8FAFC",
+            "ratio": 4.55,
+            "sampleText": "Search trades, observations, setups, tas",
+            "tag": "span"
+          },
+          {
+            "fg": "#64748B",
+            "bg": "#F1F5F9",
+            "ratio": 4.34,
+            "sampleText": "⌘K",
+            "tag": "kbd"
+          },
+          {
+            "fg": "#1E293B",
+            "bg": "#F8FAFC",
+            "ratio": 13.98,
+            "sampleText": "08:52:44 AM",
+            "tag": "span"
+          },
+          {
+            "fg": "#64748B",
+            "bg": "#FFFFFF",
+            "ratio": 4.76,
+            "sampleText": "Synced",
+            "tag": "span"
+          }
+        ]
+      },
+      "analytics": {
+        "failureCount": 4,
+        "failures": [
+          {
+            "view": "analytics",
+            "theme": "nordic",
+            "tag": "kbd",
+            "text": "⌘K",
+            "fg": "#64748B",
+            "bg": "#F1F5F9",
+            "ratio": 4.34,
+            "threshold": 4.5,
+            "fontSize": 10,
+            "fontWeight": 400,
+            "classes": "inline-flex items-center gap-0.5 text-[10px] font-mono px-1.5 py-0.5 rounded bg-muted text-muted-foreground border borde"
+          },
+          {
+            "view": "analytics",
+            "theme": "nordic",
+            "tag": "span",
+            "text": "1",
+            "fg": "#64748B",
+            "bg": "#F1F5F9",
+            "ratio": 4.34,
+            "threshold": 4.5,
+            "fontSize": 10,
+            "fontWeight": 700,
+            "classes": "text-[10px] px-1.5 py-0.2 rounded-full font-mono bg-muted text-muted-foreground"
+          },
+          {
+            "view": "analytics",
+            "theme": "nordic",
+            "tag": "span",
+            "text": "2",
+            "fg": "#64748B",
+            "bg": "#F1F5F9",
+            "ratio": 4.34,
+            "threshold": 4.5,
+            "fontSize": 10,
+            "fontWeight": 700,
+            "classes": "text-[10px] px-1.5 py-0.2 rounded-full font-mono bg-muted text-muted-foreground"
+          },
+          {
+            "view": "analytics",
+            "theme": "nordic",
+            "tag": "span",
+            "text": "5",
+            "fg": "#64748B",
+            "bg": "#F1F5F9",
+            "ratio": 4.34,
+            "threshold": 4.5,
+            "fontSize": 10,
+            "fontWeight": 700,
+            "classes": "text-[10px] px-1.5 py-0.2 rounded-full font-mono bg-muted text-muted-foreground"
+          }
+        ],
+        "samples": [
+          {
+            "fg": "#1E293B",
+            "bg": "#FFFFFF",
+            "ratio": 14.63,
+            "sampleText": "AlphaPips",
+            "tag": "span"
+          },
+          {
+            "fg": "#F8FAFC",
+            "bg": "#1E293B",
+            "ratio": 13.98,
+            "sampleText": "New Entry",
+            "tag": "span"
+          },
+          {
+            "fg": "#1E293B",
+            "bg": "#F1F5F9",
+            "ratio": 13.35,
+            "sampleText": "Analytics Engine",
+            "tag": "span"
+          },
+          {
+            "fg": "#64748B",
+            "bg": "#F8FAFC",
+            "ratio": 4.55,
+            "sampleText": "Search trades, observations, setups, tas",
+            "tag": "span"
+          },
+          {
+            "fg": "#64748B",
+            "bg": "#F1F5F9",
+            "ratio": 4.34,
+            "sampleText": "⌘K",
+            "tag": "kbd"
+          },
+          {
+            "fg": "#1E293B",
+            "bg": "#F8FAFC",
+            "ratio": 13.98,
+            "sampleText": "08:52:52 AM",
+            "tag": "span"
+          },
+          {
+            "fg": "#64748B",
+            "bg": "#FFFFFF",
+            "ratio": 4.76,
+            "sampleText": "Synced",
+            "tag": "span"
+          }
+        ]
+      },
+      "setups": {
+        "failureCount": 1,
+        "failures": [
+          {
+            "view": "setups",
+            "theme": "nordic",
+            "tag": "kbd",
+            "text": "⌘K",
+            "fg": "#64748B",
+            "bg": "#F1F5F9",
+            "ratio": 4.34,
+            "threshold": 4.5,
+            "fontSize": 10,
+            "fontWeight": 400,
+            "classes": "inline-flex items-center gap-0.5 text-[10px] font-mono px-1.5 py-0.5 rounded bg-muted text-muted-foreground border borde"
+          }
+        ],
+        "samples": [
+          {
+            "fg": "#1E293B",
+            "bg": "#FFFFFF",
+            "ratio": 14.63,
+            "sampleText": "AlphaPips",
+            "tag": "span"
+          },
+          {
+            "fg": "#F8FAFC",
+            "bg": "#1E293B",
+            "ratio": 13.98,
+            "sampleText": "New Entry",
+            "tag": "span"
+          },
+          {
+            "fg": "#1E293B",
+            "bg": "#F1F5F9",
+            "ratio": 13.35,
+            "sampleText": "Setups & Checklists",
+            "tag": "span"
+          },
+          {
+            "fg": "#64748B",
+            "bg": "#F8FAFC",
+            "ratio": 4.55,
+            "sampleText": "Search trades, observations, setups, tas",
+            "tag": "span"
+          },
+          {
+            "fg": "#64748B",
+            "bg": "#F1F5F9",
+            "ratio": 4.34,
+            "sampleText": "⌘K",
+            "tag": "kbd"
+          },
+          {
+            "fg": "#1E293B",
+            "bg": "#F8FAFC",
+            "ratio": 13.98,
+            "sampleText": "08:53:00 AM",
+            "tag": "span"
+          },
+          {
+            "fg": "#64748B",
+            "bg": "#FFFFFF",
+            "ratio": 4.76,
+            "sampleText": "Synced",
+            "tag": "span"
+          }
+        ]
+      },
+      "accounts": {
+        "failureCount": 2,
+        "failures": [
+          {
+            "view": "accounts",
+            "theme": "nordic",
+            "tag": "kbd",
+            "text": "⌘K",
+            "fg": "#64748B",
+            "bg": "#F1F5F9",
+            "ratio": 4.34,
+            "threshold": 4.5,
+            "fontSize": 10,
+            "fontWeight": 400,
+            "classes": "inline-flex items-center gap-0.5 text-[10px] font-mono px-1.5 py-0.5 rounded bg-muted text-muted-foreground border borde"
+          },
+          {
+            "view": "accounts",
+            "theme": "nordic",
+            "tag": "span",
+            "text": "Default",
+            "fg": "#F8FAFC",
+            "bg": "#FFFFFF",
+            "ratio": 1.05,
+            "threshold": 4.5,
+            "fontSize": 10,
+            "fontWeight": 600,
+            "classes": "inline-flex items-center px-2 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wide bg-slate-900 text-primary"
+          }
+        ],
+        "samples": [
+          {
+            "fg": "#1E293B",
+            "bg": "#FFFFFF",
+            "ratio": 14.63,
+            "sampleText": "AlphaPips",
+            "tag": "span"
+          },
+          {
+            "fg": "#F8FAFC",
+            "bg": "#1E293B",
+            "ratio": 13.98,
+            "sampleText": "New Entry",
+            "tag": "span"
+          },
+          {
+            "fg": "#1E293B",
+            "bg": "#F1F5F9",
+            "ratio": 13.35,
+            "sampleText": "Accounts",
+            "tag": "span"
+          },
+          {
+            "fg": "#64748B",
+            "bg": "#F8FAFC",
+            "ratio": 4.55,
+            "sampleText": "Search trades, observations, setups, tas",
+            "tag": "span"
+          },
+          {
+            "fg": "#64748B",
+            "bg": "#F1F5F9",
+            "ratio": 4.34,
+            "sampleText": "⌘K",
+            "tag": "kbd"
+          },
+          {
+            "fg": "#1E293B",
+            "bg": "#F8FAFC",
+            "ratio": 13.98,
+            "sampleText": "08:53:08 AM",
+            "tag": "span"
+          },
+          {
+            "fg": "#64748B",
+            "bg": "#FFFFFF",
+            "ratio": 4.76,
+            "sampleText": "Synced",
+            "tag": "span"
+          },
+          {
+            "fg": "#F8FAFC",
+            "bg": "#FFFFFF",
+            "ratio": 1.05,
+            "sampleText": "Default",
+            "tag": "span"
+          }
+        ]
+      },
+      "propChallenges": {
+        "failureCount": 1,
+        "failures": [
+          {
+            "view": "propChallenges",
+            "theme": "nordic",
+            "tag": "kbd",
+            "text": "⌘K",
+            "fg": "#64748B",
+            "bg": "#F1F5F9",
+            "ratio": 4.34,
+            "threshold": 4.5,
+            "fontSize": 10,
+            "fontWeight": 400,
+            "classes": "inline-flex items-center gap-0.5 text-[10px] font-mono px-1.5 py-0.5 rounded bg-muted text-muted-foreground border borde"
+          }
+        ],
+        "samples": [
+          {
+            "fg": "#1E293B",
+            "bg": "#FFFFFF",
+            "ratio": 14.63,
+            "sampleText": "AlphaPips",
+            "tag": "span"
+          },
+          {
+            "fg": "#F8FAFC",
+            "bg": "#1E293B",
+            "ratio": 13.98,
+            "sampleText": "New Entry",
+            "tag": "span"
+          },
+          {
+            "fg": "#1E293B",
+            "bg": "#F1F5F9",
+            "ratio": 13.35,
+            "sampleText": "Prop Challenges",
+            "tag": "span"
+          },
+          {
+            "fg": "#64748B",
+            "bg": "#F8FAFC",
+            "ratio": 4.55,
+            "sampleText": "Search trades, observations, setups, tas",
+            "tag": "span"
+          },
+          {
+            "fg": "#64748B",
+            "bg": "#F1F5F9",
+            "ratio": 4.34,
+            "sampleText": "⌘K",
+            "tag": "kbd"
+          },
+          {
+            "fg": "#1E293B",
+            "bg": "#F8FAFC",
+            "ratio": 13.98,
+            "sampleText": "08:53:17 AM",
+            "tag": "span"
+          },
+          {
+            "fg": "#64748B",
+            "bg": "#FFFFFF",
+            "ratio": 4.76,
+            "sampleText": "Synced",
+            "tag": "span"
+          }
+        ]
+      },
+      "riskCalculator": {
+        "failureCount": 2,
+        "failures": [
+          {
+            "view": "riskCalculator",
+            "theme": "nordic",
+            "tag": "kbd",
+            "text": "⌘K",
+            "fg": "#64748B",
+            "bg": "#F1F5F9",
+            "ratio": 4.34,
+            "threshold": 4.5,
+            "fontSize": 10,
+            "fontWeight": 400,
+            "classes": "inline-flex items-center gap-0.5 text-[10px] font-mono px-1.5 py-0.5 rounded bg-muted text-muted-foreground border borde"
+          },
+          {
+            "view": "riskCalculator",
+            "theme": "nordic",
+            "tag": "span",
+            "text": "forex",
+            "fg": "#64748B",
+            "bg": "#F1F5F9",
+            "ratio": 4.34,
+            "threshold": 4.5,
+            "fontSize": 11,
+            "fontWeight": 400,
+            "classes": "text-[11px] font-mono px-2 py-0.5 rounded bg-muted text-muted-foreground uppercase"
+          }
+        ],
+        "samples": [
+          {
+            "fg": "#1E293B",
+            "bg": "#FFFFFF",
+            "ratio": 14.63,
+            "sampleText": "AlphaPips",
+            "tag": "span"
+          },
+          {
+            "fg": "#F8FAFC",
+            "bg": "#1E293B",
+            "ratio": 13.98,
+            "sampleText": "New Entry",
+            "tag": "span"
+          },
+          {
+            "fg": "#1E293B",
+            "bg": "#F1F5F9",
+            "ratio": 13.35,
+            "sampleText": "Risk Calculator",
+            "tag": "span"
+          },
+          {
+            "fg": "#64748B",
+            "bg": "#F8FAFC",
+            "ratio": 4.55,
+            "sampleText": "Search trades, observations, setups, tas",
+            "tag": "span"
+          },
+          {
+            "fg": "#64748B",
+            "bg": "#F1F5F9",
+            "ratio": 4.34,
+            "sampleText": "⌘K",
+            "tag": "kbd"
+          },
+          {
+            "fg": "#1E293B",
+            "bg": "#F8FAFC",
+            "ratio": 13.98,
+            "sampleText": "08:53:24 AM",
+            "tag": "span"
+          },
+          {
+            "fg": "#64748B",
+            "bg": "#FFFFFF",
+            "ratio": 4.76,
+            "sampleText": "Synced",
+            "tag": "span"
+          },
+          {
+            "fg": "#047857",
+            "bg": "#FFFFFF",
+            "ratio": 5.48,
+            "sampleText": "LONG (Buy)",
+            "tag": "button"
+          },
+          {
+            "fg": "#DC2626",
+            "bg": "#FFFFFF",
+            "ratio": 4.83,
+            "sampleText": "USD  99.00",
+            "tag": "span"
+          }
+        ]
+      },
+      "tradingTodo": {
+        "failureCount": 1,
+        "failures": [
+          {
+            "view": "tradingTodo",
+            "theme": "nordic",
+            "tag": "kbd",
+            "text": "⌘K",
+            "fg": "#64748B",
+            "bg": "#F1F5F9",
+            "ratio": 4.34,
+            "threshold": 4.5,
+            "fontSize": 10,
+            "fontWeight": 400,
+            "classes": "inline-flex items-center gap-0.5 text-[10px] font-mono px-1.5 py-0.5 rounded bg-muted text-muted-foreground border borde"
+          }
+        ],
+        "samples": [
+          {
+            "fg": "#1E293B",
+            "bg": "#FFFFFF",
+            "ratio": 14.63,
+            "sampleText": "AlphaPips",
+            "tag": "span"
+          },
+          {
+            "fg": "#F8FAFC",
+            "bg": "#1E293B",
+            "ratio": 13.98,
+            "sampleText": "New Entry",
+            "tag": "span"
+          },
+          {
+            "fg": "#1E293B",
+            "bg": "#F1F5F9",
+            "ratio": 13.35,
+            "sampleText": "Trading To-Do",
+            "tag": "span"
+          },
+          {
+            "fg": "#64748B",
+            "bg": "#F8FAFC",
+            "ratio": 4.55,
+            "sampleText": "Search trades, observations, setups, tas",
+            "tag": "span"
+          },
+          {
+            "fg": "#64748B",
+            "bg": "#F1F5F9",
+            "ratio": 4.34,
+            "sampleText": "⌘K",
+            "tag": "kbd"
+          },
+          {
+            "fg": "#1E293B",
+            "bg": "#F8FAFC",
+            "ratio": 13.98,
+            "sampleText": "08:53:27 AM",
+            "tag": "span"
+          },
+          {
+            "fg": "#64748B",
+            "bg": "#FFFFFF",
+            "ratio": 4.76,
+            "sampleText": "Synced",
+            "tag": "span"
+          }
+        ]
+      },
+      "settings": {
+        "failureCount": 1,
+        "failures": [
+          {
+            "view": "settings",
+            "theme": "nordic",
+            "tag": "kbd",
+            "text": "⌘K",
+            "fg": "#64748B",
+            "bg": "#F1F5F9",
+            "ratio": 4.34,
+            "threshold": 4.5,
+            "fontSize": 10,
+            "fontWeight": 400,
+            "classes": "inline-flex items-center gap-0.5 text-[10px] font-mono px-1.5 py-0.5 rounded bg-muted text-muted-foreground border borde"
+          }
+        ],
+        "samples": [
+          {
+            "fg": "#1E293B",
+            "bg": "#FFFFFF",
+            "ratio": 14.63,
+            "sampleText": "AlphaPips",
+            "tag": "span"
+          },
+          {
+            "fg": "#F8FAFC",
+            "bg": "#1E293B",
+            "ratio": 13.98,
+            "sampleText": "New Entry",
+            "tag": "span"
+          },
+          {
+            "fg": "#1E293B",
+            "bg": "#F1F5F9",
+            "ratio": 13.35,
+            "sampleText": "Preferences",
+            "tag": "span"
+          },
+          {
+            "fg": "#64748B",
+            "bg": "#F8FAFC",
+            "ratio": 4.55,
+            "sampleText": "Search trades, observations, setups, tas",
+            "tag": "span"
+          },
+          {
+            "fg": "#64748B",
+            "bg": "#F1F5F9",
+            "ratio": 4.34,
+            "sampleText": "⌘K",
+            "tag": "kbd"
+          },
+          {
+            "fg": "#1E293B",
+            "bg": "#F8FAFC",
+            "ratio": 13.98,
+            "sampleText": "08:53:35 AM",
+            "tag": "span"
+          },
+          {
+            "fg": "#64748B",
+            "bg": "#FFFFFF",
+            "ratio": 4.76,
+            "sampleText": "Synced",
+            "tag": "span"
+          }
+        ]
+      },
+      "archived": {
+        "failureCount": 1,
+        "failures": [
+          {
+            "view": "archived",
+            "theme": "nordic",
+            "tag": "kbd",
+            "text": "⌘K",
+            "fg": "#64748B",
+            "bg": "#F1F5F9",
+            "ratio": 4.34,
+            "threshold": 4.5,
+            "fontSize": 10,
+            "fontWeight": 400,
+            "classes": "inline-flex items-center gap-0.5 text-[10px] font-mono px-1.5 py-0.5 rounded bg-muted text-muted-foreground border borde"
+          }
+        ],
+        "samples": [
+          {
+            "fg": "#1E293B",
+            "bg": "#FFFFFF",
+            "ratio": 14.63,
+            "sampleText": "AlphaPips",
+            "tag": "span"
+          },
+          {
+            "fg": "#F8FAFC",
+            "bg": "#1E293B",
+            "ratio": 13.98,
+            "sampleText": "New Entry",
+            "tag": "span"
+          },
+          {
+            "fg": "#1E293B",
+            "bg": "#F1F5F9",
+            "ratio": 13.35,
+            "sampleText": "Archived Records",
+            "tag": "span"
+          },
+          {
+            "fg": "#64748B",
+            "bg": "#F8FAFC",
+            "ratio": 4.55,
+            "sampleText": "Search trades, observations, setups, tas",
+            "tag": "span"
+          },
+          {
+            "fg": "#64748B",
+            "bg": "#F1F5F9",
+            "ratio": 4.34,
+            "sampleText": "⌘K",
+            "tag": "kbd"
+          },
+          {
+            "fg": "#1E293B",
+            "bg": "#F8FAFC",
+            "ratio": 13.98,
+            "sampleText": "08:53:44 AM",
+            "tag": "span"
+          },
+          {
+            "fg": "#64748B",
+            "bg": "#FFFFFF",
+            "ratio": 4.76,
+            "sampleText": "Synced",
+            "tag": "span"
+          }
+        ]
+      },
+      "backup": {
+        "failureCount": 2,
+        "failures": [
+          {
+            "view": "backup",
+            "theme": "nordic",
+            "tag": "kbd",
+            "text": "⌘K",
+            "fg": "#64748B",
+            "bg": "#F1F5F9",
+            "ratio": 4.34,
+            "threshold": 4.5,
+            "fontSize": 10,
+            "fontWeight": 400,
+            "classes": "inline-flex items-center gap-0.5 text-[10px] font-mono px-1.5 py-0.5 rounded bg-muted text-muted-foreground border borde"
+          },
+          {
+            "view": "backup",
+            "theme": "nordic",
+            "tag": "button",
+            "text": "Load Sample Demo Data",
+            "fg": "#F59E0B",
+            "bg": "#FFFFFF",
+            "ratio": 2.15,
+            "threshold": 4.5,
+            "fontSize": 14,
+            "fontWeight": 500,
+            "classes": "inline-flex items-center justify-center gap-2 whitespace-nowrap text-sm font-medium transition-all disabled:pointer-even"
+          }
+        ],
+        "samples": [
+          {
+            "fg": "#1E293B",
+            "bg": "#FFFFFF",
+            "ratio": 14.63,
+            "sampleText": "AlphaPips",
+            "tag": "span"
+          },
+          {
+            "fg": "#F8FAFC",
+            "bg": "#1E293B",
+            "ratio": 13.98,
+            "sampleText": "New Entry",
+            "tag": "span"
+          },
+          {
+            "fg": "#1E293B",
+            "bg": "#F1F5F9",
+            "ratio": 13.35,
+            "sampleText": "Backup / Restore",
+            "tag": "span"
+          },
+          {
+            "fg": "#64748B",
+            "bg": "#F8FAFC",
+            "ratio": 4.55,
+            "sampleText": "Search trades, observations, setups, tas",
+            "tag": "span"
+          },
+          {
+            "fg": "#64748B",
+            "bg": "#F1F5F9",
+            "ratio": 4.34,
+            "sampleText": "⌘K",
+            "tag": "kbd"
+          },
+          {
+            "fg": "#1E293B",
+            "bg": "#F8FAFC",
+            "ratio": 13.98,
+            "sampleText": "08:53:52 AM",
+            "tag": "span"
+          },
+          {
+            "fg": "#64748B",
+            "bg": "#FFFFFF",
+            "ratio": 4.76,
+            "sampleText": "Synced",
+            "tag": "span"
+          },
+          {
+            "fg": "#F59E0B",
+            "bg": "#FFFFFF",
+            "ratio": 2.15,
+            "sampleText": "Load Sample Demo Data",
+            "tag": "button"
+          }
+        ]
+      }
+    },
+    "terminal": {
+      "dashboard": {
+        "failureCount": 5,
+        "failures": [
+          {
+            "view": "dashboard",
+            "theme": "terminal",
+            "tag": "span",
+            "text": "AlphaPips",
+            "fg": "#1F3F42",
+            "bg": "#3C6E71",
+            "ratio": 1.98,
+            "threshold": 4.5,
+            "fontSize": 18,
+            "fontWeight": 700,
+            "classes": "font-bold tracking-tight text-foreground font-jakarta text-lg"
+          },
+          {
+            "view": "dashboard",
+            "theme": "terminal",
+            "tag": "kbd",
+            "text": "[",
+            "fg": "#FFFFFF",
+            "bg": "#5B8588",
+            "ratio": 4.07,
+            "threshold": 4.5,
+            "fontSize": 10,
+            "fontWeight": 500,
+            "classes": "text-[10px] font-mono text-sidebar-foreground/50"
+          },
+          {
+            "view": "dashboard",
+            "theme": "terminal",
+            "tag": "kbd",
+            "text": "⌘K",
+            "fg": "#52797C",
+            "bg": "#E5F5F4",
+            "ratio": 4.26,
+            "threshold": 4.5,
+            "fontSize": 10,
+            "fontWeight": 400,
+            "classes": "inline-flex items-center gap-0.5 text-[10px] font-mono px-1.5 py-0.5 rounded bg-muted text-muted-foreground border borde"
+          },
+          {
+            "view": "dashboard",
+            "theme": "terminal",
+            "tag": "span",
+            "text": "vs prev: $0.00",
+            "fg": "#52797C",
+            "bg": "#E5F5F4",
+            "ratio": 4.26,
+            "threshold": 4.5,
+            "fontSize": 12,
+            "fontWeight": 500,
+            "classes": "inline-flex items-center justify-center rounded-md border px-2 py-0.5 w-fit whitespace-nowrap shrink-0 [&>svg]:size-3 ga"
+          },
+          {
+            "view": "dashboard",
+            "theme": "terminal",
+            "tag": "button",
+            "text": "This Month",
+            "fg": "#FFFFFF",
+            "bg": "#F3FAFA",
+            "ratio": 1.06,
+            "threshold": 4.5,
+            "fontSize": 12,
+            "fontWeight": 600,
+            "classes": "h-8 px-3 rounded-md text-xs border transition-colors cursor-pointer bg-slate-900 dark:bg-slate-100 text-white dark:text-"
+          }
+        ],
+        "samples": [
+          {
+            "fg": "#1F3F42",
+            "bg": "#3C6E71",
+            "ratio": 1.98,
+            "sampleText": "AlphaPips",
+            "tag": "span"
+          },
+          {
+            "fg": "#1F4447",
+            "bg": "#BBE6E4",
+            "ratio": 7.87,
+            "sampleText": "New Entry",
+            "tag": "span"
+          },
+          {
+            "fg": "#FFFFFF",
+            "bg": "#5B8588",
+            "ratio": 4.07,
+            "sampleText": "[",
+            "tag": "kbd"
+          },
+          {
+            "fg": "#1F3F42",
+            "bg": "#FFFFFF",
+            "ratio": 11.36,
+            "sampleText": "All Accounts ( 1 )",
+            "tag": "span"
+          },
+          {
+            "fg": "#52797C",
+            "bg": "#FFFFFF",
+            "ratio": 4.79,
+            "sampleText": "Search trades, observations, setups, tas",
+            "tag": "span"
+          },
+          {
+            "fg": "#52797C",
+            "bg": "#E5F5F4",
+            "ratio": 4.26,
+            "sampleText": "⌘K",
+            "tag": "kbd"
+          },
+          {
+            "fg": "#FFFFFF",
+            "bg": "#3C6E71",
+            "ratio": 5.74,
+            "sampleText": "Q",
+            "tag": "div"
+          },
+          {
+            "fg": "#1F3F42",
+            "bg": "#F3FAFA",
+            "ratio": 10.75,
+            "sampleText": "Dashboard",
+            "tag": "span"
+          },
+          {
+            "fg": "#FFFFFF",
+            "bg": "#F3FAFA",
+            "ratio": 1.06,
+            "sampleText": "This Month",
+            "tag": "button"
+          },
+          {
+            "fg": "#1F4447",
+            "bg": "#DAF1F0",
+            "ratio": 9.02,
+            "sampleText": "Closed Realized Trades",
+            "tag": "span"
+          },
+          {
+            "fg": "#3C6E71",
+            "bg": "#F3FAFA",
+            "ratio": 5.43,
+            "sampleText": "Full Analytics",
+            "tag": "button"
+          },
+          {
+            "fg": "#52797C",
+            "bg": "#F3FAFA",
+            "ratio": 4.53,
+            "sampleText": "Trades Log",
+            "tag": "button"
+          },
+          {
+            "fg": "#047857",
+            "bg": "#F3FAFA",
+            "ratio": 5.19,
+            "sampleText": "N/A",
+            "tag": "span"
+          },
+          {
+            "fg": "#DC2626",
+            "bg": "#F3FAFA",
+            "ratio": 4.57,
+            "sampleText": "N/A",
+            "tag": "span"
+          },
+          {
+            "fg": "#3C6E71",
+            "bg": "#FFFFFF",
+            "ratio": 5.74,
+            "sampleText": "Analytics",
+            "tag": "button"
+          },
+          {
+            "fg": "#047857",
+            "bg": "#FFFFFF",
+            "ratio": 5.48,
+            "sampleText": "100%",
+            "tag": "div"
+          },
+          {
+            "fg": "#3C6E71",
+            "bg": "#E9F6F5",
+            "ratio": 5.18,
+            "sampleText": "Instrument",
+            "tag": "th"
+          },
+          {
+            "fg": "#DC2626",
+            "bg": "#FFFFFF",
+            "ratio": 4.83,
+            "sampleText": "- $405.00",
+            "tag": "span"
+          }
+        ]
+      },
+      "tradesLog": {
+        "failureCount": 3,
+        "failures": [
+          {
+            "view": "tradesLog",
+            "theme": "terminal",
+            "tag": "span",
+            "text": "AlphaPips",
+            "fg": "#1F3F42",
+            "bg": "#3C6E71",
+            "ratio": 1.98,
+            "threshold": 4.5,
+            "fontSize": 18,
+            "fontWeight": 700,
+            "classes": "font-bold tracking-tight text-foreground font-jakarta text-lg"
+          },
+          {
+            "view": "tradesLog",
+            "theme": "terminal",
+            "tag": "kbd",
+            "text": "[",
+            "fg": "#FFFFFF",
+            "bg": "#5B8588",
+            "ratio": 4.07,
+            "threshold": 4.5,
+            "fontSize": 10,
+            "fontWeight": 500,
+            "classes": "text-[10px] font-mono text-sidebar-foreground/50"
+          },
+          {
+            "view": "tradesLog",
+            "theme": "terminal",
+            "tag": "kbd",
+            "text": "⌘K",
+            "fg": "#52797C",
+            "bg": "#E5F5F4",
+            "ratio": 4.26,
+            "threshold": 4.5,
+            "fontSize": 10,
+            "fontWeight": 400,
+            "classes": "inline-flex items-center gap-0.5 text-[10px] font-mono px-1.5 py-0.5 rounded bg-muted text-muted-foreground border borde"
+          }
+        ],
+        "samples": [
+          {
+            "fg": "#1F3F42",
+            "bg": "#3C6E71",
+            "ratio": 1.98,
+            "sampleText": "AlphaPips",
+            "tag": "span"
+          },
+          {
+            "fg": "#1F4447",
+            "bg": "#BBE6E4",
+            "ratio": 7.87,
+            "sampleText": "New Entry",
+            "tag": "span"
+          },
+          {
+            "fg": "#FFFFFF",
+            "bg": "#5B8588",
+            "ratio": 4.07,
+            "sampleText": "[",
+            "tag": "kbd"
+          },
+          {
+            "fg": "#1F3F42",
+            "bg": "#FFFFFF",
+            "ratio": 11.36,
+            "sampleText": "All Accounts ( 1 )",
+            "tag": "span"
+          },
+          {
+            "fg": "#52797C",
+            "bg": "#FFFFFF",
+            "ratio": 4.79,
+            "sampleText": "Search trades, observations, setups, tas",
+            "tag": "span"
+          },
+          {
+            "fg": "#52797C",
+            "bg": "#E5F5F4",
+            "ratio": 4.26,
+            "sampleText": "⌘K",
+            "tag": "kbd"
+          },
+          {
+            "fg": "#FFFFFF",
+            "bg": "#3C6E71",
+            "ratio": 5.74,
+            "sampleText": "Q",
+            "tag": "div"
+          },
+          {
+            "fg": "#52797C",
+            "bg": "#F3FAFA",
+            "ratio": 4.53,
+            "sampleText": "Dashboard",
+            "tag": "span"
+          },
+          {
+            "fg": "#1F3F42",
+            "bg": "#F3FAFA",
+            "ratio": 10.75,
+            "sampleText": "Trades Log",
+            "tag": "span"
+          },
+          {
+            "fg": "#3C6E71",
+            "bg": "#E9F6F5",
+            "ratio": 5.18,
+            "sampleText": "Date",
+            "tag": "div"
+          },
+          {
+            "fg": "#52797C",
+            "bg": "#F2FAFA",
+            "ratio": 4.52,
+            "sampleText": "Nov 25, 2026",
+            "tag": "td"
+          },
+          {
+            "fg": "#1F3F42",
+            "bg": "#F2FAFA",
+            "ratio": 10.73,
+            "sampleText": "NQ",
+            "tag": "span"
+          },
+          {
+            "fg": "#047857",
+            "bg": "#F2FAFA",
+            "ratio": 5.18,
+            "sampleText": "Long",
+            "tag": "span"
+          },
+          {
+            "fg": "#DC2626",
+            "bg": "#F2FAFA",
+            "ratio": 4.56,
+            "sampleText": "- $405.00",
+            "tag": "td"
+          },
+          {
+            "fg": "#3C6E71",
+            "bg": "#F2FAFA",
+            "ratio": 5.42,
+            "sampleText": "Telegram",
+            "tag": "button"
+          },
+          {
+            "fg": "#DC2626",
+            "bg": "#FFFFFF",
+            "ratio": 4.83,
+            "sampleText": "Short",
+            "tag": "span"
+          },
+          {
+            "fg": "#047857",
+            "bg": "#FFFFFF",
+            "ratio": 5.48,
+            "sampleText": "+ $1,470.00",
+            "tag": "td"
+          },
+          {
+            "fg": "#3C6E71",
+            "bg": "#FFFFFF",
+            "ratio": 5.74,
+            "sampleText": "Telegram",
+            "tag": "button"
+          }
+        ]
+      },
+      "calendar": {
+        "failureCount": 4,
+        "failures": [
+          {
+            "view": "calendar",
+            "theme": "terminal",
+            "tag": "span",
+            "text": "AlphaPips",
+            "fg": "#1F3F42",
+            "bg": "#3C6E71",
+            "ratio": 1.98,
+            "threshold": 4.5,
+            "fontSize": 18,
+            "fontWeight": 700,
+            "classes": "font-bold tracking-tight text-foreground font-jakarta text-lg"
+          },
+          {
+            "view": "calendar",
+            "theme": "terminal",
+            "tag": "kbd",
+            "text": "[",
+            "fg": "#FFFFFF",
+            "bg": "#5B8588",
+            "ratio": 4.07,
+            "threshold": 4.5,
+            "fontSize": 10,
+            "fontWeight": 500,
+            "classes": "text-[10px] font-mono text-sidebar-foreground/50"
+          },
+          {
+            "view": "calendar",
+            "theme": "terminal",
+            "tag": "kbd",
+            "text": "⌘K",
+            "fg": "#52797C",
+            "bg": "#E5F5F4",
+            "ratio": 4.26,
+            "threshold": 4.5,
+            "fontSize": 10,
+            "fontWeight": 400,
+            "classes": "inline-flex items-center gap-0.5 text-[10px] font-mono px-1.5 py-0.5 rounded bg-muted text-muted-foreground border borde"
+          },
+          {
+            "view": "calendar",
+            "theme": "terminal",
+            "tag": "span",
+            "text": "Log Day",
+            "fg": "#52797C",
+            "bg": "#E0F4F3",
+            "ratio": 4.2,
+            "threshold": 4.5,
+            "fontSize": 10,
+            "fontWeight": 400,
+            "classes": "text-[10px] text-muted-foreground hover:text-foreground inline-flex items-center gap-0.5 transition-colors"
+          }
+        ],
+        "samples": [
+          {
+            "fg": "#1F3F42",
+            "bg": "#3C6E71",
+            "ratio": 1.98,
+            "sampleText": "AlphaPips",
+            "tag": "span"
+          },
+          {
+            "fg": "#1F4447",
+            "bg": "#BBE6E4",
+            "ratio": 7.87,
+            "sampleText": "New Entry",
+            "tag": "span"
+          },
+          {
+            "fg": "#FFFFFF",
+            "bg": "#5B8588",
+            "ratio": 4.07,
+            "sampleText": "[",
+            "tag": "kbd"
+          },
+          {
+            "fg": "#1F3F42",
+            "bg": "#FFFFFF",
+            "ratio": 11.36,
+            "sampleText": "All Accounts ( 1 )",
+            "tag": "span"
+          },
+          {
+            "fg": "#52797C",
+            "bg": "#FFFFFF",
+            "ratio": 4.79,
+            "sampleText": "Search trades, observations, setups, tas",
+            "tag": "span"
+          },
+          {
+            "fg": "#52797C",
+            "bg": "#E5F5F4",
+            "ratio": 4.26,
+            "sampleText": "⌘K",
+            "tag": "kbd"
+          },
+          {
+            "fg": "#FFFFFF",
+            "bg": "#3C6E71",
+            "ratio": 5.74,
+            "sampleText": "Q",
+            "tag": "div"
+          },
+          {
+            "fg": "#52797C",
+            "bg": "#F3FAFA",
+            "ratio": 4.53,
+            "sampleText": "Dashboard",
+            "tag": "span"
+          },
+          {
+            "fg": "#1F3F42",
+            "bg": "#F3FAFA",
+            "ratio": 10.75,
+            "sampleText": "Trading Calendar",
+            "tag": "span"
+          },
+          {
+            "fg": "#047857",
+            "bg": "#FFFFFF",
+            "ratio": 5.48,
+            "sampleText": "+ $1,845.00",
+            "tag": "div"
+          },
+          {
+            "fg": "#DC2626",
+            "bg": "#FFFFFF",
+            "ratio": 4.83,
+            "sampleText": "- $405.00",
+            "tag": "span"
+          },
+          {
+            "fg": "#3C6E71",
+            "bg": "#E0F4F3",
+            "ratio": 5.03,
+            "sampleText": "29",
+            "tag": "span"
+          },
+          {
+            "fg": "#52797C",
+            "bg": "#E0F4F3",
+            "ratio": 4.2,
+            "sampleText": "Log Day",
+            "tag": "span"
+          }
+        ]
+      },
+      "analytics": {
+        "failureCount": 6,
+        "failures": [
+          {
+            "view": "analytics",
+            "theme": "terminal",
+            "tag": "span",
+            "text": "AlphaPips",
+            "fg": "#1F3F42",
+            "bg": "#3C6E71",
+            "ratio": 1.98,
+            "threshold": 4.5,
+            "fontSize": 18,
+            "fontWeight": 700,
+            "classes": "font-bold tracking-tight text-foreground font-jakarta text-lg"
+          },
+          {
+            "view": "analytics",
+            "theme": "terminal",
+            "tag": "kbd",
+            "text": "[",
+            "fg": "#FFFFFF",
+            "bg": "#5B8588",
+            "ratio": 4.07,
+            "threshold": 4.5,
+            "fontSize": 10,
+            "fontWeight": 500,
+            "classes": "text-[10px] font-mono text-sidebar-foreground/50"
+          },
+          {
+            "view": "analytics",
+            "theme": "terminal",
+            "tag": "kbd",
+            "text": "⌘K",
+            "fg": "#52797C",
+            "bg": "#E5F5F4",
+            "ratio": 4.26,
+            "threshold": 4.5,
+            "fontSize": 10,
+            "fontWeight": 400,
+            "classes": "inline-flex items-center gap-0.5 text-[10px] font-mono px-1.5 py-0.5 rounded bg-muted text-muted-foreground border borde"
+          },
+          {
+            "view": "analytics",
+            "theme": "terminal",
+            "tag": "span",
+            "text": "1",
+            "fg": "#52797C",
+            "bg": "#E5F5F4",
+            "ratio": 4.26,
+            "threshold": 4.5,
+            "fontSize": 10,
+            "fontWeight": 700,
+            "classes": "text-[10px] px-1.5 py-0.2 rounded-full font-mono bg-muted text-muted-foreground"
+          },
+          {
+            "view": "analytics",
+            "theme": "terminal",
+            "tag": "span",
+            "text": "2",
+            "fg": "#52797C",
+            "bg": "#E5F5F4",
+            "ratio": 4.26,
+            "threshold": 4.5,
+            "fontSize": 10,
+            "fontWeight": 700,
+            "classes": "text-[10px] px-1.5 py-0.2 rounded-full font-mono bg-muted text-muted-foreground"
+          },
+          {
+            "view": "analytics",
+            "theme": "terminal",
+            "tag": "span",
+            "text": "5",
+            "fg": "#52797C",
+            "bg": "#E5F5F4",
+            "ratio": 4.26,
+            "threshold": 4.5,
+            "fontSize": 10,
+            "fontWeight": 700,
+            "classes": "text-[10px] px-1.5 py-0.2 rounded-full font-mono bg-muted text-muted-foreground"
+          }
+        ],
+        "samples": [
+          {
+            "fg": "#1F3F42",
+            "bg": "#3C6E71",
+            "ratio": 1.98,
+            "sampleText": "AlphaPips",
+            "tag": "span"
+          },
+          {
+            "fg": "#1F4447",
+            "bg": "#BBE6E4",
+            "ratio": 7.87,
+            "sampleText": "New Entry",
+            "tag": "span"
+          },
+          {
+            "fg": "#FFFFFF",
+            "bg": "#5B8588",
+            "ratio": 4.07,
+            "sampleText": "[",
+            "tag": "kbd"
+          },
+          {
+            "fg": "#1F3F42",
+            "bg": "#FFFFFF",
+            "ratio": 11.36,
+            "sampleText": "All Accounts ( 1 )",
+            "tag": "span"
+          },
+          {
+            "fg": "#52797C",
+            "bg": "#FFFFFF",
+            "ratio": 4.79,
+            "sampleText": "Search trades, observations, setups, tas",
+            "tag": "span"
+          },
+          {
+            "fg": "#52797C",
+            "bg": "#E5F5F4",
+            "ratio": 4.26,
+            "sampleText": "⌘K",
+            "tag": "kbd"
+          },
+          {
+            "fg": "#FFFFFF",
+            "bg": "#3C6E71",
+            "ratio": 5.74,
+            "sampleText": "Q",
+            "tag": "div"
+          },
+          {
+            "fg": "#52797C",
+            "bg": "#F3FAFA",
+            "ratio": 4.53,
+            "sampleText": "Dashboard",
+            "tag": "span"
+          },
+          {
+            "fg": "#1F3F42",
+            "bg": "#F3FAFA",
+            "ratio": 10.75,
+            "sampleText": "Analytics Engine",
+            "tag": "span"
+          },
+          {
+            "fg": "#3C6E71",
+            "bg": "#F3FAFA",
+            "ratio": 5.43,
+            "sampleText": "Inspect contributing trades in Journal →",
+            "tag": "button"
+          },
+          {
+            "fg": "#1F4447",
+            "bg": "#DAF1F0",
+            "ratio": 9.02,
+            "sampleText": "Overall Metrics",
+            "tag": "span"
+          },
+          {
+            "fg": "#DC2626",
+            "bg": "#FFFFFF",
+            "ratio": 4.83,
+            "sampleText": "N/A",
+            "tag": "div"
+          },
+          {
+            "fg": "#047857",
+            "bg": "#FFFFFF",
+            "ratio": 5.48,
+            "sampleText": "N/A",
+            "tag": "div"
+          }
+        ]
+      },
+      "setups": {
+        "failureCount": 3,
+        "failures": [
+          {
+            "view": "setups",
+            "theme": "terminal",
+            "tag": "span",
+            "text": "AlphaPips",
+            "fg": "#1F3F42",
+            "bg": "#3C6E71",
+            "ratio": 1.98,
+            "threshold": 4.5,
+            "fontSize": 18,
+            "fontWeight": 700,
+            "classes": "font-bold tracking-tight text-foreground font-jakarta text-lg"
+          },
+          {
+            "view": "setups",
+            "theme": "terminal",
+            "tag": "kbd",
+            "text": "[",
+            "fg": "#FFFFFF",
+            "bg": "#5B8588",
+            "ratio": 4.07,
+            "threshold": 4.5,
+            "fontSize": 10,
+            "fontWeight": 500,
+            "classes": "text-[10px] font-mono text-sidebar-foreground/50"
+          },
+          {
+            "view": "setups",
+            "theme": "terminal",
+            "tag": "kbd",
+            "text": "⌘K",
+            "fg": "#52797C",
+            "bg": "#E5F5F4",
+            "ratio": 4.26,
+            "threshold": 4.5,
+            "fontSize": 10,
+            "fontWeight": 400,
+            "classes": "inline-flex items-center gap-0.5 text-[10px] font-mono px-1.5 py-0.5 rounded bg-muted text-muted-foreground border borde"
+          }
+        ],
+        "samples": [
+          {
+            "fg": "#1F3F42",
+            "bg": "#3C6E71",
+            "ratio": 1.98,
+            "sampleText": "AlphaPips",
+            "tag": "span"
+          },
+          {
+            "fg": "#1F4447",
+            "bg": "#BBE6E4",
+            "ratio": 7.87,
+            "sampleText": "New Entry",
+            "tag": "span"
+          },
+          {
+            "fg": "#FFFFFF",
+            "bg": "#5B8588",
+            "ratio": 4.07,
+            "sampleText": "[",
+            "tag": "kbd"
+          },
+          {
+            "fg": "#1F3F42",
+            "bg": "#FFFFFF",
+            "ratio": 11.36,
+            "sampleText": "All Accounts ( 1 )",
+            "tag": "span"
+          },
+          {
+            "fg": "#52797C",
+            "bg": "#FFFFFF",
+            "ratio": 4.79,
+            "sampleText": "Search trades, observations, setups, tas",
+            "tag": "span"
+          },
+          {
+            "fg": "#52797C",
+            "bg": "#E5F5F4",
+            "ratio": 4.26,
+            "sampleText": "⌘K",
+            "tag": "kbd"
+          },
+          {
+            "fg": "#FFFFFF",
+            "bg": "#3C6E71",
+            "ratio": 5.74,
+            "sampleText": "Q",
+            "tag": "div"
+          },
+          {
+            "fg": "#52797C",
+            "bg": "#F3FAFA",
+            "ratio": 4.53,
+            "sampleText": "Dashboard",
+            "tag": "span"
+          },
+          {
+            "fg": "#1F3F42",
+            "bg": "#F3FAFA",
+            "ratio": 10.75,
+            "sampleText": "Setups & Checklists",
+            "tag": "span"
+          },
+          {
+            "fg": "#3C6E71",
+            "bg": "#E9F6F5",
+            "ratio": 5.18,
+            "sampleText": "1  version",
+            "tag": "span"
+          },
+          {
+            "fg": "#3C6E71",
+            "bg": "#FFFFFF",
+            "ratio": 5.74,
+            "sampleText": "View Details",
+            "tag": "button"
+          }
+        ]
+      },
+      "accounts": {
+        "failureCount": 4,
+        "failures": [
+          {
+            "view": "accounts",
+            "theme": "terminal",
+            "tag": "span",
+            "text": "AlphaPips",
+            "fg": "#1F3F42",
+            "bg": "#3C6E71",
+            "ratio": 1.98,
+            "threshold": 4.5,
+            "fontSize": 18,
+            "fontWeight": 700,
+            "classes": "font-bold tracking-tight text-foreground font-jakarta text-lg"
+          },
+          {
+            "view": "accounts",
+            "theme": "terminal",
+            "tag": "kbd",
+            "text": "[",
+            "fg": "#FFFFFF",
+            "bg": "#5B8588",
+            "ratio": 4.07,
+            "threshold": 4.5,
+            "fontSize": 10,
+            "fontWeight": 500,
+            "classes": "text-[10px] font-mono text-sidebar-foreground/50"
+          },
+          {
+            "view": "accounts",
+            "theme": "terminal",
+            "tag": "kbd",
+            "text": "⌘K",
+            "fg": "#52797C",
+            "bg": "#E5F5F4",
+            "ratio": 4.26,
+            "threshold": 4.5,
+            "fontSize": 10,
+            "fontWeight": 400,
+            "classes": "inline-flex items-center gap-0.5 text-[10px] font-mono px-1.5 py-0.5 rounded bg-muted text-muted-foreground border borde"
+          },
+          {
+            "view": "accounts",
+            "theme": "terminal",
+            "tag": "span",
+            "text": "Default",
+            "fg": "#FFFFFF",
+            "bg": "#FFFFFF",
+            "ratio": 1,
+            "threshold": 4.5,
+            "fontSize": 10,
+            "fontWeight": 600,
+            "classes": "inline-flex items-center px-2 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wide bg-slate-900 text-primary"
+          }
+        ],
+        "samples": [
+          {
+            "fg": "#1F3F42",
+            "bg": "#3C6E71",
+            "ratio": 1.98,
+            "sampleText": "AlphaPips",
+            "tag": "span"
+          },
+          {
+            "fg": "#1F4447",
+            "bg": "#BBE6E4",
+            "ratio": 7.87,
+            "sampleText": "New Entry",
+            "tag": "span"
+          },
+          {
+            "fg": "#FFFFFF",
+            "bg": "#5B8588",
+            "ratio": 4.07,
+            "sampleText": "[",
+            "tag": "kbd"
+          },
+          {
+            "fg": "#1F3F42",
+            "bg": "#FFFFFF",
+            "ratio": 11.36,
+            "sampleText": "All Accounts ( 1 )",
+            "tag": "span"
+          },
+          {
+            "fg": "#52797C",
+            "bg": "#FFFFFF",
+            "ratio": 4.79,
+            "sampleText": "Search trades, observations, setups, tas",
+            "tag": "span"
+          },
+          {
+            "fg": "#52797C",
+            "bg": "#E5F5F4",
+            "ratio": 4.26,
+            "sampleText": "⌘K",
+            "tag": "kbd"
+          },
+          {
+            "fg": "#FFFFFF",
+            "bg": "#3C6E71",
+            "ratio": 5.74,
+            "sampleText": "Q",
+            "tag": "div"
+          },
+          {
+            "fg": "#52797C",
+            "bg": "#F3FAFA",
+            "ratio": 4.53,
+            "sampleText": "Dashboard",
+            "tag": "span"
+          },
+          {
+            "fg": "#1F3F42",
+            "bg": "#F3FAFA",
+            "ratio": 10.75,
+            "sampleText": "Trading Accounts",
+            "tag": "span"
+          },
+          {
+            "fg": "#047857",
+            "bg": "#FFFFFF",
+            "ratio": 5.48,
+            "sampleText": "+ $1,845.00",
+            "tag": "div"
+          },
+          {
+            "fg": "#FFFFFF",
+            "bg": "#FFFFFF",
+            "ratio": 1,
+            "sampleText": "Default",
+            "tag": "span"
+          },
+          {
+            "fg": "#3C6E71",
+            "bg": "#E9F6F5",
+            "ratio": 5.18,
+            "sampleText": "Account",
+            "tag": "th"
+          }
+        ]
+      },
+      "propChallenges": {
+        "failureCount": 4,
+        "failures": [
+          {
+            "view": "propChallenges",
+            "theme": "terminal",
+            "tag": "span",
+            "text": "AlphaPips",
+            "fg": "#1F3F42",
+            "bg": "#3C6E71",
+            "ratio": 1.98,
+            "threshold": 4.5,
+            "fontSize": 18,
+            "fontWeight": 700,
+            "classes": "font-bold tracking-tight text-foreground font-jakarta text-lg"
+          },
+          {
+            "view": "propChallenges",
+            "theme": "terminal",
+            "tag": "kbd",
+            "text": "[",
+            "fg": "#FFFFFF",
+            "bg": "#5B8588",
+            "ratio": 4.07,
+            "threshold": 4.5,
+            "fontSize": 10,
+            "fontWeight": 500,
+            "classes": "text-[10px] font-mono text-sidebar-foreground/50"
+          },
+          {
+            "view": "propChallenges",
+            "theme": "terminal",
+            "tag": "kbd",
+            "text": "⌘K",
+            "fg": "#52797C",
+            "bg": "#E5F5F4",
+            "ratio": 4.26,
+            "threshold": 4.5,
+            "fontSize": 10,
+            "fontWeight": 400,
+            "classes": "inline-flex items-center gap-0.5 text-[10px] font-mono px-1.5 py-0.5 rounded bg-muted text-muted-foreground border borde"
+          },
+          {
+            "view": "propChallenges",
+            "theme": "terminal",
+            "tag": "span",
+            "text": "two step",
+            "fg": "#52797C",
+            "bg": "#E5F5F4",
+            "ratio": 4.26,
+            "threshold": 4.5,
+            "fontSize": 10,
+            "fontWeight": 400,
+            "classes": "uppercase tracking-wide font-mono text-[10px] bg-muted px-1.5 py-0.5 rounded"
+          }
+        ],
+        "samples": [
+          {
+            "fg": "#1F3F42",
+            "bg": "#3C6E71",
+            "ratio": 1.98,
+            "sampleText": "AlphaPips",
+            "tag": "span"
+          },
+          {
+            "fg": "#1F4447",
+            "bg": "#BBE6E4",
+            "ratio": 7.87,
+            "sampleText": "New Entry",
+            "tag": "span"
+          },
+          {
+            "fg": "#FFFFFF",
+            "bg": "#5B8588",
+            "ratio": 4.07,
+            "sampleText": "[",
+            "tag": "kbd"
+          },
+          {
+            "fg": "#1F3F42",
+            "bg": "#FFFFFF",
+            "ratio": 11.36,
+            "sampleText": "All Accounts ( 1 )",
+            "tag": "span"
+          },
+          {
+            "fg": "#52797C",
+            "bg": "#FFFFFF",
+            "ratio": 4.79,
+            "sampleText": "Search trades, observations, setups, tas",
+            "tag": "span"
+          },
+          {
+            "fg": "#52797C",
+            "bg": "#E5F5F4",
+            "ratio": 4.26,
+            "sampleText": "⌘K",
+            "tag": "kbd"
+          },
+          {
+            "fg": "#FFFFFF",
+            "bg": "#3C6E71",
+            "ratio": 5.74,
+            "sampleText": "Q",
+            "tag": "div"
+          },
+          {
+            "fg": "#52797C",
+            "bg": "#F3FAFA",
+            "ratio": 4.53,
+            "sampleText": "Dashboard",
+            "tag": "span"
+          },
+          {
+            "fg": "#1F3F42",
+            "bg": "#F3FAFA",
+            "ratio": 10.75,
+            "sampleText": "Prop Challenges",
+            "tag": "span"
+          },
+          {
+            "fg": "#3C6E71",
+            "bg": "#FFFFFF",
+            "ratio": 5.74,
+            "sampleText": "1",
+            "tag": "div"
+          },
+          {
+            "fg": "#047857",
+            "bg": "#FFFFFF",
+            "ratio": 5.48,
+            "sampleText": "0 / 0",
+            "tag": "div"
+          },
+          {
+            "fg": "#DC2626",
+            "bg": "#FFFFFF",
+            "ratio": 4.83,
+            "sampleText": "- $540.00",
+            "tag": "div"
+          },
+          {
+            "fg": "#3C6E71",
+            "bg": "#E9F6F5",
+            "ratio": 5.18,
+            "sampleText": "1 accts • 0 passed • + $1,845.00",
+            "tag": "span"
+          },
+          {
+            "fg": "#1F4447",
+            "bg": "#E0F4F3",
+            "ratio": 9.31,
+            "sampleText": "Phase 1: Student",
+            "tag": "span"
+          }
+        ]
+      },
+      "riskCalculator": {
+        "failureCount": 6,
+        "failures": [
+          {
+            "view": "riskCalculator",
+            "theme": "terminal",
+            "tag": "span",
+            "text": "AlphaPips",
+            "fg": "#1F3F42",
+            "bg": "#3C6E71",
+            "ratio": 1.98,
+            "threshold": 4.5,
+            "fontSize": 18,
+            "fontWeight": 700,
+            "classes": "font-bold tracking-tight text-foreground font-jakarta text-lg"
+          },
+          {
+            "view": "riskCalculator",
+            "theme": "terminal",
+            "tag": "kbd",
+            "text": "[",
+            "fg": "#FFFFFF",
+            "bg": "#5B8588",
+            "ratio": 4.07,
+            "threshold": 4.5,
+            "fontSize": 10,
+            "fontWeight": 500,
+            "classes": "text-[10px] font-mono text-sidebar-foreground/50"
+          },
+          {
+            "view": "riskCalculator",
+            "theme": "terminal",
+            "tag": "kbd",
+            "text": "⌘K",
+            "fg": "#52797C",
+            "bg": "#E5F5F4",
+            "ratio": 4.26,
+            "threshold": 4.5,
+            "fontSize": 10,
+            "fontWeight": 400,
+            "classes": "inline-flex items-center gap-0.5 text-[10px] font-mono px-1.5 py-0.5 rounded bg-muted text-muted-foreground border borde"
+          },
+          {
+            "view": "riskCalculator",
+            "theme": "terminal",
+            "tag": "span",
+            "text": "forex",
+            "fg": "#52797C",
+            "bg": "#E5F5F4",
+            "ratio": 4.26,
+            "threshold": 4.5,
+            "fontSize": 11,
+            "fontWeight": 400,
+            "classes": "text-[11px] font-mono px-2 py-0.5 rounded bg-muted text-muted-foreground uppercase"
+          },
+          {
+            "view": "riskCalculator",
+            "theme": "terminal",
+            "tag": "div",
+            "text": "Recommended Position Size",
+            "fg": "#52797C",
+            "bg": "#E0F4F3",
+            "ratio": 4.2,
+            "threshold": 4.5,
+            "fontSize": 12,
+            "fontWeight": 500,
+            "classes": "text-xs text-muted-foreground font-medium uppercase tracking-wider"
+          },
+          {
+            "view": "riskCalculator",
+            "theme": "terminal",
+            "tag": "div",
+            "text": "Exact raw: 0.333 (rounded down to 0.01 step)",
+            "fg": "#52797C",
+            "bg": "#E0F4F3",
+            "ratio": 4.2,
+            "threshold": 4.5,
+            "fontSize": 11,
+            "fontWeight": 400,
+            "classes": "text-[11px] text-muted-foreground"
+          }
+        ],
+        "samples": [
+          {
+            "fg": "#1F3F42",
+            "bg": "#3C6E71",
+            "ratio": 1.98,
+            "sampleText": "AlphaPips",
+            "tag": "span"
+          },
+          {
+            "fg": "#1F4447",
+            "bg": "#BBE6E4",
+            "ratio": 7.87,
+            "sampleText": "New Entry",
+            "tag": "span"
+          },
+          {
+            "fg": "#FFFFFF",
+            "bg": "#5B8588",
+            "ratio": 4.07,
+            "sampleText": "[",
+            "tag": "kbd"
+          },
+          {
+            "fg": "#1F3F42",
+            "bg": "#FFFFFF",
+            "ratio": 11.36,
+            "sampleText": "All Accounts ( 1 )",
+            "tag": "span"
+          },
+          {
+            "fg": "#52797C",
+            "bg": "#FFFFFF",
+            "ratio": 4.79,
+            "sampleText": "Search trades, observations, setups, tas",
+            "tag": "span"
+          },
+          {
+            "fg": "#52797C",
+            "bg": "#E5F5F4",
+            "ratio": 4.26,
+            "sampleText": "⌘K",
+            "tag": "kbd"
+          },
+          {
+            "fg": "#FFFFFF",
+            "bg": "#3C6E71",
+            "ratio": 5.74,
+            "sampleText": "Q",
+            "tag": "div"
+          },
+          {
+            "fg": "#52797C",
+            "bg": "#F3FAFA",
+            "ratio": 4.53,
+            "sampleText": "Dashboard",
+            "tag": "span"
+          },
+          {
+            "fg": "#1F3F42",
+            "bg": "#F3FAFA",
+            "ratio": 10.75,
+            "sampleText": "Risk Calculator",
+            "tag": "span"
+          },
+          {
+            "fg": "#1F3F42",
+            "bg": "#E5F5F4",
+            "ratio": 10.12,
+            "sampleText": "NAS100",
+            "tag": "button"
+          },
+          {
+            "fg": "#047857",
+            "bg": "#FFFFFF",
+            "ratio": 5.48,
+            "sampleText": "LONG (Buy)",
+            "tag": "button"
+          },
+          {
+            "fg": "#1F4447",
+            "bg": "#E0F4F3",
+            "ratio": 9.31,
+            "sampleText": "USD",
+            "tag": "span"
+          },
+          {
+            "fg": "#52797C",
+            "bg": "#E0F4F3",
+            "ratio": 4.2,
+            "sampleText": "Recommended Position Size",
+            "tag": "div"
+          },
+          {
+            "fg": "#3C6E71",
+            "bg": "#E0F4F3",
+            "ratio": 5.03,
+            "sampleText": "0.33",
+            "tag": "div"
+          },
+          {
+            "fg": "#DC2626",
+            "bg": "#FFFFFF",
+            "ratio": 4.83,
+            "sampleText": "USD  99.00",
+            "tag": "span"
+          }
+        ]
+      },
+      "tradingTodo": {
+        "failureCount": 3,
+        "failures": [
+          {
+            "view": "tradingTodo",
+            "theme": "terminal",
+            "tag": "span",
+            "text": "AlphaPips",
+            "fg": "#1F3F42",
+            "bg": "#3C6E71",
+            "ratio": 1.98,
+            "threshold": 4.5,
+            "fontSize": 18,
+            "fontWeight": 700,
+            "classes": "font-bold tracking-tight text-foreground font-jakarta text-lg"
+          },
+          {
+            "view": "tradingTodo",
+            "theme": "terminal",
+            "tag": "kbd",
+            "text": "[",
+            "fg": "#FFFFFF",
+            "bg": "#5B8588",
+            "ratio": 4.07,
+            "threshold": 4.5,
+            "fontSize": 10,
+            "fontWeight": 500,
+            "classes": "text-[10px] font-mono text-sidebar-foreground/50"
+          },
+          {
+            "view": "tradingTodo",
+            "theme": "terminal",
+            "tag": "kbd",
+            "text": "⌘K",
+            "fg": "#52797C",
+            "bg": "#E5F5F4",
+            "ratio": 4.26,
+            "threshold": 4.5,
+            "fontSize": 10,
+            "fontWeight": 400,
+            "classes": "inline-flex items-center gap-0.5 text-[10px] font-mono px-1.5 py-0.5 rounded bg-muted text-muted-foreground border borde"
+          }
+        ],
+        "samples": [
+          {
+            "fg": "#1F3F42",
+            "bg": "#3C6E71",
+            "ratio": 1.98,
+            "sampleText": "AlphaPips",
+            "tag": "span"
+          },
+          {
+            "fg": "#1F4447",
+            "bg": "#BBE6E4",
+            "ratio": 7.87,
+            "sampleText": "New Entry",
+            "tag": "span"
+          },
+          {
+            "fg": "#FFFFFF",
+            "bg": "#5B8588",
+            "ratio": 4.07,
+            "sampleText": "[",
+            "tag": "kbd"
+          },
+          {
+            "fg": "#1F3F42",
+            "bg": "#FFFFFF",
+            "ratio": 11.36,
+            "sampleText": "All Accounts ( 1 )",
+            "tag": "span"
+          },
+          {
+            "fg": "#52797C",
+            "bg": "#FFFFFF",
+            "ratio": 4.79,
+            "sampleText": "Search trades, observations, setups, tas",
+            "tag": "span"
+          },
+          {
+            "fg": "#52797C",
+            "bg": "#E5F5F4",
+            "ratio": 4.26,
+            "sampleText": "⌘K",
+            "tag": "kbd"
+          },
+          {
+            "fg": "#FFFFFF",
+            "bg": "#3C6E71",
+            "ratio": 5.74,
+            "sampleText": "Q",
+            "tag": "div"
+          },
+          {
+            "fg": "#52797C",
+            "bg": "#F3FAFA",
+            "ratio": 4.53,
+            "sampleText": "Dashboard",
+            "tag": "span"
+          },
+          {
+            "fg": "#1F3F42",
+            "bg": "#F3FAFA",
+            "ratio": 10.75,
+            "sampleText": "Trading To-Do",
+            "tag": "span"
+          },
+          {
+            "fg": "#3C6E71",
+            "bg": "#E9F6F5",
+            "ratio": 5.18,
+            "sampleText": "Inbox",
+            "tag": "span"
+          }
+        ]
+      },
+      "settings": {
+        "failureCount": 4,
+        "failures": [
+          {
+            "view": "settings",
+            "theme": "terminal",
+            "tag": "span",
+            "text": "AlphaPips",
+            "fg": "#1F3F42",
+            "bg": "#3C6E71",
+            "ratio": 1.98,
+            "threshold": 4.5,
+            "fontSize": 18,
+            "fontWeight": 700,
+            "classes": "font-bold tracking-tight text-foreground font-jakarta text-lg"
+          },
+          {
+            "view": "settings",
+            "theme": "terminal",
+            "tag": "kbd",
+            "text": "[",
+            "fg": "#FFFFFF",
+            "bg": "#5B8588",
+            "ratio": 4.07,
+            "threshold": 4.5,
+            "fontSize": 10,
+            "fontWeight": 500,
+            "classes": "text-[10px] font-mono text-sidebar-foreground/50"
+          },
+          {
+            "view": "settings",
+            "theme": "terminal",
+            "tag": "kbd",
+            "text": "⌘K",
+            "fg": "#52797C",
+            "bg": "#E5F5F4",
+            "ratio": 4.26,
+            "threshold": 4.5,
+            "fontSize": 10,
+            "fontWeight": 400,
+            "classes": "inline-flex items-center gap-0.5 text-[10px] font-mono px-1.5 py-0.5 rounded bg-muted text-muted-foreground border borde"
+          },
+          {
+            "view": "settings",
+            "theme": "terminal",
+            "tag": "span",
+            "text": "INFORMATION VISIBLE",
+            "fg": "#52797C",
+            "bg": "#E5F5F4",
+            "ratio": 4.26,
+            "threshold": 4.5,
+            "fontSize": 12,
+            "fontWeight": 500,
+            "classes": "inline-flex items-center justify-center rounded-md border px-2 py-0.5 font-medium w-fit whitespace-nowrap shrink-0 [&>sv"
+          }
+        ],
+        "samples": [
+          {
+            "fg": "#1F3F42",
+            "bg": "#3C6E71",
+            "ratio": 1.98,
+            "sampleText": "AlphaPips",
+            "tag": "span"
+          },
+          {
+            "fg": "#1F4447",
+            "bg": "#BBE6E4",
+            "ratio": 7.87,
+            "sampleText": "New Entry",
+            "tag": "span"
+          },
+          {
+            "fg": "#FFFFFF",
+            "bg": "#5B8588",
+            "ratio": 4.07,
+            "sampleText": "[",
+            "tag": "kbd"
+          },
+          {
+            "fg": "#1F3F42",
+            "bg": "#FFFFFF",
+            "ratio": 11.36,
+            "sampleText": "All Accounts ( 1 )",
+            "tag": "span"
+          },
+          {
+            "fg": "#52797C",
+            "bg": "#FFFFFF",
+            "ratio": 4.79,
+            "sampleText": "Search trades, observations, setups, tas",
+            "tag": "span"
+          },
+          {
+            "fg": "#52797C",
+            "bg": "#E5F5F4",
+            "ratio": 4.26,
+            "sampleText": "⌘K",
+            "tag": "kbd"
+          },
+          {
+            "fg": "#FFFFFF",
+            "bg": "#3C6E71",
+            "ratio": 5.74,
+            "sampleText": "Q",
+            "tag": "div"
+          },
+          {
+            "fg": "#52797C",
+            "bg": "#F3FAFA",
+            "ratio": 4.53,
+            "sampleText": "Dashboard",
+            "tag": "span"
+          },
+          {
+            "fg": "#1F3F42",
+            "bg": "#F3FAFA",
+            "ratio": 10.75,
+            "sampleText": "Preferences Center",
+            "tag": "span"
+          },
+          {
+            "fg": "#047857",
+            "bg": "#FFFFFF",
+            "ratio": 5.48,
+            "sampleText": "+$1,420",
+            "tag": "div"
+          },
+          {
+            "fg": "#DC2626",
+            "bg": "#FFFFFF",
+            "ratio": 4.83,
+            "sampleText": "-0.8 R",
+            "tag": "div"
+          },
+          {
+            "fg": "#34D399",
+            "bg": "#1A2633",
+            "ratio": 7.98,
+            "sampleText": "+$1,420",
+            "tag": "div"
+          },
+          {
+            "fg": "#FB7185",
+            "bg": "#1A2633",
+            "ratio": 5.7,
+            "sampleText": "-0.8 R",
+            "tag": "div"
+          },
+          {
+            "fg": "#3C6E71",
+            "bg": "#FFFFFF",
+            "ratio": 5.74,
+            "sampleText": "Interface: default · Heading: default · ",
+            "tag": "span"
+          },
+          {
+            "fg": "#1F3F42",
+            "bg": "#E5F5F4",
+            "ratio": 10.12,
+            "sampleText": "Alt",
+            "tag": "kbd"
+          }
+        ]
+      },
+      "archived": {
+        "failureCount": 3,
+        "failures": [
+          {
+            "view": "archived",
+            "theme": "terminal",
+            "tag": "span",
+            "text": "AlphaPips",
+            "fg": "#1F3F42",
+            "bg": "#3C6E71",
+            "ratio": 1.98,
+            "threshold": 4.5,
+            "fontSize": 18,
+            "fontWeight": 700,
+            "classes": "font-bold tracking-tight text-foreground font-jakarta text-lg"
+          },
+          {
+            "view": "archived",
+            "theme": "terminal",
+            "tag": "kbd",
+            "text": "[",
+            "fg": "#FFFFFF",
+            "bg": "#5B8588",
+            "ratio": 4.07,
+            "threshold": 4.5,
+            "fontSize": 10,
+            "fontWeight": 500,
+            "classes": "text-[10px] font-mono text-sidebar-foreground/50"
+          },
+          {
+            "view": "archived",
+            "theme": "terminal",
+            "tag": "kbd",
+            "text": "⌘K",
+            "fg": "#52797C",
+            "bg": "#E5F5F4",
+            "ratio": 4.26,
+            "threshold": 4.5,
+            "fontSize": 10,
+            "fontWeight": 400,
+            "classes": "inline-flex items-center gap-0.5 text-[10px] font-mono px-1.5 py-0.5 rounded bg-muted text-muted-foreground border borde"
+          }
+        ],
+        "samples": [
+          {
+            "fg": "#1F3F42",
+            "bg": "#3C6E71",
+            "ratio": 1.98,
+            "sampleText": "AlphaPips",
+            "tag": "span"
+          },
+          {
+            "fg": "#1F4447",
+            "bg": "#BBE6E4",
+            "ratio": 7.87,
+            "sampleText": "New Entry",
+            "tag": "span"
+          },
+          {
+            "fg": "#FFFFFF",
+            "bg": "#5B8588",
+            "ratio": 4.07,
+            "sampleText": "[",
+            "tag": "kbd"
+          },
+          {
+            "fg": "#1F3F42",
+            "bg": "#FFFFFF",
+            "ratio": 11.36,
+            "sampleText": "All Accounts ( 1 )",
+            "tag": "span"
+          },
+          {
+            "fg": "#52797C",
+            "bg": "#FFFFFF",
+            "ratio": 4.79,
+            "sampleText": "Search trades, observations, setups, tas",
+            "tag": "span"
+          },
+          {
+            "fg": "#52797C",
+            "bg": "#E5F5F4",
+            "ratio": 4.26,
+            "sampleText": "⌘K",
+            "tag": "kbd"
+          },
+          {
+            "fg": "#FFFFFF",
+            "bg": "#3C6E71",
+            "ratio": 5.74,
+            "sampleText": "Q",
+            "tag": "div"
+          },
+          {
+            "fg": "#52797C",
+            "bg": "#F3FAFA",
+            "ratio": 4.53,
+            "sampleText": "Dashboard",
+            "tag": "span"
+          },
+          {
+            "fg": "#1F3F42",
+            "bg": "#F3FAFA",
+            "ratio": 10.75,
+            "sampleText": "Archived Records",
+            "tag": "span"
+          }
+        ]
+      },
+      "backup": {
+        "failureCount": 4,
+        "failures": [
+          {
+            "view": "backup",
+            "theme": "terminal",
+            "tag": "span",
+            "text": "AlphaPips",
+            "fg": "#1F3F42",
+            "bg": "#3C6E71",
+            "ratio": 1.98,
+            "threshold": 4.5,
+            "fontSize": 18,
+            "fontWeight": 700,
+            "classes": "font-bold tracking-tight text-foreground font-jakarta text-lg"
+          },
+          {
+            "view": "backup",
+            "theme": "terminal",
+            "tag": "kbd",
+            "text": "[",
+            "fg": "#FFFFFF",
+            "bg": "#5B8588",
+            "ratio": 4.07,
+            "threshold": 4.5,
+            "fontSize": 10,
+            "fontWeight": 500,
+            "classes": "text-[10px] font-mono text-sidebar-foreground/50"
+          },
+          {
+            "view": "backup",
+            "theme": "terminal",
+            "tag": "kbd",
+            "text": "⌘K",
+            "fg": "#52797C",
+            "bg": "#E5F5F4",
+            "ratio": 4.26,
+            "threshold": 4.5,
+            "fontSize": 10,
+            "fontWeight": 400,
+            "classes": "inline-flex items-center gap-0.5 text-[10px] font-mono px-1.5 py-0.5 rounded bg-muted text-muted-foreground border borde"
+          },
+          {
+            "view": "backup",
+            "theme": "terminal",
+            "tag": "button",
+            "text": "Load Sample Demo Data",
+            "fg": "#D97706",
+            "bg": "#FFFFFF",
+            "ratio": 3.19,
+            "threshold": 4.5,
+            "fontSize": 14,
+            "fontWeight": 500,
+            "classes": "inline-flex items-center justify-center gap-2 whitespace-nowrap text-sm font-medium transition-all disabled:pointer-even"
+          }
+        ],
+        "samples": [
+          {
+            "fg": "#1F3F42",
+            "bg": "#3C6E71",
+            "ratio": 1.98,
+            "sampleText": "AlphaPips",
+            "tag": "span"
+          },
+          {
+            "fg": "#1F4447",
+            "bg": "#BBE6E4",
+            "ratio": 7.87,
+            "sampleText": "New Entry",
+            "tag": "span"
+          },
+          {
+            "fg": "#FFFFFF",
+            "bg": "#5B8588",
+            "ratio": 4.07,
+            "sampleText": "[",
+            "tag": "kbd"
+          },
+          {
+            "fg": "#1F3F42",
+            "bg": "#FFFFFF",
+            "ratio": 11.36,
+            "sampleText": "All Accounts ( 1 )",
+            "tag": "span"
+          },
+          {
+            "fg": "#52797C",
+            "bg": "#FFFFFF",
+            "ratio": 4.79,
+            "sampleText": "Search trades, observations, setups, tas",
+            "tag": "span"
+          },
+          {
+            "fg": "#52797C",
+            "bg": "#E5F5F4",
+            "ratio": 4.26,
+            "sampleText": "⌘K",
+            "tag": "kbd"
+          },
+          {
+            "fg": "#FFFFFF",
+            "bg": "#3C6E71",
+            "ratio": 5.74,
+            "sampleText": "Q",
+            "tag": "div"
+          },
+          {
+            "fg": "#52797C",
+            "bg": "#F3FAFA",
+            "ratio": 4.53,
+            "sampleText": "Dashboard",
+            "tag": "span"
+          },
+          {
+            "fg": "#1F3F42",
+            "bg": "#F3FAFA",
+            "ratio": 10.75,
+            "sampleText": "Backup & Restore",
+            "tag": "span"
+          },
+          {
+            "fg": "#D97706",
+            "bg": "#FFFFFF",
+            "ratio": 3.19,
+            "sampleText": "Load Sample Demo Data",
+            "tag": "button"
+          }
+        ]
+      }
+    },
+    "institutional": {
+      "dashboard": {
+        "failureCount": 2,
+        "failures": [
+          {
+            "view": "dashboard",
+            "theme": "institutional",
+            "tag": "span",
+            "text": "vs prev: $0.00",
+            "fg": "#8B949E",
+            "bg": "#212E3F",
+            "ratio": 4.47,
+            "threshold": 4.5,
+            "fontSize": 12,
+            "fontWeight": 500,
+            "classes": "inline-flex items-center justify-center rounded-md border px-2 py-0.5 w-fit whitespace-nowrap shrink-0 [&>svg]:size-3 ga"
+          },
+          {
+            "view": "dashboard",
+            "theme": "institutional",
+            "tag": "button",
+            "text": "Analytics",
+            "fg": "#3B82F6",
+            "bg": "#1A2633",
+            "ratio": 4.17,
+            "threshold": 4.5,
+            "fontSize": 11,
+            "fontWeight": 500,
+            "classes": "text-[11px] text-primary hover:underline font-medium inline-flex items-center gap-0.5 cursor-pointer"
+          }
+        ],
+        "samples": [
+          {
+            "fg": "#F0F6FC",
+            "bg": "#080D13",
+            "ratio": 17.91,
+            "sampleText": "AlphaPips",
+            "tag": "span"
+          },
+          {
+            "fg": "#080D13",
+            "bg": "#83B6E4",
+            "ratio": 9.08,
+            "sampleText": "New Entry",
+            "tag": "span"
+          },
+          {
+            "fg": "#F0F6FC",
+            "bg": "#1A2633",
+            "ratio": 14.09,
+            "sampleText": "Dashboard",
+            "tag": "span"
+          },
+          {
+            "fg": "#FFFFFF",
+            "bg": "#1A2633",
+            "ratio": 15.34,
+            "sampleText": "All Accounts ( 1 )",
+            "tag": "span"
+          },
+          {
+            "fg": "#CBD5E1",
+            "bg": "#212E3F",
+            "ratio": 9.26,
+            "sampleText": "Search trades, observations, setups, tas",
+            "tag": "span"
+          },
+          {
+            "fg": "#FFFFFF",
+            "bg": "#080D13",
+            "ratio": 19.49,
+            "sampleText": "08:55:14 AM",
+            "tag": "span"
+          },
+          {
+            "fg": "#CBD5E1",
+            "bg": "#080D13",
+            "ratio": 13.13,
+            "sampleText": "NY AM",
+            "tag": "span"
+          },
+          {
+            "fg": "#CBD5E1",
+            "bg": "#1A2633",
+            "ratio": 10.33,
+            "sampleText": "Synced",
+            "tag": "span"
+          },
+          {
+            "fg": "#FFFFFF",
+            "bg": "#2563EB",
+            "ratio": 5.17,
+            "sampleText": "Q",
+            "tag": "div"
+          },
+          {
+            "fg": "#F0F6FC",
+            "bg": "#0D1117",
+            "ratio": 17.39,
+            "sampleText": "Dashboard",
+            "tag": "span"
+          },
+          {
+            "fg": "#8B949E",
+            "bg": "#212E3F",
+            "ratio": 4.47,
+            "sampleText": "vs prev: $0.00",
+            "tag": "span"
+          },
+          {
+            "fg": "#8B949E",
+            "bg": "#1A2633",
+            "ratio": 4.99,
+            "sampleText": "Today",
+            "tag": "button"
+          },
+          {
+            "fg": "#F8FAFC",
+            "bg": "#0D1117",
+            "ratio": 18.09,
+            "sampleText": "This Month",
+            "tag": "button"
+          },
+          {
+            "fg": "#3B82F6",
+            "bg": "#111D37",
+            "ratio": 4.55,
+            "sampleText": "Closed Realized Trades",
+            "tag": "span"
+          },
+          {
+            "fg": "#3B82F6",
+            "bg": "#0D1117",
+            "ratio": 5.15,
+            "sampleText": "Full Analytics",
+            "tag": "button"
+          },
+          {
+            "fg": "#8B949E",
+            "bg": "#0D1117",
+            "ratio": 6.15,
+            "sampleText": "Trades Log",
+            "tag": "button"
+          },
+          {
+            "fg": "#34D399",
+            "bg": "#0D1117",
+            "ratio": 9.84,
+            "sampleText": "N/A",
+            "tag": "span"
+          },
+          {
+            "fg": "#FB7185",
+            "bg": "#0D1117",
+            "ratio": 7.03,
+            "sampleText": "N/A",
+            "tag": "span"
+          },
+          {
+            "fg": "#3B82F6",
+            "bg": "#1A2633",
+            "ratio": 4.17,
+            "sampleText": "Analytics",
+            "tag": "button"
+          },
+          {
+            "fg": "#34D399",
+            "bg": "#1A2633",
+            "ratio": 7.98,
+            "sampleText": "100%",
+            "tag": "div"
+          },
+          {
+            "fg": "#CBD5E1",
+            "bg": "#0F172A",
+            "ratio": 12.02,
+            "sampleText": "Instrument",
+            "tag": "th"
+          },
+          {
+            "fg": "#FB7185",
+            "bg": "#1A2633",
+            "ratio": 5.7,
+            "sampleText": "- $405.00",
+            "tag": "span"
+          }
+        ]
+      },
+      "tradesLog": {
+        "failureCount": 1,
+        "failures": [
+          {
+            "view": "tradesLog",
+            "theme": "institutional",
+            "tag": "button",
+            "text": "Telegram",
+            "fg": "#3B82F6",
+            "bg": "#1A2633",
+            "ratio": 4.17,
+            "threshold": 4.5,
+            "fontSize": 11,
+            "fontWeight": 500,
+            "classes": "inline-flex items-center justify-center whitespace-nowrap transition-all disabled:pointer-events-none disabled:opacity-5"
+          }
+        ],
+        "samples": [
+          {
+            "fg": "#F0F6FC",
+            "bg": "#080D13",
+            "ratio": 17.91,
+            "sampleText": "AlphaPips",
+            "tag": "span"
+          },
+          {
+            "fg": "#080D13",
+            "bg": "#83B6E4",
+            "ratio": 9.08,
+            "sampleText": "New Entry",
+            "tag": "span"
+          },
+          {
+            "fg": "#F0F6FC",
+            "bg": "#1A2633",
+            "ratio": 14.09,
+            "sampleText": "Trades Log",
+            "tag": "span"
+          },
+          {
+            "fg": "#FFFFFF",
+            "bg": "#1A2633",
+            "ratio": 15.34,
+            "sampleText": "All Accounts ( 1 )",
+            "tag": "span"
+          },
+          {
+            "fg": "#CBD5E1",
+            "bg": "#212E3F",
+            "ratio": 9.26,
+            "sampleText": "Search trades, observations, setups, tas",
+            "tag": "span"
+          },
+          {
+            "fg": "#FFFFFF",
+            "bg": "#080D13",
+            "ratio": 19.49,
+            "sampleText": "08:55:18 AM",
+            "tag": "span"
+          },
+          {
+            "fg": "#CBD5E1",
+            "bg": "#080D13",
+            "ratio": 13.13,
+            "sampleText": "NY AM",
+            "tag": "span"
+          },
+          {
+            "fg": "#CBD5E1",
+            "bg": "#1A2633",
+            "ratio": 10.33,
+            "sampleText": "Synced",
+            "tag": "span"
+          },
+          {
+            "fg": "#FFFFFF",
+            "bg": "#2563EB",
+            "ratio": 5.17,
+            "sampleText": "Q",
+            "tag": "div"
+          },
+          {
+            "fg": "#8B949E",
+            "bg": "#0D1117",
+            "ratio": 6.15,
+            "sampleText": "Dashboard",
+            "tag": "span"
+          },
+          {
+            "fg": "#F0F6FC",
+            "bg": "#0D1117",
+            "ratio": 17.39,
+            "sampleText": "Trades Log",
+            "tag": "span"
+          },
+          {
+            "fg": "#8B949E",
+            "bg": "#1A2633",
+            "ratio": 4.99,
+            "sampleText": "Showing   of   executed trades",
+            "tag": "p"
+          },
+          {
+            "fg": "#CBD5E1",
+            "bg": "#0F172A",
+            "ratio": 12.02,
+            "sampleText": "Date",
+            "tag": "div"
+          },
+          {
+            "fg": "#34D399",
+            "bg": "#1A2633",
+            "ratio": 7.98,
+            "sampleText": "Long",
+            "tag": "span"
+          },
+          {
+            "fg": "#FB7185",
+            "bg": "#1A2633",
+            "ratio": 5.7,
+            "sampleText": "- $405.00",
+            "tag": "td"
+          },
+          {
+            "fg": "#3B82F6",
+            "bg": "#1A2633",
+            "ratio": 4.17,
+            "sampleText": "Telegram",
+            "tag": "button"
+          }
+        ]
+      },
+      "calendar": {
+        "failureCount": 3,
+        "failures": [
+          {
+            "view": "calendar",
+            "theme": "institutional",
+            "tag": "span",
+            "text": "29",
+            "fg": "#3B82F6",
+            "bg": "#1C2F4F",
+            "ratio": 3.64,
+            "threshold": 4.5,
+            "fontSize": 12,
+            "fontWeight": 700,
+            "classes": "text-xs tnum text-primary font-bold"
+          },
+          {
+            "view": "calendar",
+            "theme": "institutional",
+            "tag": "span",
+            "text": "Today",
+            "fg": "#3B82F6",
+            "bg": "#1C2F4F",
+            "ratio": 3.64,
+            "threshold": 4.5,
+            "fontSize": 9,
+            "fontWeight": 700,
+            "classes": "text-[9px] uppercase tracking-wide font-bold px-1.5 py-0.5 rounded bg-primary/20 text-primary border border-primary/30"
+          },
+          {
+            "view": "calendar",
+            "theme": "institutional",
+            "tag": "span",
+            "text": "Log Day",
+            "fg": "#8B949E",
+            "bg": "#1C2F4F",
+            "ratio": 4.35,
+            "threshold": 4.5,
+            "fontSize": 10,
+            "fontWeight": 400,
+            "classes": "text-[10px] text-muted-foreground hover:text-foreground inline-flex items-center gap-0.5 transition-colors"
+          }
+        ],
+        "samples": [
+          {
+            "fg": "#F0F6FC",
+            "bg": "#080D13",
+            "ratio": 17.91,
+            "sampleText": "AlphaPips",
+            "tag": "span"
+          },
+          {
+            "fg": "#080D13",
+            "bg": "#83B6E4",
+            "ratio": 9.08,
+            "sampleText": "New Entry",
+            "tag": "span"
+          },
+          {
+            "fg": "#F0F6FC",
+            "bg": "#1A2633",
+            "ratio": 14.09,
+            "sampleText": "Trading Calendar",
+            "tag": "span"
+          },
+          {
+            "fg": "#FFFFFF",
+            "bg": "#1A2633",
+            "ratio": 15.34,
+            "sampleText": "All Accounts ( 1 )",
+            "tag": "span"
+          },
+          {
+            "fg": "#CBD5E1",
+            "bg": "#212E3F",
+            "ratio": 9.26,
+            "sampleText": "Search trades, observations, setups, tas",
+            "tag": "span"
+          },
+          {
+            "fg": "#FFFFFF",
+            "bg": "#080D13",
+            "ratio": 19.49,
+            "sampleText": "08:55:22 AM",
+            "tag": "span"
+          },
+          {
+            "fg": "#CBD5E1",
+            "bg": "#080D13",
+            "ratio": 13.13,
+            "sampleText": "NY AM",
+            "tag": "span"
+          },
+          {
+            "fg": "#CBD5E1",
+            "bg": "#1A2633",
+            "ratio": 10.33,
+            "sampleText": "Synced",
+            "tag": "span"
+          },
+          {
+            "fg": "#FFFFFF",
+            "bg": "#2563EB",
+            "ratio": 5.17,
+            "sampleText": "Q",
+            "tag": "div"
+          },
+          {
+            "fg": "#8B949E",
+            "bg": "#0D1117",
+            "ratio": 6.15,
+            "sampleText": "Dashboard",
+            "tag": "span"
+          },
+          {
+            "fg": "#F0F6FC",
+            "bg": "#0D1117",
+            "ratio": 17.39,
+            "sampleText": "Trading Calendar",
+            "tag": "span"
+          },
+          {
+            "fg": "#8B949E",
+            "bg": "#1A2633",
+            "ratio": 4.99,
+            "sampleText": "Today",
+            "tag": "button"
+          },
+          {
+            "fg": "#34D399",
+            "bg": "#1A2633",
+            "ratio": 7.98,
+            "sampleText": "+ $1,845.00",
+            "tag": "div"
+          },
+          {
+            "fg": "#FB7185",
+            "bg": "#1A2633",
+            "ratio": 5.7,
+            "sampleText": "- $405.00",
+            "tag": "span"
+          },
+          {
+            "fg": "#3B82F6",
+            "bg": "#1C2F4F",
+            "ratio": 3.64,
+            "sampleText": "29",
+            "tag": "span"
+          },
+          {
+            "fg": "#8B949E",
+            "bg": "#1C2F4F",
+            "ratio": 4.35,
+            "sampleText": "Log Day",
+            "tag": "span"
+          }
+        ]
+      },
+      "analytics": {
+        "failureCount": 4,
+        "failures": [
+          {
+            "view": "analytics",
+            "theme": "institutional",
+            "tag": "span",
+            "text": "4",
+            "fg": "#080D13",
+            "bg": "#2563EB",
+            "ratio": 3.77,
+            "threshold": 4.5,
+            "fontSize": 10,
+            "fontWeight": 700,
+            "classes": "text-[10px] px-1.5 py-0.2 rounded-full font-mono bg-primary-foreground/20 text-primary-foreground"
+          },
+          {
+            "view": "analytics",
+            "theme": "institutional",
+            "tag": "span",
+            "text": "1",
+            "fg": "#8B949E",
+            "bg": "#212E3F",
+            "ratio": 4.47,
+            "threshold": 4.5,
+            "fontSize": 10,
+            "fontWeight": 700,
+            "classes": "text-[10px] px-1.5 py-0.2 rounded-full font-mono bg-muted text-muted-foreground"
+          },
+          {
+            "view": "analytics",
+            "theme": "institutional",
+            "tag": "span",
+            "text": "2",
+            "fg": "#8B949E",
+            "bg": "#212E3F",
+            "ratio": 4.47,
+            "threshold": 4.5,
+            "fontSize": 10,
+            "fontWeight": 700,
+            "classes": "text-[10px] px-1.5 py-0.2 rounded-full font-mono bg-muted text-muted-foreground"
+          },
+          {
+            "view": "analytics",
+            "theme": "institutional",
+            "tag": "span",
+            "text": "5",
+            "fg": "#8B949E",
+            "bg": "#212E3F",
+            "ratio": 4.47,
+            "threshold": 4.5,
+            "fontSize": 10,
+            "fontWeight": 700,
+            "classes": "text-[10px] px-1.5 py-0.2 rounded-full font-mono bg-muted text-muted-foreground"
+          }
+        ],
+        "samples": [
+          {
+            "fg": "#F0F6FC",
+            "bg": "#080D13",
+            "ratio": 17.91,
+            "sampleText": "AlphaPips",
+            "tag": "span"
+          },
+          {
+            "fg": "#080D13",
+            "bg": "#83B6E4",
+            "ratio": 9.08,
+            "sampleText": "New Entry",
+            "tag": "span"
+          },
+          {
+            "fg": "#F0F6FC",
+            "bg": "#1A2633",
+            "ratio": 14.09,
+            "sampleText": "Analytics Engine",
+            "tag": "span"
+          },
+          {
+            "fg": "#FFFFFF",
+            "bg": "#1A2633",
+            "ratio": 15.34,
+            "sampleText": "All Accounts ( 1 )",
+            "tag": "span"
+          },
+          {
+            "fg": "#CBD5E1",
+            "bg": "#212E3F",
+            "ratio": 9.26,
+            "sampleText": "Search trades, observations, setups, tas",
+            "tag": "span"
+          },
+          {
+            "fg": "#FFFFFF",
+            "bg": "#080D13",
+            "ratio": 19.49,
+            "sampleText": "08:55:26 AM",
+            "tag": "span"
+          },
+          {
+            "fg": "#CBD5E1",
+            "bg": "#080D13",
+            "ratio": 13.13,
+            "sampleText": "NY AM",
+            "tag": "span"
+          },
+          {
+            "fg": "#CBD5E1",
+            "bg": "#1A2633",
+            "ratio": 10.33,
+            "sampleText": "Synced",
+            "tag": "span"
+          },
+          {
+            "fg": "#FFFFFF",
+            "bg": "#2563EB",
+            "ratio": 5.17,
+            "sampleText": "Q",
+            "tag": "div"
+          },
+          {
+            "fg": "#8B949E",
+            "bg": "#0D1117",
+            "ratio": 6.15,
+            "sampleText": "Dashboard",
+            "tag": "span"
+          },
+          {
+            "fg": "#F0F6FC",
+            "bg": "#0D1117",
+            "ratio": 17.39,
+            "sampleText": "Analytics Engine",
+            "tag": "span"
+          },
+          {
+            "fg": "#3B82F6",
+            "bg": "#0D1117",
+            "ratio": 5.15,
+            "sampleText": "Inspect contributing trades in Journal →",
+            "tag": "button"
+          },
+          {
+            "fg": "#080D13",
+            "bg": "#2563EB",
+            "ratio": 3.77,
+            "sampleText": "4",
+            "tag": "span"
+          },
+          {
+            "fg": "#8B949E",
+            "bg": "#212E3F",
+            "ratio": 4.47,
+            "sampleText": "1",
+            "tag": "span"
+          },
+          {
+            "fg": "#3B82F6",
+            "bg": "#111D37",
+            "ratio": 4.55,
+            "sampleText": "Overall Metrics",
+            "tag": "span"
+          },
+          {
+            "fg": "#8B949E",
+            "bg": "#1A2633",
+            "ratio": 4.99,
+            "sampleText": "Total Closed Trades",
+            "tag": "div"
+          },
+          {
+            "fg": "#FB7185",
+            "bg": "#1A2633",
+            "ratio": 5.7,
+            "sampleText": "N/A",
+            "tag": "div"
+          },
+          {
+            "fg": "#34D399",
+            "bg": "#1A2633",
+            "ratio": 7.98,
+            "sampleText": "N/A",
+            "tag": "div"
+          }
+        ]
+      },
+      "setups": {
+        "failureCount": 1,
+        "failures": [
+          {
+            "view": "setups",
+            "theme": "institutional",
+            "tag": "button",
+            "text": "View Details",
+            "fg": "#3B82F6",
+            "bg": "#1A2633",
+            "ratio": 4.17,
+            "threshold": 4.5,
+            "fontSize": 12,
+            "fontWeight": 500,
+            "classes": "text-xs text-primary font-medium hover:underline inline-flex items-center gap-1"
+          }
+        ],
+        "samples": [
+          {
+            "fg": "#F0F6FC",
+            "bg": "#080D13",
+            "ratio": 17.91,
+            "sampleText": "AlphaPips",
+            "tag": "span"
+          },
+          {
+            "fg": "#080D13",
+            "bg": "#83B6E4",
+            "ratio": 9.08,
+            "sampleText": "New Entry",
+            "tag": "span"
+          },
+          {
+            "fg": "#F0F6FC",
+            "bg": "#1A2633",
+            "ratio": 14.09,
+            "sampleText": "Setups & Checklists",
+            "tag": "span"
+          },
+          {
+            "fg": "#FFFFFF",
+            "bg": "#1A2633",
+            "ratio": 15.34,
+            "sampleText": "All Accounts ( 1 )",
+            "tag": "span"
+          },
+          {
+            "fg": "#CBD5E1",
+            "bg": "#212E3F",
+            "ratio": 9.26,
+            "sampleText": "Search trades, observations, setups, tas",
+            "tag": "span"
+          },
+          {
+            "fg": "#FFFFFF",
+            "bg": "#080D13",
+            "ratio": 19.49,
+            "sampleText": "08:55:30 AM",
+            "tag": "span"
+          },
+          {
+            "fg": "#CBD5E1",
+            "bg": "#080D13",
+            "ratio": 13.13,
+            "sampleText": "NY AM",
+            "tag": "span"
+          },
+          {
+            "fg": "#CBD5E1",
+            "bg": "#1A2633",
+            "ratio": 10.33,
+            "sampleText": "Synced",
+            "tag": "span"
+          },
+          {
+            "fg": "#FFFFFF",
+            "bg": "#2563EB",
+            "ratio": 5.17,
+            "sampleText": "Q",
+            "tag": "div"
+          },
+          {
+            "fg": "#8B949E",
+            "bg": "#0D1117",
+            "ratio": 6.15,
+            "sampleText": "Dashboard",
+            "tag": "span"
+          },
+          {
+            "fg": "#F0F6FC",
+            "bg": "#0D1117",
+            "ratio": 17.39,
+            "sampleText": "Setups & Checklists",
+            "tag": "span"
+          },
+          {
+            "fg": "#F0F6FC",
+            "bg": "#212E3F",
+            "ratio": 12.63,
+            "sampleText": "1  version",
+            "tag": "span"
+          },
+          {
+            "fg": "#8B949E",
+            "bg": "#1A2633",
+            "ratio": 4.99,
+            "sampleText": "FVG + Liquidity sweep during London open",
+            "tag": "p"
+          },
+          {
+            "fg": "#3B82F6",
+            "bg": "#1A2633",
+            "ratio": 4.17,
+            "sampleText": "View Details",
+            "tag": "button"
+          }
+        ]
+      },
+      "accounts": {
+        "failureCount": 0,
+        "failures": [],
+        "samples": [
+          {
+            "fg": "#F0F6FC",
+            "bg": "#080D13",
+            "ratio": 17.91,
+            "sampleText": "AlphaPips",
+            "tag": "span"
+          },
+          {
+            "fg": "#080D13",
+            "bg": "#83B6E4",
+            "ratio": 9.08,
+            "sampleText": "New Entry",
+            "tag": "span"
+          },
+          {
+            "fg": "#F0F6FC",
+            "bg": "#1A2633",
+            "ratio": 14.09,
+            "sampleText": "Accounts",
+            "tag": "span"
+          },
+          {
+            "fg": "#FFFFFF",
+            "bg": "#1A2633",
+            "ratio": 15.34,
+            "sampleText": "All Accounts ( 1 )",
+            "tag": "span"
+          },
+          {
+            "fg": "#CBD5E1",
+            "bg": "#212E3F",
+            "ratio": 9.26,
+            "sampleText": "Search trades, observations, setups, tas",
+            "tag": "span"
+          },
+          {
+            "fg": "#FFFFFF",
+            "bg": "#080D13",
+            "ratio": 19.49,
+            "sampleText": "08:55:34 AM",
+            "tag": "span"
+          },
+          {
+            "fg": "#CBD5E1",
+            "bg": "#080D13",
+            "ratio": 13.13,
+            "sampleText": "NY AM",
+            "tag": "span"
+          },
+          {
+            "fg": "#CBD5E1",
+            "bg": "#1A2633",
+            "ratio": 10.33,
+            "sampleText": "Synced",
+            "tag": "span"
+          },
+          {
+            "fg": "#FFFFFF",
+            "bg": "#2563EB",
+            "ratio": 5.17,
+            "sampleText": "Q",
+            "tag": "div"
+          },
+          {
+            "fg": "#8B949E",
+            "bg": "#0D1117",
+            "ratio": 6.15,
+            "sampleText": "Dashboard",
+            "tag": "span"
+          },
+          {
+            "fg": "#F0F6FC",
+            "bg": "#0D1117",
+            "ratio": 17.39,
+            "sampleText": "Trading Accounts",
+            "tag": "span"
+          },
+          {
+            "fg": "#8B949E",
+            "bg": "#1A2633",
+            "ratio": 4.99,
+            "sampleText": "Total Balance",
+            "tag": "div"
+          },
+          {
+            "fg": "#34D399",
+            "bg": "#1A2633",
+            "ratio": 7.98,
+            "sampleText": "+ $1,845.00",
+            "tag": "div"
+          },
+          {
+            "fg": "#F8FAFC",
+            "bg": "#1A2633",
+            "ratio": 14.66,
+            "sampleText": "Default",
+            "tag": "span"
+          },
+          {
+            "fg": "#CBD5E1",
+            "bg": "#0F172A",
+            "ratio": 12.02,
+            "sampleText": "Account",
+            "tag": "th"
+          }
+        ]
+      },
+      "propChallenges": {
+        "failureCount": 5,
+        "failures": [
+          {
+            "view": "propChallenges",
+            "theme": "institutional",
+            "tag": "div",
+            "text": "1",
+            "fg": "#3B82F6",
+            "bg": "#1A2633",
+            "ratio": 4.17,
+            "threshold": 4.5,
+            "fontSize": 14,
+            "fontWeight": 700,
+            "classes": "font-bold text-primary text-sm font-mono mt-0.5"
+          },
+          {
+            "view": "propChallenges",
+            "theme": "institutional",
+            "tag": "span",
+            "text": "two step",
+            "fg": "#8B949E",
+            "bg": "#212E3F",
+            "ratio": 4.47,
+            "threshold": 4.5,
+            "fontSize": 10,
+            "fontWeight": 400,
+            "classes": "uppercase tracking-wide font-mono text-[10px] bg-muted px-1.5 py-0.5 rounded"
+          },
+          {
+            "view": "propChallenges",
+            "theme": "institutional",
+            "tag": "span",
+            "text": "Phase 1: Student",
+            "fg": "#3B82F6",
+            "bg": "#1C2F4F",
+            "ratio": 3.64,
+            "threshold": 4.5,
+            "fontSize": 10,
+            "fontWeight": 400,
+            "classes": "font-mono text-[10px] text-primary bg-primary/10 px-1.5 py-0.5 rounded"
+          },
+          {
+            "view": "propChallenges",
+            "theme": "institutional",
+            "tag": "button",
+            "text": "Trades ( 3 )",
+            "fg": "#3B82F6",
+            "bg": "#1A2633",
+            "ratio": 4.17,
+            "threshold": 4.5,
+            "fontSize": 11,
+            "fontWeight": 500,
+            "classes": "inline-flex items-center justify-center whitespace-nowrap font-medium transition-all disabled:pointer-events-none disabl"
+          },
+          {
+            "view": "propChallenges",
+            "theme": "institutional",
+            "tag": "button",
+            "text": "Inspect Details, Rules & Diagnostics →",
+            "fg": "#3B82F6",
+            "bg": "#1A2633",
+            "ratio": 4.17,
+            "threshold": 4.5,
+            "fontSize": 12,
+            "fontWeight": 600,
+            "classes": "inline-flex items-center whitespace-nowrap transition-all disabled:pointer-events-none disabled:opacity-50 [&_svg]:point"
+          }
+        ],
+        "samples": [
+          {
+            "fg": "#F0F6FC",
+            "bg": "#080D13",
+            "ratio": 17.91,
+            "sampleText": "AlphaPips",
+            "tag": "span"
+          },
+          {
+            "fg": "#080D13",
+            "bg": "#83B6E4",
+            "ratio": 9.08,
+            "sampleText": "New Entry",
+            "tag": "span"
+          },
+          {
+            "fg": "#F0F6FC",
+            "bg": "#1A2633",
+            "ratio": 14.09,
+            "sampleText": "Prop Challenges",
+            "tag": "span"
+          },
+          {
+            "fg": "#FFFFFF",
+            "bg": "#1A2633",
+            "ratio": 15.34,
+            "sampleText": "All Accounts ( 1 )",
+            "tag": "span"
+          },
+          {
+            "fg": "#CBD5E1",
+            "bg": "#212E3F",
+            "ratio": 9.26,
+            "sampleText": "Search trades, observations, setups, tas",
+            "tag": "span"
+          },
+          {
+            "fg": "#FFFFFF",
+            "bg": "#080D13",
+            "ratio": 19.49,
+            "sampleText": "08:55:38 AM",
+            "tag": "span"
+          },
+          {
+            "fg": "#CBD5E1",
+            "bg": "#080D13",
+            "ratio": 13.13,
+            "sampleText": "NY AM",
+            "tag": "span"
+          },
+          {
+            "fg": "#CBD5E1",
+            "bg": "#1A2633",
+            "ratio": 10.33,
+            "sampleText": "Synced",
+            "tag": "span"
+          },
+          {
+            "fg": "#FFFFFF",
+            "bg": "#2563EB",
+            "ratio": 5.17,
+            "sampleText": "Q",
+            "tag": "div"
+          },
+          {
+            "fg": "#8B949E",
+            "bg": "#0D1117",
+            "ratio": 6.15,
+            "sampleText": "Dashboard",
+            "tag": "span"
+          },
+          {
+            "fg": "#F0F6FC",
+            "bg": "#0D1117",
+            "ratio": 17.39,
+            "sampleText": "Prop Challenges",
+            "tag": "span"
+          },
+          {
+            "fg": "#8B949E",
+            "bg": "#1A2633",
+            "ratio": 4.99,
+            "sampleText": "Total Challenges",
+            "tag": "div"
+          },
+          {
+            "fg": "#3B82F6",
+            "bg": "#1A2633",
+            "ratio": 4.17,
+            "sampleText": "1",
+            "tag": "div"
+          },
+          {
+            "fg": "#34D399",
+            "bg": "#1A2633",
+            "ratio": 7.98,
+            "sampleText": "0 / 0",
+            "tag": "div"
+          },
+          {
+            "fg": "#FB7185",
+            "bg": "#1A2633",
+            "ratio": 5.7,
+            "sampleText": "- $540.00",
+            "tag": "div"
+          },
+          {
+            "fg": "#F0F6FC",
+            "bg": "#212E3F",
+            "ratio": 12.63,
+            "sampleText": "1 accts • 0 passed • + $1,845.00",
+            "tag": "span"
+          },
+          {
+            "fg": "#8B949E",
+            "bg": "#212E3F",
+            "ratio": 4.47,
+            "sampleText": "two step",
+            "tag": "span"
+          },
+          {
+            "fg": "#3B82F6",
+            "bg": "#1C2F4F",
+            "ratio": 3.64,
+            "sampleText": "Phase 1: Student",
+            "tag": "span"
+          }
+        ]
+      },
+      "riskCalculator": {
+        "failureCount": 5,
+        "failures": [
+          {
+            "view": "riskCalculator",
+            "theme": "institutional",
+            "tag": "span",
+            "text": "forex",
+            "fg": "#8B949E",
+            "bg": "#212E3F",
+            "ratio": 4.47,
+            "threshold": 4.5,
+            "fontSize": 11,
+            "fontWeight": 400,
+            "classes": "text-[11px] font-mono px-2 py-0.5 rounded bg-muted text-muted-foreground uppercase"
+          },
+          {
+            "view": "riskCalculator",
+            "theme": "institutional",
+            "tag": "span",
+            "text": "USD",
+            "fg": "#3B82F6",
+            "bg": "#1C2F4F",
+            "ratio": 3.64,
+            "threshold": 4.5,
+            "fontSize": 11,
+            "fontWeight": 600,
+            "classes": "text-[11px] font-mono px-2 py-0.5 rounded bg-primary/10 text-primary font-semibold"
+          },
+          {
+            "view": "riskCalculator",
+            "theme": "institutional",
+            "tag": "div",
+            "text": "Recommended Position Size",
+            "fg": "#8B949E",
+            "bg": "#1C2F4F",
+            "ratio": 4.35,
+            "threshold": 4.5,
+            "fontSize": 12,
+            "fontWeight": 500,
+            "classes": "text-xs text-muted-foreground font-medium uppercase tracking-wider"
+          },
+          {
+            "view": "riskCalculator",
+            "theme": "institutional",
+            "tag": "span",
+            "text": "lots",
+            "fg": "#3B82F6",
+            "bg": "#1C2F4F",
+            "ratio": 3.64,
+            "threshold": 4.5,
+            "fontSize": 16,
+            "fontWeight": 600,
+            "classes": "text-base font-semibold"
+          },
+          {
+            "view": "riskCalculator",
+            "theme": "institutional",
+            "tag": "div",
+            "text": "Exact raw: 0.333 (rounded down to 0.01 step)",
+            "fg": "#8B949E",
+            "bg": "#1C2F4F",
+            "ratio": 4.35,
+            "threshold": 4.5,
+            "fontSize": 11,
+            "fontWeight": 400,
+            "classes": "text-[11px] text-muted-foreground"
+          }
+        ],
+        "samples": [
+          {
+            "fg": "#F0F6FC",
+            "bg": "#080D13",
+            "ratio": 17.91,
+            "sampleText": "AlphaPips",
+            "tag": "span"
+          },
+          {
+            "fg": "#080D13",
+            "bg": "#83B6E4",
+            "ratio": 9.08,
+            "sampleText": "New Entry",
+            "tag": "span"
+          },
+          {
+            "fg": "#F0F6FC",
+            "bg": "#1A2633",
+            "ratio": 14.09,
+            "sampleText": "Risk Calculator",
+            "tag": "span"
+          },
+          {
+            "fg": "#FFFFFF",
+            "bg": "#1A2633",
+            "ratio": 15.34,
+            "sampleText": "All Accounts ( 1 )",
+            "tag": "span"
+          },
+          {
+            "fg": "#CBD5E1",
+            "bg": "#212E3F",
+            "ratio": 9.26,
+            "sampleText": "Search trades, observations, setups, tas",
+            "tag": "span"
+          },
+          {
+            "fg": "#FFFFFF",
+            "bg": "#080D13",
+            "ratio": 19.49,
+            "sampleText": "08:55:42 AM",
+            "tag": "span"
+          },
+          {
+            "fg": "#CBD5E1",
+            "bg": "#080D13",
+            "ratio": 13.13,
+            "sampleText": "NY AM",
+            "tag": "span"
+          },
+          {
+            "fg": "#CBD5E1",
+            "bg": "#1A2633",
+            "ratio": 10.33,
+            "sampleText": "Synced",
+            "tag": "span"
+          },
+          {
+            "fg": "#FFFFFF",
+            "bg": "#2563EB",
+            "ratio": 5.17,
+            "sampleText": "Q",
+            "tag": "div"
+          },
+          {
+            "fg": "#8B949E",
+            "bg": "#0D1117",
+            "ratio": 6.15,
+            "sampleText": "Dashboard",
+            "tag": "span"
+          },
+          {
+            "fg": "#F0F6FC",
+            "bg": "#0D1117",
+            "ratio": 17.39,
+            "sampleText": "Risk Calculator",
+            "tag": "span"
+          },
+          {
+            "fg": "#8B949E",
+            "bg": "#1A2633",
+            "ratio": 4.99,
+            "sampleText": "Select an account or use custom",
+            "tag": "span"
+          },
+          {
+            "fg": "#F0F6FC",
+            "bg": "#212E3F",
+            "ratio": 12.63,
+            "sampleText": "NAS100",
+            "tag": "button"
+          },
+          {
+            "fg": "#34D399",
+            "bg": "#1A2633",
+            "ratio": 7.98,
+            "sampleText": "LONG (Buy)",
+            "tag": "button"
+          },
+          {
+            "fg": "#8B949E",
+            "bg": "#212E3F",
+            "ratio": 4.47,
+            "sampleText": "forex",
+            "tag": "span"
+          },
+          {
+            "fg": "#3B82F6",
+            "bg": "#1C2F4F",
+            "ratio": 3.64,
+            "sampleText": "USD",
+            "tag": "span"
+          },
+          {
+            "fg": "#8B949E",
+            "bg": "#1C2F4F",
+            "ratio": 4.35,
+            "sampleText": "Recommended Position Size",
+            "tag": "div"
+          },
+          {
+            "fg": "#FB7185",
+            "bg": "#1A2633",
+            "ratio": 5.7,
+            "sampleText": "USD  99.00",
+            "tag": "span"
+          }
+        ]
+      },
+      "tradingTodo": {
+        "failureCount": 0,
+        "failures": [],
+        "samples": [
+          {
+            "fg": "#F0F6FC",
+            "bg": "#080D13",
+            "ratio": 17.91,
+            "sampleText": "AlphaPips",
+            "tag": "span"
+          },
+          {
+            "fg": "#080D13",
+            "bg": "#83B6E4",
+            "ratio": 9.08,
+            "sampleText": "New Entry",
+            "tag": "span"
+          },
+          {
+            "fg": "#F0F6FC",
+            "bg": "#1A2633",
+            "ratio": 14.09,
+            "sampleText": "Trading To-Do",
+            "tag": "span"
+          },
+          {
+            "fg": "#FFFFFF",
+            "bg": "#1A2633",
+            "ratio": 15.34,
+            "sampleText": "All Accounts ( 1 )",
+            "tag": "span"
+          },
+          {
+            "fg": "#CBD5E1",
+            "bg": "#212E3F",
+            "ratio": 9.26,
+            "sampleText": "Search trades, observations, setups, tas",
+            "tag": "span"
+          },
+          {
+            "fg": "#FFFFFF",
+            "bg": "#080D13",
+            "ratio": 19.49,
+            "sampleText": "08:55:45 AM",
+            "tag": "span"
+          },
+          {
+            "fg": "#CBD5E1",
+            "bg": "#080D13",
+            "ratio": 13.13,
+            "sampleText": "NY AM",
+            "tag": "span"
+          },
+          {
+            "fg": "#CBD5E1",
+            "bg": "#1A2633",
+            "ratio": 10.33,
+            "sampleText": "Synced",
+            "tag": "span"
+          },
+          {
+            "fg": "#FFFFFF",
+            "bg": "#2563EB",
+            "ratio": 5.17,
+            "sampleText": "Q",
+            "tag": "div"
+          },
+          {
+            "fg": "#8B949E",
+            "bg": "#0D1117",
+            "ratio": 6.15,
+            "sampleText": "Dashboard",
+            "tag": "span"
+          },
+          {
+            "fg": "#F0F6FC",
+            "bg": "#0D1117",
+            "ratio": 17.39,
+            "sampleText": "Trading To-Do",
+            "tag": "span"
+          },
+          {
+            "fg": "#8B949E",
+            "bg": "#1A2633",
+            "ratio": 4.99,
+            "sampleText": "Inbox",
+            "tag": "button"
+          },
+          {
+            "fg": "#F0F6FC",
+            "bg": "#212E3F",
+            "ratio": 12.63,
+            "sampleText": "Inbox",
+            "tag": "span"
+          }
+        ]
+      },
+      "settings": {
+        "failureCount": 5,
+        "failures": [
+          {
+            "view": "settings",
+            "theme": "institutional",
+            "tag": "span",
+            "text": "Interface: default · Heading: default · Financial: jetbrains",
+            "fg": "#3B82F6",
+            "bg": "#1A2633",
+            "ratio": 4.17,
+            "threshold": 4.5,
+            "fontSize": 10,
+            "fontWeight": 400,
+            "classes": "font-sans text-[10px] text-primary"
+          },
+          {
+            "view": "settings",
+            "theme": "institutional",
+            "tag": "span",
+            "text": "comfortable padding",
+            "fg": "#3B82F6",
+            "bg": "#1A2633",
+            "ratio": 4.17,
+            "threshold": 4.5,
+            "fontSize": 10,
+            "fontWeight": 400,
+            "classes": "font-sans text-[10px] text-primary capitalize"
+          },
+          {
+            "view": "settings",
+            "theme": "institutional",
+            "tag": "span",
+            "text": "+2.10R",
+            "fg": "#3B82F6",
+            "bg": "#1A2633",
+            "ratio": 4.17,
+            "threshold": 4.5,
+            "fontSize": 12,
+            "fontWeight": 600,
+            "classes": "tnum font-semibold text-primary"
+          },
+          {
+            "view": "settings",
+            "theme": "institutional",
+            "tag": "span",
+            "text": "INFORMATION VISIBLE",
+            "fg": "#8B949E",
+            "bg": "#212E3F",
+            "ratio": 4.47,
+            "threshold": 4.5,
+            "fontSize": 12,
+            "fontWeight": 500,
+            "classes": "inline-flex items-center justify-center rounded-md border px-2 py-0.5 font-medium w-fit whitespace-nowrap shrink-0 [&>sv"
+          },
+          {
+            "view": "settings",
+            "theme": "institutional",
+            "tag": "span",
+            "text": "UTC",
+            "fg": "#3B82F6",
+            "bg": "#1A2633",
+            "ratio": 4.17,
+            "threshold": 4.5,
+            "fontSize": 12,
+            "fontWeight": 500,
+            "classes": "inline-flex items-center justify-center rounded-md border px-2 py-0.5 font-medium w-fit whitespace-nowrap shrink-0 [&>sv"
+          }
+        ],
+        "samples": [
+          {
+            "fg": "#F0F6FC",
+            "bg": "#080D13",
+            "ratio": 17.91,
+            "sampleText": "AlphaPips",
+            "tag": "span"
+          },
+          {
+            "fg": "#080D13",
+            "bg": "#83B6E4",
+            "ratio": 9.08,
+            "sampleText": "New Entry",
+            "tag": "span"
+          },
+          {
+            "fg": "#F0F6FC",
+            "bg": "#1A2633",
+            "ratio": 14.09,
+            "sampleText": "Preferences",
+            "tag": "span"
+          },
+          {
+            "fg": "#FFFFFF",
+            "bg": "#1A2633",
+            "ratio": 15.34,
+            "sampleText": "All Accounts ( 1 )",
+            "tag": "span"
+          },
+          {
+            "fg": "#CBD5E1",
+            "bg": "#212E3F",
+            "ratio": 9.26,
+            "sampleText": "Search trades, observations, setups, tas",
+            "tag": "span"
+          },
+          {
+            "fg": "#FFFFFF",
+            "bg": "#080D13",
+            "ratio": 19.49,
+            "sampleText": "08:55:48 AM",
+            "tag": "span"
+          },
+          {
+            "fg": "#CBD5E1",
+            "bg": "#080D13",
+            "ratio": 13.13,
+            "sampleText": "NY AM",
+            "tag": "span"
+          },
+          {
+            "fg": "#CBD5E1",
+            "bg": "#1A2633",
+            "ratio": 10.33,
+            "sampleText": "Synced",
+            "tag": "span"
+          },
+          {
+            "fg": "#FFFFFF",
+            "bg": "#2563EB",
+            "ratio": 5.17,
+            "sampleText": "Q",
+            "tag": "div"
+          },
+          {
+            "fg": "#8B949E",
+            "bg": "#0D1117",
+            "ratio": 6.15,
+            "sampleText": "Dashboard",
+            "tag": "span"
+          },
+          {
+            "fg": "#F0F6FC",
+            "bg": "#0D1117",
+            "ratio": 17.39,
+            "sampleText": "Preferences Center",
+            "tag": "span"
+          },
+          {
+            "fg": "#8B949E",
+            "bg": "#1A2633",
+            "ratio": 4.99,
+            "sampleText": "Restore Default Theme",
+            "tag": "button"
+          },
+          {
+            "fg": "#047857",
+            "bg": "#FFFFFF",
+            "ratio": 5.48,
+            "sampleText": "+$1,420",
+            "tag": "div"
+          },
+          {
+            "fg": "#DC2626",
+            "bg": "#FFFFFF",
+            "ratio": 4.83,
+            "sampleText": "-0.8 R",
+            "tag": "div"
+          },
+          {
+            "fg": "#34D399",
+            "bg": "#1A2633",
+            "ratio": 7.98,
+            "sampleText": "+$1,420",
+            "tag": "div"
+          },
+          {
+            "fg": "#FB7185",
+            "bg": "#1A2633",
+            "ratio": 5.7,
+            "sampleText": "-0.8 R",
+            "tag": "div"
+          },
+          {
+            "fg": "#3B82F6",
+            "bg": "#1A2633",
+            "ratio": 4.17,
+            "sampleText": "Interface: default · Heading: default · ",
+            "tag": "span"
+          },
+          {
+            "fg": "#8B949E",
+            "bg": "#212E3F",
+            "ratio": 4.47,
+            "sampleText": "INFORMATION VISIBLE",
+            "tag": "span"
+          },
+          {
+            "fg": "#F0F6FC",
+            "bg": "#212E3F",
+            "ratio": 12.63,
+            "sampleText": "Alt",
+            "tag": "kbd"
+          }
+        ]
+      },
+      "archived": {
+        "failureCount": 0,
+        "failures": [],
+        "samples": [
+          {
+            "fg": "#F0F6FC",
+            "bg": "#080D13",
+            "ratio": 17.91,
+            "sampleText": "AlphaPips",
+            "tag": "span"
+          },
+          {
+            "fg": "#080D13",
+            "bg": "#83B6E4",
+            "ratio": 9.08,
+            "sampleText": "New Entry",
+            "tag": "span"
+          },
+          {
+            "fg": "#F0F6FC",
+            "bg": "#1A2633",
+            "ratio": 14.09,
+            "sampleText": "Archived Records",
+            "tag": "span"
+          },
+          {
+            "fg": "#FFFFFF",
+            "bg": "#1A2633",
+            "ratio": 15.34,
+            "sampleText": "All Accounts ( 1 )",
+            "tag": "span"
+          },
+          {
+            "fg": "#CBD5E1",
+            "bg": "#212E3F",
+            "ratio": 9.26,
+            "sampleText": "Search trades, observations, setups, tas",
+            "tag": "span"
+          },
+          {
+            "fg": "#FFFFFF",
+            "bg": "#080D13",
+            "ratio": 19.49,
+            "sampleText": "08:55:51 AM",
+            "tag": "span"
+          },
+          {
+            "fg": "#CBD5E1",
+            "bg": "#080D13",
+            "ratio": 13.13,
+            "sampleText": "NY AM",
+            "tag": "span"
+          },
+          {
+            "fg": "#CBD5E1",
+            "bg": "#1A2633",
+            "ratio": 10.33,
+            "sampleText": "Synced",
+            "tag": "span"
+          },
+          {
+            "fg": "#FFFFFF",
+            "bg": "#2563EB",
+            "ratio": 5.17,
+            "sampleText": "Q",
+            "tag": "div"
+          },
+          {
+            "fg": "#8B949E",
+            "bg": "#0D1117",
+            "ratio": 6.15,
+            "sampleText": "Dashboard",
+            "tag": "span"
+          },
+          {
+            "fg": "#F0F6FC",
+            "bg": "#0D1117",
+            "ratio": 17.39,
+            "sampleText": "Archived Records",
+            "tag": "span"
+          }
+        ]
+      },
+      "backup": {
+        "failureCount": 0,
+        "failures": [],
+        "samples": [
+          {
+            "fg": "#F0F6FC",
+            "bg": "#080D13",
+            "ratio": 17.91,
+            "sampleText": "AlphaPips",
+            "tag": "span"
+          },
+          {
+            "fg": "#080D13",
+            "bg": "#83B6E4",
+            "ratio": 9.08,
+            "sampleText": "New Entry",
+            "tag": "span"
+          },
+          {
+            "fg": "#F0F6FC",
+            "bg": "#1A2633",
+            "ratio": 14.09,
+            "sampleText": "Backup / Restore",
+            "tag": "span"
+          },
+          {
+            "fg": "#FFFFFF",
+            "bg": "#1A2633",
+            "ratio": 15.34,
+            "sampleText": "All Accounts ( 1 )",
+            "tag": "span"
+          },
+          {
+            "fg": "#CBD5E1",
+            "bg": "#212E3F",
+            "ratio": 9.26,
+            "sampleText": "Search trades, observations, setups, tas",
+            "tag": "span"
+          },
+          {
+            "fg": "#FFFFFF",
+            "bg": "#080D13",
+            "ratio": 19.49,
+            "sampleText": "08:55:54 AM",
+            "tag": "span"
+          },
+          {
+            "fg": "#CBD5E1",
+            "bg": "#080D13",
+            "ratio": 13.13,
+            "sampleText": "NY AM",
+            "tag": "span"
+          },
+          {
+            "fg": "#CBD5E1",
+            "bg": "#1A2633",
+            "ratio": 10.33,
+            "sampleText": "Synced",
+            "tag": "span"
+          },
+          {
+            "fg": "#FFFFFF",
+            "bg": "#2563EB",
+            "ratio": 5.17,
+            "sampleText": "Q",
+            "tag": "div"
+          },
+          {
+            "fg": "#8B949E",
+            "bg": "#0D1117",
+            "ratio": 6.15,
+            "sampleText": "Dashboard",
+            "tag": "span"
+          },
+          {
+            "fg": "#F0F6FC",
+            "bg": "#0D1117",
+            "ratio": 17.39,
+            "sampleText": "Backup & Restore",
+            "tag": "span"
+          },
+          {
+            "fg": "#8B949E",
+            "bg": "#1A2633",
+            "ratio": 4.99,
+            "sampleText": "Supported: CSV, XLSX, TSV, HTML statemen",
+            "tag": "p"
+          },
+          {
+            "fg": "#F59E0B",
+            "bg": "#1A2633",
+            "ratio": 7.14,
+            "sampleText": "Load Sample Demo Data",
+            "tag": "button"
+          }
+        ]
+      }
+    }
+  },
+  "consoleErrors": [
+    "Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+    "Failed to load resource: the server responded with a status of 500 (Internal Server Error)",
+    "Failed to load resource: the server responded with a status of 500 (Internal Server Error)",
+    "Failed to load resource: the server responded with a status of 500 (Internal Server Error)",
+    "Failed to load resource: the server responded with a status of 500 (Internal Server Error)"
+  ],
+  "pageErrors": [],
+  "failedRequests": [
+    {
+      "url": "http://localhost:3000/api/auth",
+      "status": 401
+    },
+    {
+      "url": "http://localhost:3000/api/me",
+      "status": 500
+    },
+    {
+      "url": "http://localhost:3000/api/trades?limit=10&sortBy=entryTime&sortDir=desc",
+      "status": 500
+    },
+    {
+      "url": "http://localhost:3000/api/accounts",
+      "status": 500
+    },
+    {
+      "url": "http://localhost:3000/api/me",
+      "status": 500
+    }
+  ]
+}

@@ -1,12 +1,19 @@
-const { PrismaClient } = require('@prisma/client');
-const prisma = new PrismaClient();
+const { openGuardedDiagnosticSession } = require("./scripts/diagnostic-guard.cjs");
 
 async function main() {
-  const accs = await prisma.tradingAccount.findMany();
-  console.log('Accounts:');
-  for (const a of accs) {
-    console.log(`- ${a.name} (${a.userId}): ${a.startingBalanceCents}`);
+  const { prisma, user } = await openGuardedDiagnosticSession();
+  try {
+    const accs = await prisma.tradingAccount.findMany({
+      where: { userId: user.id },
+      select: { id: true, name: true, accountType: true, currency: true, isDefault: true },
+    });
+    console.log(JSON.stringify({ user: user.email, count: accs.length, accs }, null, 2));
+  } finally {
+    await prisma.$disconnect();
   }
 }
 
-main().finally(() => prisma.$disconnect());
+main().catch((err) => {
+  console.error(err instanceof Error ? err.message : String(err));
+  process.exit(1);
+});

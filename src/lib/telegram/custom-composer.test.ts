@@ -4,6 +4,7 @@ setDefaultTimeout(60000);
 import fs from "fs";
 import path from "path";
 import { db } from "@/lib/db";
+import { assertIsolatedTestDatabase } from "@/lib/test-db-guard";
 import { encryptBotToken } from "./encryption";
 import { persistAndQueueTradeTelegramPost } from "./delivery-engine";
 import {
@@ -34,6 +35,7 @@ describe("Custom Per-Trade Telegram Composer & Embedded Save-Then-Publish", () =
   }> = [];
 
   beforeAll(async () => {
+    await assertIsolatedTestDatabase(db);
     if (!fs.existsSync(tempImgDir)) {
       fs.mkdirSync(tempImgDir, { recursive: true });
     }

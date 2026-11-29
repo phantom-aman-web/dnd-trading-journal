@@ -31,7 +31,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { Separator } from "@/components/ui/separator";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { formatSignedCents, formatR, formatPrice, centsToNumberString } from "@/lib/money";
+import { formatCents, formatSignedCents, formatR, formatPrice, centsToNumberString } from "@/lib/money";
 import { PrivacyMask } from "@/components/common/privacy-mask";
 import { dToNumber } from "@/lib/decimal";
 import {
@@ -694,7 +694,16 @@ export function TradeDetailView({ tradeId, onBack }: { tradeId?: string; onBack?
           tone={trade.actualR && dToNumber(trade.actualR) > 0 ? "profit" : trade.actualR && dToNumber(trade.actualR) < 0 ? "loss" : "neutral"}
           hint="Realized result relative to your planned risk"
         />
-        <MiniStat label="Costs" value={centsToNumberString(trade.feesCents + trade.commissionCents + trade.swapCents)} />
+        <MiniStat
+          label="Costs"
+          value={formatCents(
+            (trade.feesCents ?? 0) +
+              (trade.commissionCents ?? 0) +
+              (trade.swapCents ?? 0) +
+              (trade.slippageCents ?? 0),
+            trade.account?.currency ?? "USD",
+          )}
+        />
         <MiniStat label="Strategy" value={strategyLabel} />
       </div>
 

@@ -171,15 +171,20 @@ export function BackupView() {
   const [restoreMode, setRestoreMode] = useState<"merge" | "replace">("merge");
   const [restoreResult, setRestoreResult] = useState<any>(null);
 
-  // Fetch accounts for CSV import target
-  const { data: accountsData } = useQuery<{ items: any[] }>({
+  // Fetch accounts for CSV import target (normalized to array so shared ["accounts"] cache stays shape-consistent)
+  const { data: accountsData = [] } = useQuery<any>({
     queryKey: ["accounts"],
     queryFn: async () => {
-      const res = await fetch("/api/accounts");
-      return res.json();
+      const res = await fetch("/api/accounts", { cache: "no-store" });
+      if (!res.ok) return [];
+      const json = await res.json();
+      const arr = Array.isArray(json) ? json : (json?.items ?? json?.accounts ?? []);
+      return Array.isArray(arr) ? arr : [];
     },
   });
-  const accounts = accountsData?.items || [];
+  const accounts: any[] = Array.isArray(accountsData)
+    ? accountsData
+    : (Array.isArray(accountsData?.items) ? accountsData.items : []);
   const [selectedCsvAccountId, setSelectedCsvAccountId] = useState<string>("");
 
   // CSV Import state
@@ -1107,8 +1112,8 @@ export function BackupView() {
         {/* Card 4 — Demo Data Generator */}
         <BackupCard>
           <div className="flex items-start gap-4">
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-amber-50 border border-amber-200">
-              <Database className="h-5 w-5 text-warning" />
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-700">
+              <Database className="h-5 w-5 text-amber-700 dark:text-amber-300" />
             </div>
             <div className="min-w-0 flex-1 space-y-4">
               <SectionHeading>Demo Data Generator</SectionHeading>
@@ -1117,7 +1122,7 @@ export function BackupView() {
                   onClick={handleLoadDemoData}
                   disabled={demoLoading}
                   variant="outline"
-                  className="bg-amber-50 text-warning border-amber-200 hover:bg-warning/15 rounded-lg"
+                  className="bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-200 border-amber-300 dark:border-amber-700 hover:bg-amber-100 dark:hover:bg-amber-900/60 rounded-lg"
                 >
                   {demoLoading ? (
                     <Loader2 className="h-4 w-4 animate-spin" />

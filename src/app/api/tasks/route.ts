@@ -82,7 +82,8 @@ export async function GET(req: Request) {
 
     return NextResponse.json({ items: parsed });
   } catch (err: any) {
-    if (err.message === "UNAUTHENTICATED") {
+    const errMsg = String(err?.message ?? "").toUpperCase();
+    if (errMsg === "UNAUTHORIZED" || errMsg === "UNAUTHENTICATED") {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
     return NextResponse.json({ error: err.message || "Failed to load tasks" }, { status: 500 });
@@ -143,7 +144,8 @@ export async function POST(req: Request) {
       },
     }, { status: 201 });
   } catch (err: any) {
-    if (err.message === "UNAUTHENTICATED") {
+    const errMsg = String(err?.message ?? "").toUpperCase();
+    if (errMsg === "UNAUTHORIZED" || errMsg === "UNAUTHENTICATED") {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
     if (err instanceof z.ZodError) {

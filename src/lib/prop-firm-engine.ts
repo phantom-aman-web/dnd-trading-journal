@@ -259,22 +259,40 @@ export function getTradingCycleKey(
   return `${cycleYear}-${cycleMonth}-${cycleDay}`;
 }
 
+export function isRealizedChallengeTrade(t: {
+  status?: string | null;
+  isDraft?: boolean | null;
+  tagsJson?: string | null;
+  notes?: string | null;
+}): boolean {
+  if (t.isDraft) return false;
+  const s = (t.status || "").toLowerCase();
+  if (s === "planned" || s === "draft" || s === "open" || s === "cancelled") {
+    return false;
+  }
+  if (isSyntheticSampleTrade(t)) return false;
+  return true;
+}
+
 export function evaluatePropChallenge(
   config: PropChallengeConfig,
   trades: TradeForChallenge[],
   now = new Date()
 ): PropChallengeMetrics {
   const startMs = new Date(config.startDate).getTime();
+  const endMs = config.endDate ? new Date(config.endDate).getTime() : null;
   const timezone = config.resetTimezone || "America/New_York";
   const resetHour = config.resetHour ?? 17;
   const drawdownType = (config.drawdownType === "trailing" ? "trailing" : "static") as "static" | "trailing";
 
-  // Filter valid trades on or after challenge start date (excluding drafts/planned and synthetic sample records)
+  // Filter realized trades within the challenge window (excluding open, drafts, planned, cancelled, and synthetic sample records)
   const validTrades = trades
-    .filter((t) => !t.isDraft && t.status !== "planned" && !isSyntheticSampleTrade(t))
+    .filter((t) => isRealizedChallengeTrade(t))
     .filter((t) => {
       const tradeTime = t.exitTime ? new Date(t.exitTime).getTime() : t.entryTime ? new Date(t.entryTime).getTime() : 0;
-      return tradeTime >= startMs;
+      if (tradeTime < startMs) return false;
+      if (endMs !== null && Number.isFinite(endMs) && tradeTime > endMs) return false;
+      return true;
     })
     .sort((a, b) => {
       const timeA = a.exitTime ? new Date(a.exitTime).getTime() : new Date(a.entryTime || 0).getTime();
@@ -383,7 +401,9 @@ export function evaluatePropChallenge(
     }
   }
 
-  const winRate = tradeCount > 0 ? Math.round((winCount / tradeCount) * 1000) / 10 : 0;
+  // Authoritative Win Rate: wins / (wins + losses), excluding breakeven trades from denominator (§22 / DEF-009)
+  const decisiveCount = winCount + lossCount;
+  const winRate = decisiveCount > 0 ? Math.round((winCount / decisiveCount) * 1000) / 10 : 0;
   const profitFactor = grossLossCents > 0
     ? Math.round((grossWinCents / grossLossCents) * 100) / 100
     : grossWinCents > 0

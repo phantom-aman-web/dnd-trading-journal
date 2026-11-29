@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from "bun:test";
 import { db } from "@/lib/db";
+import { assertIsolatedTestDatabase } from "@/lib/test-db-guard";
 import { encryptBotToken } from "./encryption";
 import {
   buildNewsScopeKey,
@@ -15,6 +16,7 @@ describe("Daily Major Economic News Telegram Alert Scheduler", () => {
   const sentPayloads: Array<{ chatId: string | number; text: string }> = [];
 
   beforeAll(async () => {
+    await assertIsolatedTestDatabase(db);
     await db.user.create({
       data: {
         id: uid,

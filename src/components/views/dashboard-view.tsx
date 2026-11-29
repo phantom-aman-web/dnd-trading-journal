@@ -240,8 +240,10 @@ export function DashboardView() {
 
   const accountName = useMemo(() => {
     if (!accountId || accountId === "all") return "All Accounts";
-    const list = Array.isArray(accountsData) ? accountsData : [];
-    return list.find((a: any) => a.id === accountId)?.name ?? "Account";
+    const list = Array.isArray(accountsData)
+      ? accountsData
+      : ((accountsData as any)?.items ?? (accountsData as any)?.accounts ?? []);
+    return Array.isArray(list) ? (list.find((a: any) => a.id === accountId)?.name ?? "Account") : "Account";
   }, [accountId, accountsData]);
 
   const { data: tradesData, isLoading: tradesLoading } = useQuery({
@@ -367,11 +369,11 @@ export function DashboardView() {
                 sub={`${dash.aggregate.wins} wins / ${dash.aggregate.closedTrades} closed`}
               />
               <MetricCard
-                label="Profit Factor"
+                label="Net Profit Factor"
                 value={pf != null ? pf.toFixed(2) : "N/A"}
                 tone={pf != null && pf >= 1 ? "profit" : pf != null ? "loss" : "neutral"}
                 icon={Activity}
-                sub="Gross Win / Loss Ratio"
+                sub="Net Win / Loss Ratio"
               />
               <MetricCard
                 label="Trade Count"
@@ -903,7 +905,7 @@ function DashboardHeader({
                   className={cn(
                     "h-8 px-3 rounded-md text-xs font-medium border transition-colors cursor-pointer",
                     active
-                      ? "bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 border-primary font-semibold shadow-xs"
+                      ? "bg-primary text-primary-foreground border-primary font-semibold shadow-xs"
                       : "bg-card text-muted-foreground border-border hover:bg-muted/50 hover:text-foreground",
                   )}
                 >
@@ -1231,7 +1233,7 @@ function PerformanceOverview({
           icon={ClipboardList}
         />
         <MetricCard
-          label="Profit Factor"
+          label="Net Profit Factor"
           value={pf != null ? pf.toFixed(2) : "N/A"}
           tone={pf != null && pf >= 1 ? "profit" : pf != null ? "loss" : "neutral"}
           icon={Activity}

@@ -72,7 +72,7 @@ export function PublicFooter() {
           {/* Brand Column */}
           <div className="col-span-2">
             <div className="mb-4">
-              <BrandLogo size="md" showBadge={false} />
+              <BrandLogo size="md" showBadge={false} className="text-white" />
             </div>
             <p className="text-xs text-slate-400 leading-relaxed max-w-sm mb-6">
               A sophisticated trading journal and performance analytics platform. Turn every execution into actionable

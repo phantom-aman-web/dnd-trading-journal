@@ -63,7 +63,7 @@ export function PublicHeader({ className }: PublicHeaderProps) {
           className="focus:outline-none"
           aria-label="AlphaPips Home"
         >
-          <BrandLogo size="md" showBadge={true} interactive={true} />
+          <BrandLogo size="md" showBadge={true} interactive={true} className="text-white" />
         </button>
 
         {/* Center Desktop Navigation */}
@@ -120,7 +120,7 @@ export function PublicHeader({ className }: PublicHeaderProps) {
             <SheetContent side="right" className="w-80 bg-[#070B18] border-l border-white/10 text-white p-6">
               <SheetHeader className="text-left pb-4 border-b border-white/10">
                 <SheetTitle className="text-white">
-                  <BrandLogo size="sm" showBadge={true} />
+                  <BrandLogo size="sm" showBadge={true} className="text-white" />
                 </SheetTitle>
               </SheetHeader>
 
