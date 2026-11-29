@@ -301,3 +301,225 @@ export function getAffectedInstrumentsForCurrency(currency: string): string[] {
       return [];
   }
 }
+
+// ---------------------------------------------------------------------------
+// Weekly Calendar Grouping & Timezone-Aware Date Arithmetic
+// ---------------------------------------------------------------------------
+
+const SHORT_MONTHS = [
+  "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+  "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+] as const;
+
+const FULL_MONTHS = [
+  "January", "February", "March", "April", "May", "June",
+  "July", "August", "September", "October", "November", "December",
+] as const;
+
+const FULL_WEEKDAYS = [
+  "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday",
+] as const;
+
+/**
+ * Adds or subtracts calendar days from a `YYYY-MM-DD` string purely via UTC date math
+ * so Daylight Saving Time transitions never skip or duplicate a calendar day.
+ */
+export function addCalendarDays(dateStr: string, deltaDays: number): string {
+  const [y, m, d] = dateStr.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + deltaDays, 12, 0, 0));
+  const yy = dt.getUTCFullYear();
+  const mm = String(dt.getUTCMonth() + 1).padStart(2, "0");
+  const dd = String(dt.getUTCDate()).padStart(2, "0");
+  return `${yy}-${mm}-${dd}`;
+}
+
+/**
+ * Returns 0 for Monday .. 6 for Sunday for any `YYYY-MM-DD` string.
+ */
+export function getWeekdayIndexMondayStart(dateStr: string): number {
+  const [y, m, d] = dateStr.split("-").map(Number);
+  const utcDay = new Date(Date.UTC(y, m - 1, d, 12, 0, 0)).getUTCDay(); // 0=Sun..6=Sat
+  return (utcDay + 6) % 7;
+}
+
+/**
+ * Computes Monday (`YYYY-MM-DD`) of the ISO/trading week containing `dateStr`.
+ */
+export function getWeekStartMonday(dateStr: string): string {
+  const offset = getWeekdayIndexMondayStart(dateStr);
+  return addCalendarDays(dateStr, -offset);
+}
+
+/**
+ * Computes Sunday (`YYYY-MM-DD`) of the week starting on `weekStartMonday`.
+ */
+export function getWeekEndSunday(weekStartMonday: string): string {
+  return addCalendarDays(weekStartMonday, 6);
+}
+
+/**
+ * Returns all 7 `YYYY-MM-DD` strings (Monday through Sunday) for a week starting on `weekStartMonday`.
+ */
+export function getWeekRangeDates(weekStartMonday: string): string[] {
+  return Array.from({ length: 7 }, (_, idx) => addCalendarDays(weekStartMonday, idx));
+}
+
+/**
+ * Returns today's `YYYY-MM-DD` and current Monday week start in the configured calendar timezone.
+ */
+export function getCurrentWeekContext(
+  timezone: string,
+  now: Date = new Date(),
+): { todayLocal: string; weekStart: string; weekEnd: string } {
+  const todayLocal = getLocalDateString(now, resolveIanaTimezone(timezone));
+  const weekStart = getWeekStartMonday(todayLocal);
+  const weekEnd = getWeekEndSunday(weekStart);
+  return { todayLocal, weekStart, weekEnd };
+}
+
+export function formatWeekRangeLabel(weekStartMonday: string): string {
+  const end = getWeekEndSunday(weekStartMonday);
+  const [sy, sm, sd] = weekStartMonday.split("-").map(Number);
+  const [ey, em, ed] = end.split("-").map(Number);
+  if (sy === ey && sm === em) {
+    return `${FULL_MONTHS[sm - 1]} ${sd} – ${ed}, ${sy}`;
+  }
+  if (sy === ey) {
+    return `${SHORT_MONTHS[sm - 1]} ${sd} – ${SHORT_MONTHS[em - 1]} ${ed}, ${sy}`;
+  }
+  return `${SHORT_MONTHS[sm - 1]} ${sd}, ${sy} – ${SHORT_MONTHS[em - 1]} ${ed}, ${ey}`;
+}
+
+export function formatDayHeadingParts(dateStr: string): { weekday: string; fullDate: string } {
+  const [y, m, d] = dateStr.split("-").map(Number);
+  const weekdayIdx = getWeekdayIndexMondayStart(dateStr);
+  return {
+    weekday: FULL_WEEKDAYS[weekdayIdx],
+    fullDate: `${FULL_MONTHS[m - 1]} ${d}, ${y}`,
+  };
+}
+
+export interface WeeklyEventLike {
+  id: string;
+  eventDate: string;
+  eventTime: string;
+  scheduledAtUtc?: string | Date | null;
+  isAllDay: boolean;
+  isTentative: boolean;
+  currency: string;
+  impact: string;
+  title: string;
+  actual?: string | null;
+  forecast?: string | null;
+  previous?: string | null;
+  displayDate?: string;
+  displayTime?: string;
+}
+
+export interface WeekDayGroup<T extends WeeklyEventLike = WeeklyEventLike> {
+  date: string; // YYYY-MM-DD
+  weekday: string;
+  fullDate: string;
+  isToday: boolean;
+  events: Array<T & { localDate: string; localTime: string }>;
+  totalCount: number;
+  highImpactCount: number;
+}
+
+/**
+ * Groups events into Monday–Sunday day buckets for the selected week using the target timezone.
+ * Events are sorted strictly chronologically within each day.
+ */
+export function groupEventsIntoWeekAgenda<T extends WeeklyEventLike>(
+  events: T[],
+  weekStartMonday: string,
+  timezone: string,
+  todayLocal: string,
+): WeekDayGroup<T>[] {
+  const tz = resolveIanaTimezone(timezone);
+  const weekDates = getWeekRangeDates(weekStartMonday);
+  const byDate = new Map<string, Array<T & { localDate: string; localTime: string; sortMs: number }>>();
+  for (const d of weekDates) {
+    byDate.set(d, []);
+  }
+
+  for (const ev of events) {
+    const utcIso =
+      ev.scheduledAtUtc instanceof Date
+        ? ev.scheduledAtUtc.toISOString()
+        : ev.scheduledAtUtc || null;
+
+    const converted = utcIso
+      ? formatEventTimeForTimezone(utcIso, tz)
+      : { dateStr: ev.eventDate, timeStr: ev.eventTime };
+
+    const localDate = ev.displayDate || converted.dateStr;
+    if (!byDate.has(localDate)) continue;
+
+    const localTime = ev.isAllDay
+      ? "All Day"
+      : ev.isTentative
+        ? "Tentative"
+        : ev.displayTime || converted.timeStr;
+
+    const sortMs = utcIso
+      ? new Date(utcIso).getTime()
+      : /^\d{2}:\d{2}$/.test(localTime)
+        ? Number(localTime.replace(":", ""))
+        : Number.MAX_SAFE_INTEGER;
+
+    byDate.get(localDate)!.push({
+      ...ev,
+      localDate,
+      localTime,
+      sortMs,
+    });
+  }
+
+  return weekDates.map((date) => {
+    const dayEvents = byDate.get(date)!;
+    dayEvents.sort((a, b) => {
+      if (a.sortMs !== b.sortMs) return a.sortMs - b.sortMs;
+      return a.currency.localeCompare(b.currency);
+    });
+    const parts = formatDayHeadingParts(date);
+    return {
+      date,
+      weekday: parts.weekday,
+      fullDate: parts.fullDate,
+      isToday: date === todayLocal,
+      events: dayEvents.map(({ sortMs: _omit, ...rest }) => rest as T & { localDate: string; localTime: string }),
+      totalCount: dayEvents.length,
+      highImpactCount: dayEvents.filter((e) => e.impact === "high").length,
+    };
+  });
+}
+
+/**
+ * Default expansion rule:
+ * 1. If today is in the displayed week and has events, expand today.
+ * 2. Otherwise expand the first day in the week that has scheduled events.
+ * 3. If the entire week has 0 events, expand today (if in week) or Monday.
+ */
+export function computeDefaultExpandedDays<T extends WeeklyEventLike>(
+  groups: WeekDayGroup<T>[],
+): Record<string, boolean> {
+  const expanded: Record<string, boolean> = {};
+  const todayWithEvents = groups.find((g) => g.isToday && g.totalCount > 0);
+  if (todayWithEvents) {
+    expanded[todayWithEvents.date] = true;
+    return expanded;
+  }
+  const firstWithEvents = groups.find((g) => g.totalCount > 0);
+  if (firstWithEvents) {
+    expanded[firstWithEvents.date] = true;
+    return expanded;
+  }
+  const todayGroup = groups.find((g) => g.isToday);
+  if (todayGroup) {
+    expanded[todayGroup.date] = true;
+  } else if (groups[0]) {
+    expanded[groups[0].date] = true;
+  }
+  return expanded;
+}

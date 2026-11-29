@@ -9,7 +9,10 @@ import {
   normalizeEventTitle,
   resolveIanaTimezone,
 } from "@/lib/economic-calendar";
-import { resolveWebsiteUserTimezone } from "@/lib/economic-calendar-json";
+import {
+  deleteEconomicCalendarEvents,
+  resolveWebsiteUserTimezone,
+} from "@/lib/economic-calendar-json";
 
 export async function GET(req: NextRequest) {
   let user;
@@ -49,10 +52,15 @@ export async function GET(req: NextRequest) {
     where.impact = impact;
   }
 
-  const rawEvents = await db.economicCalendarEvent.findMany({
-    where,
-    orderBy: [{ scheduledAtUtc: "asc" }, { eventDate: "asc" }, { eventTime: "asc" }, { currency: "asc" }],
-  });
+  const [rawEvents, totalStoredCount] = await Promise.all([
+    db.economicCalendarEvent.findMany({
+      where,
+      orderBy: [{ scheduledAtUtc: "asc" }, { eventDate: "asc" }, { eventTime: "asc" }, { currency: "asc" }],
+    }),
+    db.economicCalendarEvent.count({
+      where: { userId: user.id, isConfirmed: true },
+    }),
+  ]);
 
   // Compute exact local calendar day/time in effectiveTimezone (so cross-midnight UTC->local conversions land on the right day)
   const enriched = rawEvents
@@ -86,6 +94,7 @@ export async function GET(req: NextRequest) {
 
   return ok({
     events: enriched,
+    totalStoredCount,
     websiteTimezone,
     effectiveTimezone,
   });
@@ -153,4 +162,45 @@ export async function POST(req: NextRequest) {
   });
 
   return ok({ event });
+}
+
+export async function DELETE(req: NextRequest) {
+  let user;
+  try {
+    user = await requireUser();
+  } catch (e) {
+    return toApiError(e);
+  }
+
+  const body = await parseJson<Record<string, unknown>>(req);
+  if (!body || typeof body !== "object") {
+    return bad("Invalid JSON request body");
+  }
+
+  const mode = body.mode;
+  const confirm = body.confirm === true;
+  if (mode !== "selected" && mode !== "all") {
+    return bad("mode must be 'selected' or 'all'");
+  }
+  if (!confirm) {
+    return bad("Explicit deletion confirmation is required");
+  }
+
+  const rawIds = Array.isArray(body.ids)
+    ? body.ids.filter((id): id is string => typeof id === "string" && id.trim().length > 0)
+    : undefined;
+
+  try {
+    const result = await deleteEconomicCalendarEvents({
+      userId: user.id,
+      mode,
+      confirm: true,
+      ids: rawIds,
+    });
+    return ok(result);
+  } catch (error) {
+    const message =
+      error instanceof Error ? error.message : "Failed to delete economic calendar events";
+    return bad(message);
+  }
 }

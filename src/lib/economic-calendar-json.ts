@@ -915,3 +915,75 @@ export async function processDueEconomicCalendarImportJobs(
   }
   return { claimed: candidates.length, processed: processedCount };
 }
+
+export interface BulkDeleteEconomicEventsInput {
+  userId: string;
+  mode: "selected" | "all";
+  confirm: boolean;
+  ids?: string[];
+}
+
+export interface BulkDeleteEconomicEventsResult {
+  mode: "selected" | "all";
+  deletedCount: number;
+}
+
+/**
+ * Transaction-safe, strictly user-scoped economic calendar event deletion.
+ * Preserves import job history (`EconomicCalendarImportBatch`), stored files, trades, Prop Challenges,
+ * and Telegram delivery/alert history (`TelegramNewsAlertDelivery`).
+ */
+export async function deleteEconomicCalendarEvents(
+  input: BulkDeleteEconomicEventsInput,
+): Promise<BulkDeleteEconomicEventsResult> {
+  if (input.confirm !== true) {
+    throw new Error("Explicit confirmation is required before deleting economic calendar events.");
+  }
+
+  if (input.mode === "all") {
+    const res = await db.$transaction(async (tx) => {
+      return tx.economicCalendarEvent.deleteMany({
+        where: { userId: input.userId },
+      });
+    });
+    return { mode: "all", deletedCount: res.count };
+  }
+
+  const cleanIds = Array.from(
+    new Set(
+      (input.ids || [])
+        .filter((id): id is string => typeof id === "string")
+        .map((id) => id.trim())
+        .filter(Boolean),
+    ),
+  ).slice(0, MAX_FF_JSON_EVENTS);
+
+  if (cleanIds.length === 0) {
+    throw new Error("No valid event IDs provided for selected deletion.");
+  }
+
+  const deletedCount = await db.$transaction(async (tx) => {
+    // Verify strict ownership before deleting
+    const owned = await tx.economicCalendarEvent.findMany({
+      where: {
+        userId: input.userId,
+        id: { in: cleanIds },
+      },
+      select: { id: true },
+    });
+
+    if (owned.length === 0) {
+      throw new Error("No matching economic calendar events owned by your account were found.");
+    }
+
+    const res = await tx.economicCalendarEvent.deleteMany({
+      where: {
+        userId: input.userId,
+        id: { in: owned.map((o) => o.id) },
+      },
+    });
+    return res.count;
+  });
+
+  return { mode: "selected", deletedCount };
+}
