@@ -908,14 +908,16 @@ export function TelegramSettingsTab() {
             )}
 
             {/* Webhook Not Registered Notice */}
-            {connection?.webhookInfo && !connection.webhookInfo.registered && (
+            {(linkingPayload?.webhookRegistered === false ||
+              (connection?.webhookInfo && !connection.webhookInfo.registered)) && (
               <div className="rounded-md border border-amber-500/30 bg-amber-500/10 p-3 text-xs space-y-2">
                 <div className="flex items-center gap-1.5 font-medium text-amber-500">
                   <AlertCircle className="h-4 w-4 shrink-0" />
                   <span>Webhook Not Registered on Telegram</span>
                 </div>
                 <p className="text-[11px] text-muted-foreground">
-                  Telegram cannot deliver your <code>/start</code> message because no public HTTPS webhook is registered.
+                  {linkingPayload?.webhookError ||
+                    "Telegram cannot push /start updates over HTTPS unless a public webhook URL is registered (local polling fallback will still check updates while this dialog is open if your bot token is active)."}
                 </p>
                 <Button
                   size="sm"

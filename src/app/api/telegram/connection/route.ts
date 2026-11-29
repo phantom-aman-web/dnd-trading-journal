@@ -156,7 +156,7 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    const regResult = await ensureWebhookRegistered(rawToken, secret);
+    const regResult = await ensureWebhookRegistered(rawToken, secret, true);
     const liveInfo = await getWebhookInfo(rawToken).catch(() => null);
 
     if (!regResult.success) {

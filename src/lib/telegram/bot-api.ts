@@ -459,7 +459,8 @@ export function resolveWebhookBaseUrl(): string | null {
  */
 export async function ensureWebhookRegistered(
   botToken: string,
-  webhookSecret: string
+  webhookSecret: string,
+  forceRefresh = false
 ): Promise<{
   success: boolean;
   webhookUrl?: string;
@@ -479,9 +480,11 @@ export async function ensureWebhookRegistered(
   const webhookUrl = `${baseUrl}/api/telegram/webhook`;
 
   try {
-    const currentInfo = await getWebhookInfo(botToken).catch(() => null);
-    if (currentInfo && currentInfo.url === webhookUrl) {
-      return { success: true, webhookUrl };
+    if (!forceRefresh) {
+      const currentInfo = await getWebhookInfo(botToken).catch(() => null);
+      if (currentInfo && currentInfo.url === webhookUrl) {
+        return { success: true, webhookUrl };
+      }
     }
 
     const ok = await setWebhook(botToken, webhookUrl, webhookSecret, false);

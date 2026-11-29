@@ -66,6 +66,44 @@ describe("Telegram Inbound Webhook & Private Chat Linking Tests", () => {
       expect(res.skipped).toBe(true);
       expect(res.error).toContain("No public HTTPS base URL configured");
     });
+
+    it("forceRefresh calls setWebhook with secret_token even when webhook URL already matches", async () => {
+      process.env.TELEGRAM_WEBHOOK_BASE_URL = "https://app.alphapips.com";
+      const calls: Array<{ method: string; body: any }> = [];
+      const originalFetch = globalThis.fetch;
+      globalThis.fetch = (async (input: any, init?: any) => {
+        const url = typeof input === "string" ? input : input?.url || "";
+        if (url.includes("api.telegram.org")) {
+          const method = url.split("/").pop() || "";
+          const body = init?.body ? JSON.parse(String(init.body)) : null;
+          calls.push({ method, body });
+          if (method === "getWebhookInfo") {
+            return new Response(
+              JSON.stringify({ ok: true, result: { url: "https://app.alphapips.com/api/telegram/webhook" } }),
+              { status: 200, headers: { "Content-Type": "application/json" } }
+            );
+          }
+          if (method === "setWebhook") {
+            return new Response(JSON.stringify({ ok: true, result: true }), {
+              status: 200,
+              headers: { "Content-Type": "application/json" },
+            });
+          }
+        }
+        return originalFetch(input, init);
+      }) as typeof fetch;
+
+      try {
+        const res = await ensureWebhookRegistered("dummy_token", "synced_secret_123", true);
+        expect(res.success).toBe(true);
+        const setCall = calls.find((c) => c.method === "setWebhook");
+        expect(setCall).toBeDefined();
+        expect(setCall?.body?.url).toBe("https://app.alphapips.com/api/telegram/webhook");
+        expect(setCall?.body?.secret_token).toBe("synced_secret_123");
+      } finally {
+        globalThis.fetch = originalFetch;
+      }
+    });
   });
 
   describe("Webhook Request Authentication & Parsing", () => {
@@ -386,6 +424,187 @@ describe("Telegram Inbound Webhook & Private Chat Linking Tests", () => {
       expect(res2.status).toBe(200);
       const json2 = await res2.json();
       expect(json2.duplicate).toBe(true);
+    }, 25000);
+
+    it("replies cleanly to valid, repeated, invalid, malformed, and missing /start payloads", async () => {
+      const { encryptBotToken } = await import("./encryption");
+      const enc = encryptBotToken(testBotToken);
+      const token = "valid_reply_token_1234";
+
+      await db.telegramIntegration.update({
+        where: { id: integrationId },
+        data: {
+          encryptedBotToken: enc.encryptedBotToken,
+          botTokenIv: enc.botTokenIv,
+          botTokenTag: enc.botTokenTag,
+          linkingToken: token,
+          linkingTokenExpiresAt: new Date(Date.now() + 15 * 60 * 1000),
+          isPrivateLinked: false,
+          privateChatId: null,
+        },
+      });
+
+      const originalFetch = globalThis.fetch;
+      const sentReplies: Array<{ chat_id: string; text: string }> = [];
+      globalThis.fetch = (async (input: any, init?: any) => {
+        const url = typeof input === "string" ? input : input?.url || "";
+        if (url.includes("api.telegram.org") && url.includes("sendMessage")) {
+          const parsed = JSON.parse(String(init?.body || "{}"));
+          sentReplies.push({ chat_id: String(parsed.chat_id), text: String(parsed.text) });
+          return new Response(
+            JSON.stringify({ ok: true, result: { message_id: 900 + sentReplies.length, chat: { id: parsed.chat_id } } }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          );
+        }
+        return originalFetch(input, init);
+      }) as typeof fetch;
+
+      try {
+        // 1. Valid /start <token>
+        await POST(
+          new NextRequest("https://alphapips.com/api/telegram/webhook", {
+            method: "POST",
+            headers: { "x-telegram-bot-api-secret-token": testSecret },
+            body: JSON.stringify({
+              update_id: `upd_r1_${Date.now()}`,
+              message: {
+                message_id: 201,
+                chat: { id: 888999000, type: "private", username: "alice_fx", first_name: "Alice" },
+                from: { id: 888999000, username: "alice_fx", first_name: "Alice" },
+                text: `/start ${token}`,
+              },
+            }),
+          })
+        );
+        expect(sentReplies[0]?.chat_id).toBe("888999000");
+        expect(sentReplies[0]?.text).toContain("connected successfully");
+
+        // 2. Repeated /start with same consumed token from same chat
+        const repRes = await POST(
+          new NextRequest("https://alphapips.com/api/telegram/webhook", {
+            method: "POST",
+            headers: { "x-telegram-bot-api-secret-token": testSecret },
+            body: JSON.stringify({
+              update_id: `upd_r2_${Date.now()}`,
+              message: {
+                message_id: 202,
+                chat: { id: 888999000, type: "private", username: "alice_fx", first_name: "Alice" },
+                from: { id: 888999000, username: "alice_fx", first_name: "Alice" },
+                text: `/start ${token}`,
+              },
+            }),
+          })
+        );
+        expect((await repRes.json()).reason).toBe("already_linked");
+        expect(sentReplies[1]?.chat_id).toBe("888999000");
+        expect(sentReplies[1]?.text).toContain("Already Connected");
+
+        // 3. Invalid token from unlinked chat
+        const invRes = await POST(
+          new NextRequest("https://alphapips.com/api/telegram/webhook", {
+            method: "POST",
+            headers: { "x-telegram-bot-api-secret-token": testSecret },
+            body: JSON.stringify({
+              update_id: `upd_r3_${Date.now()}`,
+              message: {
+                message_id: 203,
+                chat: { id: 444555666, type: "private" },
+                text: `/start unknown_token_xyz`,
+              },
+            }),
+          })
+        );
+        expect((await invRes.json()).reason).toBe("invalid_or_consumed_token");
+        expect(sentReplies[2]?.chat_id).toBe("444555666");
+        expect(sentReplies[2]?.text).toContain("Invalid or Expired");
+
+        // 4. Malformed payload
+        const malRes = await POST(
+          new NextRequest("https://alphapips.com/api/telegram/webhook", {
+            method: "POST",
+            headers: { "x-telegram-bot-api-secret-token": testSecret },
+            body: JSON.stringify({
+              update_id: `upd_r4_${Date.now()}`,
+              message: {
+                message_id: 204,
+                chat: { id: 444555666, type: "private" },
+                text: `/start !!!bad payload!!!`,
+              },
+            }),
+          })
+        );
+        expect((await malRes.json()).reason).toBe("malformed_payload");
+        expect(sentReplies[3]?.chat_id).toBe("444555666");
+        expect(sentReplies[3]?.text).toContain("malformed");
+
+        // 5. Missing payload from unlinked chat
+        await POST(
+          new NextRequest("https://alphapips.com/api/telegram/webhook", {
+            method: "POST",
+            headers: { "x-telegram-bot-api-secret-token": testSecret },
+            body: JSON.stringify({
+              update_id: `upd_r5_${Date.now()}`,
+              message: {
+                message_id: 205,
+                chat: { id: 444555666, type: "private" },
+                text: `/start`,
+              },
+            }),
+          })
+        );
+        expect(sentReplies[4]?.chat_id).toBe("444555666");
+        expect(sentReplies[4]?.text).toContain("Settings → Telegram");
+      } finally {
+        globalThis.fetch = originalFetch;
+      }
+    }, 30000);
+
+    it("does not poison update_id on 401 secret mismatch so retry after sync succeeds", async () => {
+      const token = "retry_after_401_token";
+      await db.telegramIntegration.update({
+        where: { id: integrationId },
+        data: {
+          linkingToken: token,
+          linkingTokenExpiresAt: new Date(Date.now() + 15 * 60 * 1000),
+          isPrivateLinked: false,
+          privateChatId: null,
+        },
+      });
+
+      const sharedUpdateId = `upd_401_retry_${Date.now()}`;
+      const updateBody = {
+        update_id: sharedUpdateId,
+        message: {
+          message_id: 301,
+          chat: { id: 333444555, type: "private", username: "retry_trader" },
+          from: { id: 333444555, username: "retry_trader" },
+          text: `/start ${token}`,
+        },
+      };
+
+      const badRes = await POST(
+        new NextRequest("https://alphapips.com/api/telegram/webhook", {
+          method: "POST",
+          headers: { "x-telegram-bot-api-secret-token": "wrong_secret" },
+          body: JSON.stringify(updateBody),
+        })
+      );
+      expect(badRes.status).toBe(401);
+
+      const retryRes = await POST(
+        new NextRequest("https://alphapips.com/api/telegram/webhook", {
+          method: "POST",
+          headers: { "x-telegram-bot-api-secret-token": testSecret },
+          body: JSON.stringify(updateBody),
+        })
+      );
+      expect(retryRes.status).toBe(200);
+      const retryJson = await retryRes.json();
+      expect(retryJson.duplicate).toBeUndefined();
+
+      const updated = await db.telegramIntegration.findUnique({ where: { id: integrationId } });
+      expect(updated?.isPrivateLinked).toBe(true);
+      expect(updated?.privateChatId).toBe("333444555");
     }, 25000);
   });
 });

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Dialog,
   DialogContent,
@@ -108,19 +108,65 @@ export function EconomicCalendarImporter({
     setActiveScreenshotIdx(0);
   }
 
-  function handleFilePick(fileList: FileList | null) {
-    if (!fileList) return;
-    const arr = Array.from(fileList).filter((f) => f.type.startsWith("image/") || /\.(png|jpe?g|webp|gif)$/i.test(f.name));
-    if (arr.length === 0) {
-      toast.error("Please select PNG, JPG, or WEBP screenshot images.");
+  function addImageFiles(incoming: File[]) {
+    const valid = incoming.filter(
+      (f) => f.type.startsWith("image/") || /\.(png|jpe?g|webp|gif)$/i.test(f.name),
+    );
+    if (valid.length === 0) {
+      toast.error("Please select or paste PNG, JPG, or WEBP screenshot images.");
       return;
     }
-    const merged = [...selectedFiles, ...arr].slice(0, 5);
-    if (selectedFiles.length + arr.length > 5) {
-      toast.warning("Maximum 5 screenshots per weekly import batch — kept first 5.");
-    }
-    setSelectedFiles(merged);
+    setSelectedFiles((prev) => {
+      if (prev.length + valid.length > 5) {
+        toast.warning("Maximum 5 screenshots per weekly import batch — kept first 5.");
+      }
+      return [...prev, ...valid].slice(0, 5);
+    });
   }
+
+  function handleFilePick(fileList: FileList | null) {
+    if (!fileList) return;
+    addImageFiles(Array.from(fileList));
+  }
+
+  // Support pasting screenshots directly from clipboard (Ctrl+V / Cmd+V) when upload view is open
+  useEffect(() => {
+    if (!open || batchId) return;
+    function handlePaste(e: ClipboardEvent) {
+      const clipboard = e.clipboardData;
+      if (!clipboard) return;
+      const pastedImages: File[] = [];
+      const items = clipboard.items;
+      if (items && items.length > 0) {
+        for (let i = 0; i < items.length; i++) {
+          const item = items[i];
+          if (item.kind === "file" && item.type.startsWith("image/")) {
+            const raw = item.getAsFile();
+            if (raw) {
+              const ext = raw.type.split("/")[1]?.replace("jpeg", "jpg") || "png";
+              const name =
+                raw.name && raw.name !== "image.png"
+                  ? raw.name
+                  : `pasted-calendar-${Date.now()}-${i + 1}.${ext}`;
+              pastedImages.push(new File([raw], name, { type: raw.type || "image/png" }));
+            }
+          }
+        }
+      } else if (clipboard.files && clipboard.files.length > 0) {
+        for (const f of Array.from(clipboard.files)) {
+          if (f.type.startsWith("image/")) pastedImages.push(f);
+        }
+      }
+
+      if (pastedImages.length > 0) {
+        e.preventDefault();
+        addImageFiles(pastedImages);
+        toast.success(`Pasted ${pastedImages.length} screenshot(s) from clipboard.`);
+      }
+    }
+    window.addEventListener("paste", handlePaste);
+    return () => window.removeEventListener("paste", handlePaste);
+  }, [open, batchId]);
 
   async function handleRunOcrUpload() {
     if (selectedFiles.length === 0) {
@@ -311,13 +357,22 @@ export function EconomicCalendarImporter({
           {!batchId ? (
             <div className="space-y-4">
               <label
+                onDragOver={(e) => {
+                  e.preventDefault();
+                }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  if (e.dataTransfer?.files?.length) {
+                    handleFilePick(e.dataTransfer.files);
+                  }
+                }}
                 className={cn(
                   "flex flex-col items-center justify-center rounded-xl border-2 border-dashed border-border bg-muted/20 hover:bg-muted/40 transition-colors p-8 text-center cursor-pointer",
                 )}
               >
                 <Upload className="h-8 w-8 text-primary mb-2" />
                 <span className="text-sm font-semibold text-foreground">
-                  Drop or Select 1–5 Calendar Screenshots
+                  Paste (Ctrl+V), Drop, or Select 1–5 Calendar Screenshots
                 </span>
                 <span className="text-xs text-muted-foreground mt-1">
                   Supports PNG, JPG, WEBP up to 20 MB each (e.g. Monday through Friday Forex Factory views)
@@ -327,7 +382,10 @@ export function EconomicCalendarImporter({
                   accept="image/png,image/jpeg,image/webp,image/gif"
                   multiple
                   className="hidden"
-                  onChange={(e) => handleFilePick(e.target.files)}
+                  onChange={(e) => {
+                    handleFilePick(e.target.files);
+                    e.target.value = "";
+                  }}
                 />
               </label>
 
