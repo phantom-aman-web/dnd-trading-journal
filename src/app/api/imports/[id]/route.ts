@@ -3,7 +3,9 @@ import { db } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { ok, bad, notFound, toApiError, parseJson } from "@/lib/api";
 import { calculateTradeMetrics } from "@/lib/financial-engine";
+import { toInstrumentEconomics, resolveQuoteToAccountConversion } from "@/lib/instrument-bridge";
 import { resolveInstrumentForServer } from "@/lib/instrument-resolver";
+import { invalidateCache } from "@/lib/server-cache";
 import { audit } from "@/lib/audit";
 import {
   normalizeCsvDecimal,
@@ -246,7 +248,15 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
         const parsedEntryTime = parseCsvDateTime(mapped.entryTime, configuredBrokerUtcOffset);
         const parsedExitTime = parseCsvDateTime(mapped.exitTime, configuredBrokerUtcOffset);
 
+        const accountCurrency = targetAccount.currency || "USD";
+        const economics = toInstrumentEconomics(resolved.def, accountCurrency);
+        const fxResolution = resolveQuoteToAccountConversion(
+          economics.quoteCurrency,
+          accountCurrency,
+        );
         const calcInput: any = {
+          instrument: economics,
+          accountCurrency,
           direction: (mapped.direction ?? "long").toLowerCase().includes("short") ? "short" : "long",
           plannedEntryPrice: entryPrice,
           plannedStopPrice: stopPrice,
@@ -259,14 +269,13 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
           commissionCents,
           swapCents,
           slippageCents,
-          contractSize: resolved.def.contractSize,
-          pipSize: resolved.def.pipSize,
-          pointValueCents: resolved.def.pointValueCents,
+          conversionRate: fxResolution.conversionRate,
+          conversionDirection: fxResolution.conversionDirection,
         };
         const calc = calculateTradeMetrics(calcInput as any);
 
-        let finalNetPnlCents = calc.netPnlNativeCents;
-        let finalGrossPnlCents = calc.grossPnlNativeCents;
+        let finalNetPnlCents = calc.convertedNetPnlCents ?? calc.netPnlNativeCents;
+        let finalGrossPnlCents = calc.convertedGrossPnlCents ?? calc.grossPnlNativeCents;
         if (mapped.netPnlCents || mapped.profit) {
           const brokerReportedNet = parseCsvMoneyCents(mapped.netPnlCents ?? mapped.profit);
           if (brokerReportedNet !== 0 || exitPrice) {
@@ -352,6 +361,10 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
       },
     });
     await audit("import.completed", "import", id, { imported, tradeCount: createdTradeIds.length, reconciliation });
+    invalidateCache(`dashboard:${user.id}`);
+    invalidateCache(`analytics:${user.id}`);
+    invalidateCache(`trades:${user.id}`);
+    invalidateCache(`accounts:${user.id}`);
     return ok({ imported, tradeIds: createdTradeIds, reconciliation });
   }
 

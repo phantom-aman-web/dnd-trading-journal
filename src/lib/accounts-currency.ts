@@ -107,7 +107,7 @@ export function aggregateAccountsByCurrency(
     existing.closedCount += closed;
     // Current total balance is starting capital + realized net P&L from closed trades
     existing.totalBalanceCents = existing.startingBalanceCents + existing.pnlCents;
-    existing.currentBalanceCents += acc.currentBalanceCents || (acc.startingBalanceCents + stats.pnlCents);
+    existing.currentBalanceCents += acc.currentBalanceCents ?? (acc.startingBalanceCents + stats.pnlCents);
 
     existing.winRate = existing.closedCount > 0 ? Math.round((existing.wins / existing.closedCount) * 100) : null;
 

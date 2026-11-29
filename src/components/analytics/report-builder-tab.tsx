@@ -90,12 +90,17 @@ export function ReportBuilderTab({
 
     if (instrumentData?.items) {
       for (const item of instrumentData.items) {
+        const count = item.trades ?? item.items?.totalTrades ?? 0;
+        const wr = item.winRate ?? item.items?.winRate;
+        const wrDisplay = wr != null ? formatWinRate(wr) : "—";
+        const pnlCents = item.pnlCents ?? item.items?.netPnlCents ?? 0;
+        const avgRVal = item.avgR ?? item.items?.avgR ?? "";
         rows.push([
           item.label || item.key,
-          item.items?.totalTrades ?? 0,
-          item.items?.winRate ?? 0,
-          ((item.items?.netPnlCents ?? 0) / 100).toFixed(2),
-          item.items?.avgR ?? 0,
+          count,
+          wrDisplay,
+          (pnlCents / 100).toFixed(2),
+          avgRVal,
         ]);
       }
     }
@@ -346,17 +351,23 @@ export function ReportBuilderTab({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
-                  {instrumentData.items.map((item: any) => (
-                    <tr key={item.key || item.label}>
-                      <td className="py-1.5 px-3 font-mono font-semibold">{item.label || item.key}</td>
-                      <td className="py-1.5 px-3 text-center font-mono">{item.items?.totalTrades ?? 0}</td>
-                      <td className="py-1.5 px-3 text-center font-mono">{item.items?.winRate ?? 0}%</td>
-                      <td className="py-1.5 px-3 text-right font-mono">{formatR(item.items?.avgR)}</td>
-                      <td className={cn("py-1.5 px-3 text-right font-mono font-semibold", (item.items?.netPnlCents ?? 0) >= 0 ? "text-profit" : "text-loss")}>
-                        {formatSignedCents(item.items?.netPnlCents ?? 0).text}
-                      </td>
-                    </tr>
-                  ))}
+                  {instrumentData.items.map((item: any) => {
+                    const count = item.trades ?? item.items?.totalTrades ?? 0;
+                    const wr = item.winRate ?? item.items?.winRate;
+                    const avgRVal = item.avgR ?? item.items?.avgR;
+                    const pnlCents = item.pnlCents ?? item.items?.netPnlCents ?? 0;
+                    return (
+                      <tr key={item.key || item.label}>
+                        <td className="py-1.5 px-3 font-mono font-semibold">{item.label || item.key}</td>
+                        <td className="py-1.5 px-3 text-center font-mono">{count}</td>
+                        <td className="py-1.5 px-3 text-center font-mono">{wr != null ? formatWinRate(wr) : "—"}</td>
+                        <td className="py-1.5 px-3 text-right font-mono">{formatR(avgRVal)}</td>
+                        <td className={cn("py-1.5 px-3 text-right font-mono font-semibold", pnlCents >= 0 ? "text-profit" : "text-loss")}>
+                          {formatSignedCents(pnlCents).text}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

@@ -19,6 +19,7 @@ const OFFLINE_TEST_FILES = [
   "src/lib/duration-analytics.test.ts",
   "src/lib/filter-presets.test.ts",
   "src/lib/financial-engine.test.ts",
+  "src/lib/financial-oracle.test.ts",
   "src/lib/global-search-domains.test.ts",
   "src/lib/import-and-sync.test.ts",
   "src/lib/instrument-catalog.test.ts",

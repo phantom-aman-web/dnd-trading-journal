@@ -1,3 +1,4 @@
+import DecimalJs from "decimal.js";
 import {
   Decimal,
   dToNumber,
@@ -181,6 +182,11 @@ export interface PositionSizeInput {
   riskPct: string; // decimal (0.05 = 5%)
   entryPrice: string;
   stopPrice: string;
+  /** Optional explicit 1 accountCurrency -> quoteCurrency multiplier (preferred when known). */
+  accountToQuoteRate?: number | null;
+  /** Optional quote-to-account FX rate + direction matching FinancialCalcInput. */
+  conversionRate?: number | null;
+  conversionDirection?: "IDENTITY" | "MULTIPLY" | "DIVIDE" | null;
 }
 
 export interface PositionSizeResult {
@@ -407,8 +413,8 @@ export function calculateTradeMetrics(
   ) {
     const n = BigInt(convertedNetPnlCents);
     const d = BigInt(convertedRiskAmountCents);
-    // ratio = n / d, scaled to 6 decimal places
-    const scaled = (n * BigInt(10) ** 6n) / d;
+    // ratio = n / d, scaled to 6 decimal places using canonical banker's rounding
+    const scaled = bankersRound(n * BigInt(10) ** 6n, d);
     const sign = scaled < 0n ? "-" : "";
     const abs = scaled < 0n ? -scaled : scaled;
     const s = abs.toString().padStart(7, "0");
@@ -505,9 +511,11 @@ export function calculatePositionSize(
     };
   }
 
-  // §7 riskBudget = balance × riskPct
-  const riskBudgetCents = Math.round(
-    accountBalanceCents * riskPctNum,
+  // §7 riskBudget = balance × riskPct (using arbitrary-precision DecimalJs, never float multiplication)
+  const riskBudgetCents = Number(
+    new DecimalJs(accountBalanceCents)
+      .times(riskPct || "0")
+      .toDecimalPlaces(0, DecimalJs.ROUND_HALF_EVEN),
   );
 
   // §33 Handle 0% risk (no division by zero)
@@ -563,8 +571,29 @@ export function calculatePositionSize(
     };
   }
 
-  // §7 rawQuantity = riskBudget / riskPerUnit
-  const rawQuantity = divCentsQty(riskBudgetCents, riskPerUnitCents);
+  // Convert risk budget to instrument quote currency when rate is provided
+  const quoteCurr = (instrument.quoteCurrency || "USD").toUpperCase();
+  const acctCurr = (input.accountCurrency || "USD").toUpperCase();
+  const needsFx = quoteCurr !== acctCurr;
+  let accountToQuoteFactor: DecimalJs | null = null;
+  if (needsFx) {
+    if (input.accountToQuoteRate != null && input.accountToQuoteRate > 0) {
+      accountToQuoteFactor = new DecimalJs(input.accountToQuoteRate);
+    } else if (input.conversionRate != null && input.conversionRate > 0 && input.conversionDirection) {
+      if (input.conversionDirection === "DIVIDE") {
+        accountToQuoteFactor = new DecimalJs(input.conversionRate);
+      } else if (input.conversionDirection === "MULTIPLY") {
+        accountToQuoteFactor = new DecimalJs(1).div(input.conversionRate);
+      }
+    }
+  }
+
+  const riskBudgetQuoteCents = accountToQuoteFactor
+    ? Number(new DecimalJs(riskBudgetCents).times(accountToQuoteFactor).toDecimalPlaces(0, DecimalJs.ROUND_HALF_EVEN))
+    : riskBudgetCents;
+
+  // §7 rawQuantity = riskBudgetQuote / riskPerUnit
+  const rawQuantity = divCentsQty(riskBudgetQuoteCents, riskPerUnitCents);
 
   // §30 Quantity step flooring
   const roundedQuantity = floorToStep(rawQuantity, instrument.quantityStep);
@@ -573,10 +602,13 @@ export function calculatePositionSize(
   const minQuantity = instrument.minimumQuantity || (instrument as any).minQuantity || instrument.quantityStep || "1";
   const minExceeds = cmpDecimal(roundedQuantity, minQuantity) < 0;
 
-  // actualRisk = roundedQuantity × riskPerUnit
-  const actualRiskCents = isZeroDecimal(roundedQuantity) || minExceeds
+  // actualRisk = roundedQuantity × riskPerUnit (in quote currency, then converted back to account currency)
+  const actualRiskQuoteCents = isZeroDecimal(roundedQuantity) || minExceeds
     ? 0
     : mulCentsQty(riskPerUnitCents, roundedQuantity);
+  const actualRiskCents = accountToQuoteFactor && actualRiskQuoteCents > 0
+    ? Number(new DecimalJs(actualRiskQuoteCents).div(accountToQuoteFactor).toDecimalPlaces(0, DecimalJs.ROUND_HALF_EVEN))
+    : actualRiskQuoteCents;
 
   // riskUtilization = actualRisk / balance
   const riskUtilizationPct =
@@ -812,61 +844,72 @@ export function computeAggregateMetrics(
     );
   }
 
-  // §24 Expectancy = Σ netPnl / closedCount
+  // §24 Expectancy = Σ netPnl / closedCount (canonical ROUND_HALF_EVEN)
   const closedAvailable = available.filter((t) =>
     ["win", "loss", "breakeven"].includes(t.outcome),
   );
   const expectancyCents =
     closedAvailable.length > 0
-      ? Math.round(
-          closedAvailable.reduce((s, t) => s + t.netPnlCents, 0) /
-            closedAvailable.length,
+      ? Number(
+          bankersRound(
+            BigInt(closedAvailable.reduce((s, t) => s + t.netPnlCents, 0)),
+            BigInt(closedAvailable.length),
+          ),
         )
       : null;
 
-  // §24 Expectancy R
-  const rValues = closedAvailable
+  // §24 Expectancy R & Avg R (arbitrary-precision DecimalJs accumulation, zero float sum drift)
+  const rStrings = closedAvailable
     .map((t) => t.actualR)
-    .filter((r): r is string => r != null && r !== "")
-    .map(Number)
-    .filter((n) => Number.isFinite(n));
+    .filter((r): r is string => r != null && r !== "");
+  const rDecimals = rStrings
+    .map((s) => {
+      try {
+        const d = new DecimalJs(s);
+        return d.isFinite() ? d : null;
+      } catch {
+        return null;
+      }
+    })
+    .filter((d): d is DecimalJs => d !== null);
+  const rSumDecimal = rDecimals.reduce((acc, d) => acc.plus(d), new DecimalJs(0));
+  const rSumScaledMicros = BigInt(
+    rSumDecimal.times(1e6).toDecimalPlaces(0, DecimalJs.ROUND_HALF_EVEN).toFixed(0),
+  );
+
   const expectancyR =
-    rValues.length > 0
+    rDecimals.length > 0
       ? fromScaledBigInt(
-          bankersRound(
-            BigInt(Math.round(rValues.reduce((s, n) => s + n, 0) * 1e6)),
-            BigInt(rValues.length),
-          ),
+          bankersRound(rSumScaledMicros, BigInt(rDecimals.length)),
           6,
         )
       : null;
 
-  // Avg win / loss
+  // Avg win / loss (canonical ROUND_HALF_EVEN)
   const avgWinCents =
     wins.length > 0
-      ? Math.round(
-          wins.reduce((s, t) => s + t.netPnlCents, 0) / wins.length,
+      ? Number(
+          bankersRound(
+            BigInt(wins.reduce((s, t) => s + t.netPnlCents, 0)),
+            BigInt(wins.length),
+          ),
         )
       : null;
   const avgLossCents =
     losses.length > 0
-      ? Math.round(
-          losses.reduce((s, t) => s + t.netPnlCents, 0) / losses.length,
+      ? Number(
+          bankersRound(
+            BigInt(losses.reduce((s, t) => s + t.netPnlCents, 0)),
+            BigInt(losses.length),
+          ),
         )
       : null;
 
   // Avg R
   const avgR =
-    rValues.length > 0
+    rDecimals.length > 0
       ? fromScaledBigInt(
-          bankersRound(
-            BigInt(
-              Math.round(
-                (rValues.reduce((s, n) => s + n, 0) / rValues.length) * 1e6,
-              ),
-            ),
-            BigInt(1),
-          ),
+          bankersRound(rSumScaledMicros, BigInt(rDecimals.length)),
           6,
         )
       : null;
@@ -883,11 +926,8 @@ export function computeAggregateMetrics(
 
   // Total R
   const totalR =
-    rValues.length > 0
-      ? fromScaledBigInt(
-          BigInt(Math.round(rValues.reduce((s, n) => s + n, 0) * 1e6)),
-          6,
-        )
+    rDecimals.length > 0
+      ? fromScaledBigInt(rSumScaledMicros, 6)
       : null;
 
   // §25-26 Equity curve + drawdown (single account only)
@@ -1155,7 +1195,8 @@ function floorToStep(quantity: string, step: string): string {
 }
 
 /**
- * Apply currency conversion to a cents value.
+ * Apply currency conversion to a cents value using exact DecimalJs + ROUND_HALF_EVEN.
+ * Symmetric for positive and negative midpoints and immune to IEEE-754 float drift.
  */
 function applyConversion(
   cents: number,
@@ -1163,12 +1204,15 @@ function applyConversion(
   direction: "IDENTITY" | "MULTIPLY" | "DIVIDE",
 ): number {
   if (direction === "IDENTITY") return cents;
+  if (cents === 0) return 0;
   if (direction === "MULTIPLY") {
-    return Math.round(cents * rate);
+    const out = new DecimalJs(cents).times(rate).toDecimalPlaces(0, DecimalJs.ROUND_HALF_EVEN).toNumber();
+    return out === 0 ? 0 : out;
   }
   // DIVIDE
   if (rate === 0) return 0;
-  return Math.round(cents / rate);
+  const out = new DecimalJs(cents).div(rate).toDecimalPlaces(0, DecimalJs.ROUND_HALF_EVEN).toNumber();
+  return out === 0 ? 0 : out;
 }
 
 // ---------------------------------------------------------------------------
@@ -1582,6 +1626,7 @@ export function groupBy<T extends TradeMetricRow>(
 ): GroupBreakdown[] {
   const groups = new Map<string, T[]>();
   for (const t of trades) {
+    if (t.outcome === "open" || (t.outcome as string) === "cancelled") continue;
     const k = keyFn(t);
     if (k == null) continue;
     const arr = groups.get(k) ?? [];
@@ -1593,7 +1638,7 @@ export function groupBy<T extends TradeMetricRow>(
     return {
       key,
       label: labelFn(key),
-      trades: m.totalTrades,
+      trades: m.closedTrades + m.partialTrades,
       wins: m.wins,
       winRate: m.winRate,
       avgR: m.avgR,

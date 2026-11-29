@@ -6,6 +6,7 @@ import { getCached, setCached } from "@/lib/server-cache";
 import { TradeMetricRow, computeAggregateMetrics, groupBy, safeParsePsychTags, normalizeTradeOutcome } from "@/lib/financial-engine";
 import { computeTimeInTradeAnalytics } from "@/lib/duration-analytics";
 import { computeChecklistAdherence, type TradeChecklistRecord } from "@/lib/checklist-adherence";
+import { extractChecklist } from "@/lib/checklist-evaluation";
 import { evaluateDataQuality, type ScannableTradeRecord } from "@/lib/data-quality-engine";
 import { computeDrawdownAnalytics } from "@/lib/drawdown-analytics-engine";
 import { isSyntheticSampleTrade } from "@/lib/prop-firm-engine";
@@ -74,6 +75,8 @@ export async function GET(req: NextRequest) {
     const priorWhere: any = {
       userId: user.id,
       isArchived: false,
+      isDraft: false,
+      status: { notIn: ["open", "planned", "cancelled", "draft"] },
       exitTime: { lt: fromDate },
     };
     if (accountId && accountId !== "all") priorWhere.accountId = accountId;
@@ -110,35 +113,42 @@ export async function GET(req: NextRequest) {
   }
   const rawTrades = await db.trade.findMany({ where, orderBy: { exitTime: "asc" } });
   const trades = rawTrades.filter((t) => !isSyntheticSampleTrade(t));
-  const rows: TradeMetricRow[] = trades.map((t) => {
-    const norm = normalizeTradeOutcome({
-      status: t.status,
-      netPnlCents: t.netPnlCents,
-      isDraft: t.isDraft,
-    });
-    return {
-      id: t.id,
-      netPnlCents: t.netPnlCents,
-      grossPnlCents: t.grossPnlCents,
-      actualR: t.actualR,
-      status: norm.status,
-      outcome: norm.outcome as any,
-      direction: t.direction,
-      entryTime: t.entryTime ? t.entryTime.toISOString() : null,
-      exitTime: t.exitTime ? t.exitTime.toISOString() : null,
-      setupGrade: t.setupGrade,
-      instrumentSymbol: t.instrumentSymbol,
-      session: t.session,
-      strategyId: t.strategyId,
-      strategyVersionId: t.strategyVersionId,
-      behaviorFlags: safeParseArr(t.behaviorFlagsJson),
-      psychTags: safeParsePsychTags(t.psychBeforeJson),
-      ruleCompliant: !(safeParseArr(t.behaviorFlagsJson).length > 0),
-    };
-  });
+  const rows: TradeMetricRow[] = trades
+    .map((t): TradeMetricRow | null => {
+      const norm = normalizeTradeOutcome({
+        status: t.status,
+        netPnlCents: t.netPnlCents,
+        isDraft: t.isDraft,
+      });
+      if (norm.status !== "closed" && norm.status !== "partial") return null;
+      return {
+        id: t.id,
+        netPnlCents: t.netPnlCents,
+        grossPnlCents: t.grossPnlCents,
+        actualR: t.actualR,
+        status: norm.status,
+        outcome: norm.outcome as any,
+        direction: t.direction,
+        entryTime: t.entryTime ? t.entryTime.toISOString() : null,
+        exitTime: t.exitTime ? t.exitTime.toISOString() : null,
+        setupGrade: t.setupGrade,
+        instrumentSymbol: t.instrumentSymbol,
+        session: t.session,
+        strategyId: t.strategyId,
+        strategyVersionId: t.strategyVersionId,
+        behaviorFlags: safeParseArr(t.behaviorFlagsJson),
+        psychTags: safeParsePsychTags(t.psychBeforeJson),
+        ruleCompliant: !(safeParseArr(t.behaviorFlagsJson).length > 0),
+      };
+    })
+    .filter((row): row is TradeMetricRow => row !== null);
 
-  // Holding duration calculation (closed trades with entry & exit times)
-  const tradesWithDuration = trades.filter((t) => t.entryTime && t.exitTime);
+  // Holding duration calculation (realized closed/partial trades with entry & exit times)
+  const tradesWithDuration = trades.filter((t) => {
+    if (!t.entryTime || !t.exitTime) return false;
+    const norm = normalizeTradeOutcome({ status: t.status, netPnlCents: t.netPnlCents, isDraft: t.isDraft });
+    return norm.status === "closed" || norm.status === "partial";
+  });
   let avgHoldMinutesAll: number | null = null;
   let avgHoldMinutesWins: number | null = null;
   let avgHoldMinutesLosses: number | null = null;
@@ -146,8 +156,14 @@ export async function GET(req: NextRequest) {
   if (tradesWithDuration.length > 0) {
     const getMinutes = (t: any) =>
       Math.max(0, (new Date(t.exitTime!).getTime() - new Date(t.entryTime!).getTime()) / 60000);
-    const winTrades = tradesWithDuration.filter((t) => normalizeTradeOutcome(t).outcome === "win");
-    const lossTrades = tradesWithDuration.filter((t) => normalizeTradeOutcome(t).outcome === "loss");
+    const winTrades = tradesWithDuration.filter((t) => {
+      const o = normalizeTradeOutcome({ status: t.status, netPnlCents: t.netPnlCents, isDraft: t.isDraft }).outcome;
+      return o === "win" || o === "partial_win";
+    });
+    const lossTrades = tradesWithDuration.filter((t) => {
+      const o = normalizeTradeOutcome({ status: t.status, netPnlCents: t.netPnlCents, isDraft: t.isDraft }).outcome;
+      return o === "loss" || o === "partial_loss";
+    });
 
     const totalMin = tradesWithDuration.reduce((s, t) => s + getMinutes(t), 0);
     avgHoldMinutesAll = Math.round(totalMin / tradesWithDuration.length);
@@ -218,8 +234,18 @@ export async function GET(req: NextRequest) {
   if (dimension === "session") {
     return send({
       items: groupBy(rows, (t) => t.session, (k) => {
-        const map: Record<string, string> = { asia: "Asia", london: "London", ny_am: "New York AM", ny_pm: "New York PM", custom: "Custom" };
-        return map[k] ?? k;
+        const map: Record<string, string> = {
+          asian_range: "Asian Range",
+          asia: "Asia",
+          london_open: "London Open",
+          london: "London",
+          ny_am: "New York AM",
+          ny_lunch: "New York Lunch",
+          ny_pm: "New York PM",
+          off_hours: "Off Hours",
+          custom: "Custom",
+        };
+        return map[k] ?? k.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
       }),
     });
   }
@@ -419,13 +445,7 @@ export async function GET(req: NextRequest) {
     const tradesForQuality = rawTradesForQuality.filter((t) => !isSyntheticSampleTrade(t));
 
     const scannable: ScannableTradeRecord[] = tradesForQuality.map((t) => {
-      let hasRules = false;
-      if (t.strategyVersion?.rulesJson) {
-        try {
-          const parsed = JSON.parse(t.strategyVersion.rulesJson);
-          hasRules = Array.isArray(parsed) && parsed.length > 0;
-        } catch {}
-      }
+      const hasRules = extractChecklist(t.strategyVersion?.rulesJson).length > 0;
       return {
         id: t.id,
         accountId: t.accountId,

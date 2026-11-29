@@ -10,7 +10,7 @@
 import { PropChallengeMetrics, PropChallengeConfig } from "./prop-firm-engine";
 import { db } from "@/lib/db";
 
-export type RuleStatus = "Passed" | "Violated" | "At Risk" | "Unknown" | "Unverified" | "Not Applicable";
+export type RuleStatus = "Passed" | "In Progress" | "Violated" | "At Risk" | "Unknown" | "Unverified" | "Not Applicable";
 
 export interface HypotheticalTradeScenario {
   label?: string;
@@ -182,7 +182,7 @@ export function simulateChallengeScenario(
   if (base.profitTargetCents && base.profitTargetCents > 0) {
     projectedTargetRemainingCents = Math.max(0, base.profitTargetCents - projectedNetProfitCents);
     projectedTargetProgressPct = Math.min(100, (projectedNetProfitCents / base.profitTargetCents) * 100);
-    targetStatus = projectedTargetRemainingCents === 0 ? "Passed" : "Passed";
+    targetStatus = projectedTargetRemainingCents === 0 ? "Passed" : "In Progress";
 
     ruleBreakdown.push({
       ruleName: "Profit Target",

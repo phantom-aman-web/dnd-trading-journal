@@ -1,6 +1,6 @@
 # AlphaPips — Isolated Test Database Setup & Safety Guide
 
-This document defines the requirements, configuration, safety guards, and execution steps required to run AlphaPips' **9 database-mutating test files (60 tests)** against a dedicated, isolated PostgreSQL test database instead of the shared Supabase database.
+This document defines the requirements, configuration, safety guards, and execution steps required to run AlphaPips' **57 configured test suites** (**48 offline suites / 445 tests** + **9 database-mutating suites / 60 tests**) safely with an isolated PostgreSQL test database instead of the shared Supabase database.
 
 ---
 
@@ -132,7 +132,7 @@ The guard enforces **multiple independent checks** and fails closed before any m
 # 1. Run guard & script-safety unit tests (offline)
 bun test src/lib/test-db-guard.test.ts
 
-# 2. Run all 47 offline test suites safely (marks all 9 DB suites BLOCKED, exits 0 if offline pass)
+# 2. Run all 48 offline test suites safely (marks all 9 DB suites BLOCKED, exits 0 if offline pass)
 bun run scripts/run-all-tests.ts --offline
 
 # 3. Confirm target database isolation before running DB tests (prints host/db/isolationBasis only)

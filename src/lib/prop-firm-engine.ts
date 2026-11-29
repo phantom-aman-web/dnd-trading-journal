@@ -173,7 +173,7 @@ export interface PropChallengeMetrics {
   lossCount: number;
   breakevenCount: number;
   winRate: number; // percentage (e.g. 72.7)
-  profitFactor: number | null;
+  profitFactor: number | string | null;
 
   // Daily Loss
   dailyLossLimitCents: number | null;
@@ -303,7 +303,10 @@ export function evaluatePropChallenge(
   // Calculate Starting & Current Balance
   const startingBalanceCents = config.startingBalanceCents;
   let currentBalanceCents = startingBalanceCents;
-  let highWaterMarkCents = startingBalanceCents;
+  let highWaterMarkCents = Math.max(
+    startingBalanceCents,
+    config.trailingHighWaterMarkCents ?? startingBalanceCents,
+  );
   let lowestBalanceCents = startingBalanceCents;
 
   // Track daily P&L by cycle
@@ -407,7 +410,7 @@ export function evaluatePropChallenge(
   const profitFactor = grossLossCents > 0
     ? Math.round((grossWinCents / grossLossCents) * 100) / 100
     : grossWinCents > 0
-      ? 99.99
+      ? "Infinity"
       : null;
 
   const remainingProfitTargetCents = profitTargetCents !== null

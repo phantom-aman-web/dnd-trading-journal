@@ -28,6 +28,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNav } from "@/lib/nav-store";
 import { calculatePlanAdherence, calculatePositionSize, calculateTradeMetrics, type ExecutionFill } from "@/lib/financial-engine";
+import { toInstrumentEconomics } from "@/lib/instrument-bridge";
+import { convertCurrency, getInstrumentQuoteCurrency } from "@/lib/instrument-catalog";
 import { formatSignedCents } from "@/lib/money";
 import { Decimal } from "decimal.js";
 import {
@@ -480,11 +482,20 @@ export function TradeFormView() {
       fills.push({ kind: "exit", price: exitP, quantity: form.lotSize || "1" });
     }
     try {
+      const economics = toInstrumentEconomics(instr, "USD");
       return calculateTradeMetrics({
         direction: form.direction,
-        instrument: instr as any,
+        instrument: economics,
+        accountCurrency: "USD",
+        plannedEntryPrice: form.plannedEntryPrice || null,
+        plannedStopPrice: form.plannedStopPrice || null,
+        plannedTargetPrice: form.plannedTargetPrice || null,
         fills,
-      } as any);
+        feesCents: 0,
+        commissionCents: 0,
+        swapCents: 0,
+        slippageCents: 0,
+      });
     } catch {
       return null;
     }
@@ -1378,11 +1389,27 @@ export function TradeFormView() {
   const validExits = form.partialExits.filter(
     (e: any) => e.price !== "" && Number.isFinite(Number(e.price)),
   );
-  const weightedExitPrice =
-    validExits.length > 0
-      ? validExits.reduce((sum: number, e: any) => sum + Number(e.price), 0) /
-        validExits.length
-      : null;
+  const weightedExitPrice = (() => {
+    if (validExits.length === 0) return null;
+    const weightedEntries = validExits.map((e: any) => ({
+      price: Number(e.price),
+      weight: Number(e.quantityPct ?? e.quantity ?? 0),
+    }));
+    const totalWeight = weightedEntries.reduce(
+      (s: number, e: { weight: number }) => s + (Number.isFinite(e.weight) && e.weight > 0 ? e.weight : 0),
+      0,
+    );
+    if (totalWeight > 0) {
+      return (
+        weightedEntries.reduce(
+          (s: number, e: { price: number; weight: number }) =>
+            s + (Number.isFinite(e.weight) && e.weight > 0 ? e.price * e.weight : 0),
+          0,
+        ) / totalWeight
+      );
+    }
+    return validExits.reduce((sum: number, e: any) => sum + Number(e.price), 0) / validExits.length;
+  })();
   const totalRExits =
     weightedExitPrice != null && riskPerUnit != null && riskPerUnit > 0
       ? form.direction === "long"
@@ -3981,13 +4008,17 @@ export function TradeFormView() {
                     variant="outline"
                     onClick={() => {
                       if (form.plannedEntryPrice && form.plannedStopPrice && riskAmountDollars != null && pointValueCents > 0) {
+                        const quoteCurrency = getInstrumentQuoteCurrency(selectedInstrument);
+                        const fx = convertCurrency(1, accountCurrency, quoteCurrency);
+                        const economics = toInstrumentEconomics(selectedInstrument, accountCurrency);
                         const sizeRes = calculatePositionSize({
-                          instrument: selectedInstrument as any,
+                          instrument: economics,
                           accountBalanceCents: balanceCents,
                           accountCurrency,
                           riskPct: (riskPctNum / 100).toString(),
                           entryPrice: form.plannedEntryPrice,
-                          stopPrice: form.plannedStopPrice
+                          stopPrice: form.plannedStopPrice,
+                          accountToQuoteRate: fx.isConversionNeeded ? fx.rate : 1,
                         });
                         if (sizeRes) {
                           if (sizeRes.minimumTradableExceedsBudget) {
@@ -3997,7 +4028,7 @@ export function TradeFormView() {
                             setField("lotSize", "0");
                           } else if (sizeRes.roundedQuantity && sizeRes.roundedQuantity !== "0") {
                             setField("lotSize", sizeRes.roundedQuantity);
-                            toast.success(`Position size auto-calculated: ${sizeRes.roundedQuantity} ${(selectedInstrument as any).quantityUnit || unitWord || "units"}`);
+                            toast.success(`Position size auto-calculated: ${sizeRes.roundedQuantity} ${economics.quantityUnit || unitWord || "units"}`);
                           }
                         }
                       }

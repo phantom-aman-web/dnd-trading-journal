@@ -4,7 +4,7 @@ import { requireUser } from "@/lib/auth";
 import { ok, bad, notFound, toApiError, parseJson } from "@/lib/api";
 import { ExecutionFill } from "@/lib/financial-engine";
 import { calculateTradeMetrics } from "@/lib/financial-engine";
-import { toInstrumentEconomics } from "@/lib/instrument-bridge";
+import { toInstrumentEconomics, resolveQuoteToAccountConversion } from "@/lib/instrument-bridge";
 import { resolveInstrumentForServer } from "@/lib/instrument-resolver";
 import {
   evaluateChecklist,
@@ -197,6 +197,12 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
     });
     const accountCurrency = account?.currency ?? "USD";
     const instrumentEconomics = toInstrumentEconomics(instrument, accountCurrency);
+    const fxResolution = resolveQuoteToAccountConversion(
+      instrumentEconomics.quoteCurrency,
+      accountCurrency,
+      typeof body.conversionRate === "number" ? body.conversionRate : null,
+      body.conversionDirection ?? null,
+    );
     const engineResult = calculateTradeMetrics({
       instrument: instrumentEconomics,
       accountCurrency,
@@ -209,13 +215,21 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
       commissionCents: body.commissionCents ?? trade.commissionCents,
       swapCents: body.swapCents ?? trade.swapCents,
       slippageCents: body.slippageCents ?? trade.slippageCents,
+      conversionRate: fxResolution.conversionRate,
+      conversionDirection: fxResolution.conversionDirection,
     });
+    const hasExitInFills = fills.some((f) => f.kind === "exit");
+    if (hasExitInFills && engineResult.pnlAvailability === "UNAVAILABLE") {
+      return bad(
+        `Currency conversion rate required to convert ${instrumentEconomics.quoteCurrency} P&L into account currency ${accountCurrency}.`,
+      );
+    }
     allowed.entryPriceAvg = engineResult.entryPriceAvg;
     allowed.exitPriceAvg = engineResult.exitPriceAvg;
-    allowed.grossPnlCents = engineResult.grossPnlNativeCents;
-    allowed.netPnlCents = engineResult.netPnlNativeCents;
+    allowed.grossPnlCents = engineResult.convertedGrossPnlCents ?? 0;
+    allowed.netPnlCents = engineResult.convertedNetPnlCents ?? 0;
     allowed.actualR = engineResult.actualR;
-    allowed.plannedRiskAmountCents = engineResult.plannedRiskAmountCents;
+    allowed.plannedRiskAmountCents = engineResult.convertedRiskAmountCents ?? engineResult.plannedRiskAmountCents;
     allowed.plannedRR = engineResult.plannedRR;
     if (engineResult.entryQuantity && engineResult.entryQuantity !== "0") {
       allowed.positionSize = engineResult.entryQuantity;
@@ -386,6 +400,8 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
     await audit("trade.updated", "trade", id);
     invalidateCache(`dashboard:${user.id}`);
     invalidateCache(`analytics:${user.id}`);
+    invalidateCache(`trades:${user.id}`);
+    invalidateCache(`accounts:${user.id}`);
     invalidateCache(`trade:${user.id}:${id}`);
 
     // Attach any newly attached media before Telegram event hooks
@@ -453,6 +469,8 @@ export async function DELETE(_req: NextRequest, ctx: { params: Promise<{ id: str
   await audit("trade.deleted", "trade", id);
   invalidateCache(`dashboard:${user.id}`);
   invalidateCache(`analytics:${user.id}`);
+  invalidateCache(`trades:${user.id}`);
+  invalidateCache(`accounts:${user.id}`);
   invalidateCache(`trade:${user.id}:${id}`);
   return ok({ ok: true });
 }

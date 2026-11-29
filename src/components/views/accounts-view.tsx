@@ -24,6 +24,8 @@ import { Plus, PencilLine, Trash2, Wallet, Loader2, AlertTriangle, ShieldAlert, 
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { formatSignedCents } from "@/lib/money";
+import { normalizeTradeOutcome } from "@/lib/financial-engine";
+import { isSyntheticSampleTrade } from "@/lib/prop-firm-engine";
 import { aggregateAccountsByCurrency, type CurrencyGroupSummary } from "@/lib/accounts-currency";
 import { PrivacyMask } from "@/components/common/privacy-mask";
 import { useNavStore } from "@/lib/nav-store";
@@ -114,12 +116,22 @@ async function fetchAccounts(): Promise<TradingAccount[]> {
 }
 
 async function fetchTrades(): Promise<TradeRow[]> {
-  const qs = new URLSearchParams({ limit: "200", sortBy: "entryTime", sortDir: "desc" }).toString();
-  const res = await fetch(`/api/trades?${qs}`, { cache: "no-store" });
-  if (!res.ok) return [];
-  const data = await res.json();
-  const arr = (data as any)?.items ?? (data as any)?.trades ?? (Array.isArray(data) ? data : []);
-  return Array.isArray(arr) ? arr : [];
+  const all: TradeRow[] = [];
+  let cursor: string | null = null;
+  for (let page = 0; page < 20; page++) {
+    const params = new URLSearchParams({ limit: "200", sortBy: "entryTime", sortDir: "desc" });
+    if (cursor) params.set("cursor", cursor);
+    const res = await fetch(`/api/trades?${params.toString()}`, { cache: "no-store" });
+    if (!res.ok) break;
+    const data = await res.json();
+    const arr = (data as any)?.items ?? (data as any)?.trades ?? (Array.isArray(data) ? data : []);
+    if (!Array.isArray(arr) || arr.length === 0) break;
+    all.push(...arr);
+    const nextCursor = (data as any)?.nextCursor ?? null;
+    if (!nextCursor) break;
+    cursor = nextCursor;
+  }
+  return all;
 }
 
 /* ------------------------------------------------------------------ */
@@ -164,20 +176,25 @@ export function AccountsView() {
     return [];
   }, [propChallengesData]);
 
-  // Group trades by account and compute per-account stats.
+  // Group realized trades by account and compute per-account stats (excluding open/draft/planned/synthetic).
   const statsByAccount = useMemo(() => {
     const map = new Map<
       string,
       { count: number; wins: number; losses: number; pnlCents: number }
     >();
     for (const t of trades) {
+      if (isSyntheticSampleTrade(t as any)) continue;
+      const norm = normalizeTradeOutcome({
+        status: t.status,
+        netPnlCents: t.netPnlCents,
+        isDraft: t.isDraft,
+      });
+      if (norm.status !== "closed" && norm.status !== "partial") continue;
       const s = map.get(t.accountId) ?? { count: 0, wins: 0, losses: 0, pnlCents: 0 };
       s.count += 1;
       s.pnlCents += t.netPnlCents;
-      if (!t.isDraft && t.status !== "open") {
-        if (t.netPnlCents > 0) s.wins += 1;
-        else if (t.netPnlCents < 0) s.losses += 1;
-      }
+      if (norm.outcome === "win" || norm.outcome === "partial_win") s.wins += 1;
+      else if (norm.outcome === "loss" || norm.outcome === "partial_loss") s.losses += 1;
       map.set(t.accountId, s);
     }
     return map;

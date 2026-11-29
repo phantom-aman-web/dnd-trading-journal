@@ -41,7 +41,8 @@ import {
   convertCurrency,
   type InstrumentDef,
 } from "@/lib/instrument-catalog";
-import { formatSignedCents } from "@/lib/money";
+import { buildCustomFxRates } from "@/lib/instrument-bridge";
+import { CURRENCY_SYMBOLS, formatSignedCents } from "@/lib/money";
 import { useNav } from "@/lib/nav-store";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
@@ -200,11 +201,14 @@ export function RiskCalculatorView() {
   const [customFxRateOverride, setCustomFxRateOverride] = useState<string>("");
 
   // Currency Conversion between Account Currency and Quote Currency
+  // User override is expressed directly as 1 effectiveCurrency = X quoteCurrency
+  const customRates = useMemo(() => {
+    return buildCustomFxRates(effectiveCurrency, quoteCurrency, customFxRateOverride);
+  }, [effectiveCurrency, quoteCurrency, customFxRateOverride]);
+
   const { converted: riskBudgetQuote, rate: fxRate, isConversionNeeded } = useMemo(() => {
-    const numOverride = parseFloat(customFxRateOverride);
-    const customRates = !isNaN(numOverride) && numOverride > 0 ? { [quoteCurrency]: numOverride } : undefined;
     return convertCurrency(riskBudgetAccount, effectiveCurrency, quoteCurrency, customRates);
-  }, [riskBudgetAccount, effectiveCurrency, quoteCurrency, customFxRateOverride]);
+  }, [riskBudgetAccount, effectiveCurrency, quoteCurrency, customRates]);
 
   // Financial Sizing calculation (Authoritative: priceDistance * quantity * pointValueCents)
   const calculation = useMemo(() => {
@@ -229,7 +233,7 @@ export function RiskCalculatorView() {
     const actualRiskQuoteCents = Math.round(priceDistance * roundedLots * instrument.pointValueCents);
     const actualRiskQuoteDollars = actualRiskQuoteCents / 100;
     const actualRiskAccountDollars = isConversionNeeded
-      ? convertCurrency(actualRiskQuoteDollars, quoteCurrency, effectiveCurrency).converted
+      ? convertCurrency(actualRiskQuoteDollars, quoteCurrency, effectiveCurrency, customRates).converted
       : actualRiskQuoteDollars;
 
     // Execution Cost Assumptions (Spread & Commission)
@@ -239,7 +243,7 @@ export function RiskCalculatorView() {
     const commCostQuoteDollars = numComm * roundedLots;
     const totalExecutionCostQuote = spreadCostQuoteDollars + commCostQuoteDollars;
     const totalExecutionCostAccount = isConversionNeeded
-      ? convertCurrency(totalExecutionCostQuote, quoteCurrency, effectiveCurrency).converted
+      ? convertCurrency(totalExecutionCostQuote, quoteCurrency, effectiveCurrency, customRates).converted
       : totalExecutionCostQuote;
 
     // Net Risk Total (Base Price Risk + Execution Costs)
@@ -262,7 +266,7 @@ export function RiskCalculatorView() {
         const rewardQuoteCents = Math.round(rewardDistance * roundedLots * instrument.pointValueCents);
         const rewardQuoteDollars = rewardQuoteCents / 100;
         rewardDollarsAccount = isConversionNeeded
-          ? convertCurrency(rewardQuoteDollars, quoteCurrency, effectiveCurrency).converted
+          ? convertCurrency(rewardQuoteDollars, quoteCurrency, effectiveCurrency, customRates).converted
           : rewardQuoteDollars;
         rewardPct = effectiveBalance > 0 ? (rewardDollarsAccount / effectiveBalance) * 100 : 0;
       }
@@ -271,7 +275,7 @@ export function RiskCalculatorView() {
     // Required margin estimate (notional value in quote currency)
     const notionalValueQuote = roundedLots * parseFloat(instrument.contractSize) * numEntry;
     const notionalValueAccount = isConversionNeeded
-      ? convertCurrency(notionalValueQuote, quoteCurrency, effectiveCurrency).converted
+      ? convertCurrency(notionalValueQuote, quoteCurrency, effectiveCurrency, customRates).converted
       : notionalValueQuote;
 
     return {
@@ -1011,11 +1015,11 @@ export function RiskCalculatorView() {
                         <span>Currency Conversion (Estimate)</span>
                       </div>
                       <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-muted text-muted-foreground font-semibold">
-                        {customFxRateOverride ? "Manual Rate" : "Static Benchmark Model"}
+                        {customRates ? "Manual Rate" : "Static Benchmark Model"}
                       </span>
                     </div>
                     <p className="text-[11px] leading-relaxed">
-                      Quote currency <strong>{quoteCurrency}</strong> converted to <strong>{effectiveCurrency}</strong> @ rate <strong>{calculation.fxRate.toFixed(4)}</strong>.
+                      Account currency <strong>{effectiveCurrency}</strong> → Quote currency <strong>{quoteCurrency}</strong> @ rate <strong>{calculation.fxRate.toFixed(4)}</strong>.
                       Rates are estimated via static reference benchmarks, not live broker quotes.
                     </p>
                     <div className="pt-1 flex items-center gap-2">
@@ -1048,7 +1052,7 @@ export function RiskCalculatorView() {
                     <span>Standard Contract Specifications</span>
                   </div>
                   <p>
-                    Calculated using standard specifications ({instrument.displayName}: 1 lot = {instrument.contractSize} {sizingRules.quantityUnit}, point value = ${(instrument.pointValueCents / 100).toFixed(2)}). Verify with your broker or prop firm if custom micro/mini lots are utilized.
+                    Calculated using standard specifications ({instrument.displayName}: 1 lot = {instrument.contractSize} {sizingRules.quantityUnit}, point value = {CURRENCY_SYMBOLS[quoteCurrency] ?? ""}{(instrument.pointValueCents / 100).toFixed(2)} {quoteCurrency}). Verify with your broker or prop firm if custom micro/mini lots are utilized.
                   </p>
                 </div>
 

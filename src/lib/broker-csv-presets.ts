@@ -3,6 +3,8 @@
  * Supports: MetaTrader 4 / 5 (MT4/MT5), cTrader, NinjaTrader, TradeLocker, Interactive Brokers (IBKR)
  */
 
+import { toCents } from "@/lib/money";
+
 export interface BrokerPreset {
   id: string;
   name: string;
@@ -208,9 +210,7 @@ export function parseCsvMoneyCents(val: unknown): number {
   if (val == null) return 0;
   const normalized = normalizeCsvDecimal(val);
   if (!normalized) return 0;
-  const num = parseFloat(normalized);
-  if (isNaN(num)) return 0;
-  return Math.round(num * 100);
+  return toCents(normalized);
 }
 
 /**

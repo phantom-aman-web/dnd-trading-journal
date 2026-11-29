@@ -237,19 +237,34 @@ export async function GET(
   const removedRules = v1Rules.filter((r) => !v2Titles.has(r.title.toLowerCase()));
   const unchangedRules = v2Rules.filter((r) => v1Titles.has(r.title.toLowerCase()));
 
-  // Deltas (V2 minus V1)
-  const v1WinRateNum = v1Metrics.winRate ? parseFloat(v1Metrics.winRate) * 100 : 0;
-  const v2WinRateNum = v2Metrics.winRate ? parseFloat(v2Metrics.winRate) * 100 : 0;
-  const deltaWinRate = +(v2WinRateNum - v1WinRateNum).toFixed(1);
+  // Deltas (V2 minus V1) — null-safe so missing/unbounded metrics never coerce to 0 or NaN/Infinity
+  const v1WinRateNum = v1Metrics.winRate != null ? parseFloat(v1Metrics.winRate) * 100 : null;
+  const v2WinRateNum = v2Metrics.winRate != null ? parseFloat(v2Metrics.winRate) * 100 : null;
+  const deltaWinRate =
+    v1WinRateNum != null && v2WinRateNum != null
+      ? +(v2WinRateNum - v1WinRateNum).toFixed(1)
+      : null;
 
   const deltaNetPnlCents = v2Metrics.netPnlCents - v1Metrics.netPnlCents;
-  const v1Pf = v1Metrics.profitFactor ? parseFloat(v1Metrics.profitFactor) : 0;
-  const v2Pf = v2Metrics.profitFactor ? parseFloat(v2Metrics.profitFactor) : 0;
-  const deltaProfitFactor = +(v2Pf - v1Pf).toFixed(2);
+  const v1Pf =
+    v1Metrics.profitFactor != null && v1Metrics.profitFactor !== "Infinity"
+      ? parseFloat(v1Metrics.profitFactor)
+      : null;
+  const v2Pf =
+    v2Metrics.profitFactor != null && v2Metrics.profitFactor !== "Infinity"
+      ? parseFloat(v2Metrics.profitFactor)
+      : null;
+  const deltaProfitFactor =
+    v1Pf != null && v2Pf != null && Number.isFinite(v1Pf) && Number.isFinite(v2Pf)
+      ? +(v2Pf - v1Pf).toFixed(2)
+      : null;
 
-  const v1AvgR = v1Metrics.avgR ? parseFloat(v1Metrics.avgR) : 0;
-  const v2AvgR = v2Metrics.avgR ? parseFloat(v2Metrics.avgR) : 0;
-  const deltaAvgR = +(v2AvgR - v1AvgR).toFixed(2);
+  const v1AvgR = v1Metrics.avgR != null ? parseFloat(v1Metrics.avgR) : null;
+  const v2AvgR = v2Metrics.avgR != null ? parseFloat(v2Metrics.avgR) : null;
+  const deltaAvgR =
+    v1AvgR != null && v2AvgR != null
+      ? +(v2AvgR - v1AvgR).toFixed(2)
+      : null;
 
   const deltaExpectancyCents = (v2Metrics.expectancyCents ?? 0) - (v1Metrics.expectancyCents ?? 0);
   const deltaAdherence = v1Adherence !== null && v2Adherence !== null ? v2Adherence - v1Adherence : null;

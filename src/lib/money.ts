@@ -4,16 +4,25 @@
  * Prices/quantities/ratios stored as decimal strings (see decimal.ts).
  */
 
+import DecimalJs from "decimal.js";
 import { Decimal, dNormalize, dToNumber } from "./decimal";
 
 export type Cents = number; // integer minor units
 
-/** Convert a dollar/amount float to cents (integer minor units). */
+/**
+ * Convert a dollar/amount float or decimal string to cents (integer minor units)
+ * using the canonical ROUND_HALF_EVEN (banker's rounding) policy without IEEE-754 drift.
+ */
 export function toCents(amount: number | string | null | undefined): Cents {
   if (amount == null || amount === "") return 0;
-  const n = typeof amount === "string" ? parseFloat(amount) : amount;
-  if (!Number.isFinite(n)) return 0;
-  return Math.round(n * 100);
+  try {
+    const d = new DecimalJs(typeof amount === "string" ? amount.trim() : String(amount));
+    if (!d.isFinite()) return 0;
+    const rounded = d.times(100).toDecimalPlaces(0, DecimalJs.ROUND_HALF_EVEN).toNumber();
+    return rounded === 0 ? 0 : rounded; // normalize -0 to 0
+  } catch {
+    return 0;
+  }
 }
 
 /** Convert cents to a display string like "1,234.56". */

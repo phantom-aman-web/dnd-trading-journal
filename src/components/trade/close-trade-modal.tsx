@@ -16,10 +16,10 @@ import { Badge } from "@/components/ui/badge";
 import { Loader2, X, Check } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
-import { formatSignedCents, formatR } from "@/lib/money";
+import { formatSignedCents, formatR, toCents } from "@/lib/money";
 import { dToNumber } from "@/lib/decimal";
 import { useQueryClient } from "@tanstack/react-query";
-import { resolveInstrument } from "@/lib/instrument-catalog";
+import { estimateCloseExitPreview } from "@/lib/instrument-bridge";
 import {
   optimisticUpdate,
   notifyOptimisticFailure,
@@ -125,16 +125,16 @@ export function CloseTradeModal({ tradeId, onClose }: CloseTradeModalProps) {
     const remainingAfter = remainingBefore - qty;
     const isFullClose = remainingAfter <= 0.0001;
 
-    // Estimated P&L for this exit portion (respects instrument economics)
-    const direction = trade.direction === "long" ? 1 : -1;
-    const priceDiff = (exPrice - parseFloat(entryPrice || "0")) * direction;
-    const instr = resolveInstrument(trade.instrumentSymbol);
-    const pointMultiplier = (instr?.pointValueCents ?? 100) / 100;
-    const estimatedPnl = priceDiff * qty * pointMultiplier;
-
-    // Estimated R
-    const riskAmount = trade.plannedRiskAmountCents ?? 0;
-    const estimatedR = riskAmount > 0 ? estimatedPnl / (riskAmount / 100) : 0;
+    // Estimated P&L for this exit portion (respects instrument economics & FX conversion)
+    const preview = estimateCloseExitPreview({
+      direction: trade.direction,
+      entryPrice,
+      exitPrice: exPrice,
+      quantity: qty,
+      instrumentSymbol: trade.instrumentSymbol,
+      accountCurrency: trade.account?.currency,
+      plannedRiskAmountCents: trade.plannedRiskAmountCents,
+    });
 
     return {
       entryPrice: entryPrice ?? "—",
@@ -143,8 +143,10 @@ export function CloseTradeModal({ tradeId, onClose }: CloseTradeModalProps) {
       remainingBefore,
       remainingAfter: Math.max(0, remainingAfter),
       isFullClose,
-      estimatedPnl,
-      estimatedR,
+      estimatedPnlCents: preview.estimatedPnlCents,
+      estimatedPnl: preview.estimatedPnl,
+      estimatedR: preview.estimatedR,
+      accountCurrency: preview.accountCurrency,
       direction: trade.direction,
       symbol: trade.instrumentSymbol,
     };
@@ -192,10 +194,10 @@ export function CloseTradeModal({ tradeId, onClose }: CloseTradeModalProps) {
 
       const payload: Record<string, unknown> = {
         executions: allExecutions,
-        feesCents: Math.round(parseFloat(fees || "0") * 100),
-        commissionCents: Math.round(parseFloat(commission || "0") * 100),
-        swapCents: Math.round(parseFloat(swap || "0") * 100),
-        slippageCents: Math.round(parseFloat(slippage || "0") * 100),
+        feesCents: toCents(fees || "0"),
+        commissionCents: toCents(commission || "0"),
+        swapCents: toCents(swap || "0"),
+        slippageCents: toCents(slippage || "0"),
         exitTime: exitTimestamp,
       };
 
@@ -424,8 +426,8 @@ export function CloseTradeModal({ tradeId, onClose }: CloseTradeModalProps) {
                   </div>
                   <div className="flex justify-between">
                     <span className="text-muted-foreground">Est. P&L:</span>
-                    <span className={cn("font-semibold tabular-nums", summary.estimatedPnl > 0 ? "text-profit" : summary.estimatedPnl < 0 ? "text-loss" : "")}>
-                      {summary.estimatedPnl >= 0 ? "+" : ""}${summary.estimatedPnl.toFixed(2)}
+                    <span className={cn("font-semibold tabular-nums", summary.estimatedPnlCents > 0 ? "text-profit" : summary.estimatedPnlCents < 0 ? "text-loss" : "")}>
+                      {formatSignedCents(summary.estimatedPnlCents, summary.accountCurrency).text}
                     </span>
                   </div>
                   <div className="flex justify-between">

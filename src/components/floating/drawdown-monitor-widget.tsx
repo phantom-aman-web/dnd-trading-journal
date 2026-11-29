@@ -2,8 +2,8 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { usePrivacyStore, PRIVACY_MASK } from "@/lib/privacy-store";
+import { CURRENCY_SYMBOLS } from "@/lib/money";
 import { Badge } from "@/components/ui/badge";
-import { ShieldAlert, ShieldCheck, AlertTriangle } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 interface PropChallengeItem {
@@ -14,11 +14,22 @@ interface PropChallengeItem {
   maxDrawdownCents?: number | null;
   maxDrawdownPct?: number | null;
   drawdownType?: string; // "static" | "trailing"
+  account?: { id: string; currency?: string };
+  metrics?: {
+    currentBalanceCents?: number;
+    maxDrawdownLimitCents?: number | null;
+    drawdownType?: "static" | "trailing";
+    highWaterMarkCents?: number;
+    currentDrawdownCents?: number;
+    remainingDrawdownCents?: number | null;
+    drawdownUsedPct?: number | null;
+  };
 }
 
 interface AccountItem {
   id: string;
   name: string;
+  currency?: string;
   startingBalanceCents: number;
   currentBalanceCents: number;
   maxDrawdownPct?: number | null;
@@ -46,20 +57,42 @@ export function DrawdownMonitorWidgetContent() {
 
   const challenge = propData?.items?.[0];
   const account = accountsData?.items?.[0];
+  const currencyCode = challenge?.account?.currency || account?.currency || "USD";
+  const currencySymbol = CURRENCY_SYMBOLS[currencyCode] ?? "$";
+
+  // Fallback to authoritative drawdown curve analytics if no prop challenge metrics exist
+  const { data: ddFallback } = useQuery<{ currentDrawdownCents?: number; currentPeakCents?: number }>({
+    queryKey: ["drawdown-monitor-fallback", account?.id ?? "all"],
+    queryFn: async () => {
+      const qs = account?.id ? `&accountId=${encodeURIComponent(account.id)}` : "";
+      const res = await fetch(`/api/analytics?dimension=drawdown${qs}`);
+      return res.ok ? res.json() : {};
+    },
+    enabled: !challenge?.metrics,
+  });
 
   // Starting balance
   const startingBalanceCents = challenge?.startingBalanceCents || account?.startingBalanceCents || 10000000; // $100k
-  const currentBalanceCents = account?.currentBalanceCents || startingBalanceCents;
 
-  // Max Drawdown rule: prefer prop challenge maxDrawdownCents, then account maxDrawdownPct, default 10%
+  // Max Drawdown rule: prefer authoritative prop challenge metrics, then challenge limit, then account %, default 10%
   const maxDrawdownLimitCents =
+    challenge?.metrics?.maxDrawdownLimitCents ??
     challenge?.maxDrawdownCents ??
     (account?.maxDrawdownPct ? Math.round((startingBalanceCents * account.maxDrawdownPct) / 100) : Math.round(startingBalanceCents * 0.10));
 
-  // Current drawdown: how much down from starting/peak
-  const currentDrawdownCents = Math.max(0, startingBalanceCents - currentBalanceCents);
-  const remainingCushionCents = Math.max(0, maxDrawdownLimitCents - currentDrawdownCents);
-  const consumedPct = Math.min(100, Math.round((currentDrawdownCents / maxDrawdownLimitCents) * 100));
+  // Current drawdown: use authoritative prop engine drawdown (respecting trailing HWM) or analytics fallback
+  const currentDrawdownCents =
+    challenge?.metrics?.currentDrawdownCents ??
+    ddFallback?.currentDrawdownCents ??
+    Math.max(0, startingBalanceCents - (account?.currentBalanceCents ?? startingBalanceCents));
+  const remainingCushionCents =
+    challenge?.metrics?.remainingDrawdownCents ?? Math.max(0, maxDrawdownLimitCents - currentDrawdownCents);
+  const consumedPct =
+    challenge?.metrics?.drawdownUsedPct != null
+      ? Math.min(100, Math.round(challenge.metrics.drawdownUsedPct))
+      : maxDrawdownLimitCents > 0
+        ? Math.min(100, Math.round((currentDrawdownCents / maxDrawdownLimitCents) * 100))
+        : 0;
   const cushionPct = 100 - consumedPct;
 
   // Status
@@ -105,7 +138,7 @@ export function DrawdownMonitorWidgetContent() {
             {isPrivate ? (
               `${PRIVACY_MASK}`
             ) : (
-              `$${(remainingCushionCents / 100).toLocaleString()}`
+              `${currencySymbol}${(remainingCushionCents / 100).toLocaleString()}`
             )}
           </span>
           <span className={cn("text-xs font-semibold", cushionPct > 50 ? "text-emerald-500" : "text-amber-500")}>
@@ -126,8 +159,8 @@ export function DrawdownMonitorWidgetContent() {
           />
         </div>
         <div className="flex items-center justify-between text-[10px] text-muted-foreground font-mono">
-          <span>Current DD: {isPrivate ? PRIVACY_MASK : `$${(currentDrawdownCents / 100).toLocaleString()}`}</span>
-          <span>Max Limit: {isPrivate ? PRIVACY_MASK : `$${(maxDrawdownLimitCents / 100).toLocaleString()}`}</span>
+          <span>Current DD: {isPrivate ? PRIVACY_MASK : `${currencySymbol}${(currentDrawdownCents / 100).toLocaleString()}`}</span>
+          <span>Max Limit: {isPrivate ? PRIVACY_MASK : `${currencySymbol}${(maxDrawdownLimitCents / 100).toLocaleString()}`}</span>
         </div>
       </div>
     </div>

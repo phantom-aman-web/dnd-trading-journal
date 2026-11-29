@@ -9,6 +9,7 @@ import crypto from "crypto";
 import { db } from "@/lib/db";
 import { encryptBotToken, decryptBotToken } from "@/lib/telegram/encryption";
 import { calculateTradeMetrics } from "@/lib/financial-engine";
+import { toInstrumentEconomics, resolveQuoteToAccountConversion } from "@/lib/instrument-bridge";
 import { resolveInstrumentForServer } from "@/lib/instrument-resolver";
 import { normalizeCsvDecimal, parseCsvMoneyCents } from "@/lib/broker-csv-presets";
 
@@ -255,7 +256,12 @@ export async function executeBrokerSync(
       const parsedEntryTime = new Date(bTrade.openTime);
       const parsedExitTime = bTrade.closeTime ? new Date(bTrade.closeTime) : null;
 
+      const accountCurrency = account.currency || "USD";
+      const economics = toInstrumentEconomics(resolved.def, accountCurrency);
+      const fxResolution = resolveQuoteToAccountConversion(economics.quoteCurrency, accountCurrency);
       const calcInput: any = {
+        instrument: economics,
+        accountCurrency,
         direction: bTrade.direction,
         plannedEntryPrice: entryPrice,
         plannedStopPrice: bTrade.stopLoss || null,
@@ -265,9 +271,8 @@ export async function executeBrokerSync(
           ...(exitPrice ? [{ kind: "exit" as const, price: exitPrice, quantity }] : []),
         ],
         feesCents,
-        contractSize: resolved.def.contractSize,
-        pipSize: resolved.def.pipSize,
-        pointValueCents: resolved.def.pointValueCents,
+        conversionRate: fxResolution.conversionRate,
+        conversionDirection: fxResolution.conversionDirection,
       };
       const calc = calculateTradeMetrics(calcInput);
       const ticketRef = `Broker Ticket #${bTrade.ticketId} (Synced)`;
@@ -285,8 +290,8 @@ export async function executeBrokerSync(
           exitPriceAvg: calc.exitPriceAvg,
           positionSize: quantity,
           feesCents,
-          grossPnlCents: bTrade.profitCents ? bTrade.profitCents + feesCents : calc.grossPnlNativeCents,
-          netPnlCents: bTrade.profitCents ?? calc.netPnlNativeCents,
+          grossPnlCents: bTrade.profitCents ? bTrade.profitCents + feesCents : (calc.convertedGrossPnlCents ?? calc.grossPnlNativeCents),
+          netPnlCents: bTrade.profitCents ?? (calc.convertedNetPnlCents ?? calc.netPnlNativeCents),
           actualR: calc.actualR,
           entryTime: parsedEntryTime,
           exitTime: parsedExitTime,

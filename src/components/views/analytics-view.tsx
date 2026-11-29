@@ -39,7 +39,7 @@ import {
 } from "@/components/ui/select";
 import { GroupBarChart } from "@/components/charts/group-bar-chart";
 import { dToNumber } from "@/lib/decimal";
-import { formatPct, formatR, formatSignedCents } from "@/lib/money";
+import { formatPct, formatR, formatSignedCents, formatProfitFactor } from "@/lib/money";
 import { cn } from "@/lib/utils";
 import { useNav } from "@/lib/nav-store";
 import {
@@ -676,7 +676,7 @@ function OverallMetrics({
         />
         <BigMetric
           label="Net Profit Factor"
-          value={pf != null ? pf.toFixed(2) : "N/A"}
+          value={m.profitFactor != null ? formatProfitFactor(m.profitFactor) : "N/A"}
           tone={pf != null && pf >= 1 ? "profit" : "loss"}
           icon={Activity}
         />

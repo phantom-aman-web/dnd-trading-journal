@@ -39,32 +39,35 @@ async function loadTrades(userId: string, from?: Date, to?: Date, accountId?: st
     orderBy: { exitTime: "asc" },
   });
   const trades = rawTrades.filter((t) => !isSyntheticSampleTrade(t));
-  return trades.map((t): TradeMetricRow => {
-    const norm = normalizeTradeOutcome({
-      status: t.status,
-      netPnlCents: t.netPnlCents,
-      isDraft: t.isDraft,
-    });
-    return {
-      id: t.id,
-      netPnlCents: t.netPnlCents,
-      grossPnlCents: t.grossPnlCents,
-      actualR: t.actualR,
-      status: norm.status,
-      outcome: norm.outcome as any,
-      direction: t.direction,
-      entryTime: t.entryTime ? t.entryTime.toISOString() : null,
-      exitTime: t.exitTime ? t.exitTime.toISOString() : null,
-      setupGrade: t.setupGrade,
-      instrumentSymbol: t.instrumentSymbol,
-      session: t.session,
-      strategyId: t.strategyId,
-      strategyVersionId: t.strategyVersionId,
-      behaviorFlags: safeParseArr(t.behaviorFlagsJson),
-      psychTags: safeParsePsychTags(t.psychBeforeJson),
-      ruleCompliant: !(safeParseArr(t.behaviorFlagsJson).length > 0),
-    };
-  });
+  return trades
+    .map((t): TradeMetricRow | null => {
+      const norm = normalizeTradeOutcome({
+        status: t.status,
+        netPnlCents: t.netPnlCents,
+        isDraft: t.isDraft,
+      });
+      if (norm.status !== "closed" && norm.status !== "partial") return null;
+      return {
+        id: t.id,
+        netPnlCents: t.netPnlCents,
+        grossPnlCents: t.grossPnlCents,
+        actualR: t.actualR,
+        status: norm.status,
+        outcome: norm.outcome as any,
+        direction: t.direction,
+        entryTime: t.entryTime ? t.entryTime.toISOString() : null,
+        exitTime: t.exitTime ? t.exitTime.toISOString() : null,
+        setupGrade: t.setupGrade,
+        instrumentSymbol: t.instrumentSymbol,
+        session: t.session,
+        strategyId: t.strategyId,
+        strategyVersionId: t.strategyVersionId,
+        behaviorFlags: safeParseArr(t.behaviorFlagsJson),
+        psychTags: safeParsePsychTags(t.psychBeforeJson),
+        ruleCompliant: !(safeParseArr(t.behaviorFlagsJson).length > 0),
+      };
+    })
+    .filter((row): row is TradeMetricRow => row !== null);
 }
 
 function safeParseArr(json: string | null): string[] {
@@ -131,7 +134,7 @@ export async function GET(req: NextRequest) {
   // Account starting balance for equity curve baseline. Computed BEFORE
   // buildEquityCurve so the equity curve's first point reflects the real
   // account balance rather than an implicit 0-cent baseline (spec section 22).
-  const accountWhere: any = { userId: user.id };
+  const accountWhere: any = { userId: user.id, isArchived: false };
   if (accountId) accountWhere.id = accountId;
   const accounts = await db.tradingAccount.findMany({ where: accountWhere });
 
@@ -142,6 +145,8 @@ export async function GET(req: NextRequest) {
     const priorWhere: any = {
       userId: user.id,
       isArchived: false,
+      isDraft: false,
+      status: { notIn: ["open", "planned", "cancelled", "draft"] },
       exitTime: { lt: from },
     };
     if (accountId) priorWhere.accountId = accountId;

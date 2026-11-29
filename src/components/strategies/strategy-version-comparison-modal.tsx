@@ -29,7 +29,7 @@ import {
 } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
-import { formatSignedCents } from "@/lib/money";
+import { formatSignedCents, formatProfitFactor } from "@/lib/money";
 
 interface VersionItem {
   id: string;
@@ -241,8 +241,8 @@ export function StrategyVersionComparisonModal({
                 <div className="text-[11px] font-medium text-muted-foreground">Net Profit Factor</div>
                 <div className="flex items-baseline justify-between">
                   <span className="text-lg font-bold">
-                    {v1?.metrics.profitFactor ? parseFloat(v1.metrics.profitFactor).toFixed(2) : "—"} →{" "}
-                    {v2?.metrics.profitFactor ? parseFloat(v2.metrics.profitFactor).toFixed(2) : "—"}
+                    {formatProfitFactor(v1?.metrics.profitFactor)} →{" "}
+                    {formatProfitFactor(v2?.metrics.profitFactor)}
                   </span>
                   {deltas?.profitFactor !== undefined && (
                     <span

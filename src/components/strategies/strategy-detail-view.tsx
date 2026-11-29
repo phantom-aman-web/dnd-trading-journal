@@ -32,7 +32,7 @@ import {
   TabsTrigger,
   TabsContent,
 } from "@/components/ui/tabs";
-import { formatSignedCents } from "@/lib/money";
+import { formatSignedCents, formatProfitFactor } from "@/lib/money";
 import { formatDurationHuman } from "@/lib/duration-analytics";
 import { useNav } from "@/lib/nav-store";
 import { EditStrategyVersionModal } from "./edit-strategy-version-modal";
@@ -368,7 +368,7 @@ export function StrategyDetailView({ strategyId, onBack }: StrategyDetailViewPro
             <div className="p-3.5 bg-card rounded-xl border border-border shadow-sm space-y-1">
               <div className="text-muted-foreground font-medium">Net Profit Factor</div>
               <div className="text-2xl font-bold text-foreground">
-                {aggregate.profitFactor ? parseFloat(aggregate.profitFactor).toFixed(2) : "—"}
+                {formatProfitFactor(aggregate.profitFactor)}
               </div>
               <div className="text-[11px] text-muted-foreground">
                 Net Win / Net Loss

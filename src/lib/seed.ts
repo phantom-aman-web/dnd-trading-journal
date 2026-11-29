@@ -10,6 +10,8 @@
 import bcrypt from "bcryptjs";
 import { db } from "./db";
 import { calculateTradeMetrics } from "./financial-engine";
+import { toInstrumentEconomics } from "./instrument-bridge";
+import { resolveInstrument } from "./instrument-catalog";
 import {
   evaluateChecklist,
   parseChecklistItems,
@@ -525,7 +527,7 @@ async function seed() {
         commissionCents: s.commissionCents,
         swapCents: s.swapCents,
         slippageCents: 0,
-        instrument: { pointValueCents: 100, pipSize: "0.0001", pricePrecision: 5 } as any, accountCurrency: "USD", // 1.00 per 1.0 price per 1.0 qty
+        instrument: toInstrumentEconomics(resolveInstrument(s.symbol), account.currency || "USD"), accountCurrency: account.currency || "USD",
       });
 
       // Generate plausible A+ checklist answers based on the trade's

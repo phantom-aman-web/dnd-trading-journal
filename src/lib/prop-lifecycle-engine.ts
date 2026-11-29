@@ -1288,15 +1288,6 @@ export function evaluatePropLifecycle(
 
     if (isClosed) {
       currentBalanceCents += trade.netPnlCents;
-    }
-    if (currentBalanceCents > highWaterMarkCents) {
-      highWaterMarkCents = currentBalanceCents;
-    }
-    if (currentBalanceCents < lowestBalanceCents) {
-      lowestBalanceCents = currentBalanceCents;
-    }
-
-    if (trade.status !== "open") {
       if (trade.netPnlCents > 0 || trade.status === "win" || trade.status === "partial_win") {
         winCount++;
         grossWinCents += Math.max(0, trade.netPnlCents);
@@ -1306,6 +1297,12 @@ export function evaluatePropLifecycle(
       } else {
         breakevenCount++;
       }
+    }
+    if (currentBalanceCents > highWaterMarkCents) {
+      highWaterMarkCents = currentBalanceCents;
+    }
+    if (currentBalanceCents < lowestBalanceCents) {
+      lowestBalanceCents = currentBalanceCents;
     }
   }
 

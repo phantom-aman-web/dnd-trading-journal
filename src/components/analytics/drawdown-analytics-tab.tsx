@@ -70,15 +70,26 @@ export function DrawdownAnalyticsTab({ data }: DrawdownAnalyticsTabProps) {
   const curve: any[] = data?.curve ?? data?.estimatedBalanceCurve ?? [];
 
   const chartData = useMemo(() => {
-    return curve.map((pt, idx) => ({
-      idx: idx + 1,
-      date: new Date(pt.date).toLocaleDateString(undefined, { month: "short", day: "numeric" }),
-      balanceDollars: pt.balanceCents / 100,
-      peakDollars: pt.peakBalanceCents / 100,
-      drawdownPct: -Math.abs(pt.drawdownPct),
-      symbol: pt.symbol,
-      pnlDollars: pt.netPnlCents / 100,
-    }));
+    return curve.map((pt, idx) => {
+      const rawDate = pt.exitTime ?? pt.date;
+      const parsedDate = rawDate ? new Date(rawDate) : null;
+      const formattedDate =
+        parsedDate && !Number.isNaN(parsedDate.getTime())
+          ? parsedDate.toLocaleDateString(undefined, { month: "short", day: "numeric" })
+          : `T${idx + 1}`;
+      const balCents = pt.cumulativeBalanceCents ?? pt.balanceCents ?? 0;
+      const peakCents = pt.peakBalanceCents ?? balCents;
+      const tradePnlCents = pt.tradePnlCents ?? pt.netPnlCents ?? 0;
+      return {
+        idx: idx + 1,
+        date: formattedDate,
+        balanceDollars: balCents / 100,
+        peakDollars: peakCents / 100,
+        drawdownPct: -Math.abs(pt.drawdownPct ?? 0),
+        symbol: pt.symbol ?? "",
+        pnlDollars: tradePnlCents / 100,
+      };
+    });
   }, [curve]);
 
   if (!data || curve.length === 0) {
@@ -194,7 +205,7 @@ export function DrawdownAnalyticsTab({ data }: DrawdownAnalyticsTabProps) {
         <Card className="p-4 space-y-1">
           <div className="text-[11px] font-medium text-muted-foreground">Recovery Velocity</div>
           <div className="text-lg font-bold font-mono text-foreground">
-            {avgRecovery > 0 ? `${avgRecovery.toFixed(1)} tr` : "1.0 tr"}
+            {avgRecovery > 0 ? `${avgRecovery.toFixed(1)} tr` : "—"}
           </div>
           <div className="text-[10px] text-muted-foreground">
             Max: {longestRecovery} trades to peak

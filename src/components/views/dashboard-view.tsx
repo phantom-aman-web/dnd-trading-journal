@@ -40,7 +40,7 @@ import { useDashboardLayout } from "@/lib/dashboard-layout-store";
 import { CustomizeDashboardDialog } from "@/components/dashboard/customize-dashboard-dialog";
 import { FavoriteTradesWidget } from "@/components/dashboard/favorite-trades-widget";
 import { useNav } from "@/lib/nav-store";
-import { formatSignedCents, formatR, formatPct } from "@/lib/money";
+import { formatSignedCents, formatR, formatPct, formatProfitFactor } from "@/lib/money";
 import { PrivacyMask } from "@/components/common/privacy-mask";
 import { cn } from "@/lib/utils";
 import {
@@ -370,7 +370,7 @@ export function DashboardView() {
               />
               <MetricCard
                 label="Net Profit Factor"
-                value={pf != null ? pf.toFixed(2) : "N/A"}
+                value={dash.aggregate.profitFactor != null ? formatProfitFactor(dash.aggregate.profitFactor) : "N/A"}
                 tone={pf != null && pf >= 1 ? "profit" : pf != null ? "loss" : "neutral"}
                 icon={Activity}
                 sub="Net Win / Loss Ratio"
@@ -1234,7 +1234,7 @@ function PerformanceOverview({
         />
         <MetricCard
           label="Net Profit Factor"
-          value={pf != null ? pf.toFixed(2) : "N/A"}
+          value={aggregate.profitFactor != null ? formatProfitFactor(aggregate.profitFactor) : "N/A"}
           tone={pf != null && pf >= 1 ? "profit" : pf != null ? "loss" : "neutral"}
           icon={Activity}
         />
@@ -1486,7 +1486,7 @@ function StrategicBreakdown({
               <div className="text-[11px] text-muted-foreground space-y-0.5 font-mono">
                 <div>Win Rate: {longVsShort?.long?.winRate ? formatPct(longVsShort.long.winRate) : "—"}</div>
                 <div>Avg R: {formatR(longVsShort?.long?.avgR)}</div>
-                <div>PF: {longVsShort?.long?.profitFactor ? Number(longVsShort.long.profitFactor).toFixed(2) : "—"}</div>
+                <div>PF: {formatProfitFactor(longVsShort?.long?.profitFactor)}</div>
               </div>
             </div>
 
@@ -1505,7 +1505,7 @@ function StrategicBreakdown({
               <div className="text-[11px] text-muted-foreground space-y-0.5 font-mono">
                 <div>Win Rate: {longVsShort?.short?.winRate ? formatPct(longVsShort.short.winRate) : "—"}</div>
                 <div>Avg R: {formatR(longVsShort?.short?.avgR)}</div>
-                <div>PF: {longVsShort?.short?.profitFactor ? Number(longVsShort.short.profitFactor).toFixed(2) : "—"}</div>
+                <div>PF: {formatProfitFactor(longVsShort?.short?.profitFactor)}</div>
               </div>
             </div>
           </div>

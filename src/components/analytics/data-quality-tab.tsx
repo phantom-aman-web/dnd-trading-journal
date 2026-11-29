@@ -47,10 +47,10 @@ const ISSUE_METADATA: Record<string, IssueGroupMeta> = {
     actionOutcome: "Specify the initial stop-loss price to unlock exact R-multiples and risk metrics.",
     severity: "high",
   },
-  missing_exit_timestamp: {
-    title: "Missing Exit Timestamps",
-    whyItMatters: "Trade duration, time-in-trade distribution, and session breakdown require verified exit timestamps.",
-    actionOutcome: "Provide the exit timestamp on closed trades to calibrate duration analytics.",
+  missing_timestamp: {
+    title: "Missing Entry / Exit Timestamps",
+    whyItMatters: "Trade duration, time-in-trade distribution, and session breakdown require verified entry and exit timestamps.",
+    actionOutcome: "Provide complete entry and exit timestamps on closed trades to calibrate duration analytics.",
     severity: "high",
   },
   missing_strategy: {

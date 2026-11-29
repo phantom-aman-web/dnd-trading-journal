@@ -2,8 +2,9 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { usePrivacyStore, PRIVACY_MASK } from "@/lib/privacy-store";
+import { CURRENCY_SYMBOLS } from "@/lib/money";
 import { Badge } from "@/components/ui/badge";
-import { Clock, AlertTriangle, ShieldCheck } from "lucide-react";
+import { Clock } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 interface PropChallengeItem {
@@ -15,11 +16,21 @@ interface PropChallengeItem {
   dailyLossLimitPct?: number | null;
   resetTimezone?: string;
   resetHour?: number;
+  account?: { id: string; currency?: string };
+  metrics?: {
+    dailyLossLimitCents?: number | null;
+    todayPnlCents?: number;
+    todayLossCents?: number;
+    remainingDailyLossCents?: number | null;
+    dailyLossUsedPct?: number | null;
+    cycleResetTime?: string;
+  };
 }
 
 interface AccountItem {
   id: string;
   name: string;
+  currency?: string;
   startingBalanceCents: number;
   currentBalanceCents: number;
   dailyLossLimitPct?: number | null;
@@ -45,37 +56,43 @@ export function DailyRiskLimitWidgetContent() {
     },
   });
 
-  // Query today's trades to compute realized daily loss
-  const { data: tradesData } = useQuery<{ trades: any[] }>({
-    queryKey: ["trades-today-loss"],
-    queryFn: async () => {
-      const res = await fetch("/api/trades?limit=50&status=closed");
-      return res.ok ? res.json() : { trades: [] };
-    },
-  });
-
   const challenge = propData?.items?.[0];
   const account = accountsData?.items?.[0];
+  const currencyCode = challenge?.account?.currency || account?.currency || "USD";
+  const currencySymbol = CURRENCY_SYMBOLS[currencyCode] ?? "$";
+
+  // Fallback to authoritative today's realized dashboard P&L when no prop challenge metrics exist
+  const { data: dashToday } = useQuery<{ aggregate?: { netPnlCents?: number } }>({
+    queryKey: ["dashboard-today-loss", account?.id ?? "all"],
+    queryFn: async () => {
+      const qs = account?.id ? `&accountId=${encodeURIComponent(account.id)}` : "";
+      const res = await fetch(`/api/dashboard?preset=today${qs}`);
+      return res.ok ? res.json() : {};
+    },
+    enabled: !challenge?.metrics,
+  });
 
   const startingBalanceCents = challenge?.startingBalanceCents || account?.startingBalanceCents || 10000000;
 
-  // Daily Loss Limit rule:
-  // Prop challenge configured dailyLossLimitCents, or account dailyLossLimitPct (e.g. 5%), default 5%
+  // Daily Loss Limit rule: prefer authoritative prop challenge metrics, else configured account dailyLossLimitPct or 5%
   const dailyLossLimitCents =
+    challenge?.metrics?.dailyLossLimitCents ??
     challenge?.dailyLossLimitCents ??
     (account?.dailyLossLimitPct
       ? Math.round((startingBalanceCents * account.dailyLossLimitPct) / 100)
-      : Math.round(startingBalanceCents * 0.05)); // Default 5% = $5,000 on $100k
+      : Math.round(startingBalanceCents * 0.05));
 
-  // Calculate today's loss from today's trades
-  const todayTrades = tradesData?.trades || [];
-  let todayPnlCents = 0;
-  for (const t of todayTrades) {
-    if (t.netPnlCents) todayPnlCents += t.netPnlCents;
-  }
-  const currentDailyLossCents = todayPnlCents < 0 ? Math.abs(todayPnlCents) : 0;
-  const remainingAllowanceCents = Math.max(0, dailyLossLimitCents - currentDailyLossCents);
-  const consumedPct = Math.min(100, Math.round((currentDailyLossCents / dailyLossLimitCents) * 100));
+  const todayPnlCents = challenge?.metrics?.todayPnlCents ?? (dashToday?.aggregate?.netPnlCents ?? 0);
+  const currentDailyLossCents =
+    challenge?.metrics?.todayLossCents ?? (todayPnlCents < 0 ? Math.abs(todayPnlCents) : 0);
+  const remainingAllowanceCents =
+    challenge?.metrics?.remainingDailyLossCents ?? Math.max(0, dailyLossLimitCents - currentDailyLossCents);
+  const consumedPct =
+    challenge?.metrics?.dailyLossUsedPct != null
+      ? Math.min(100, Math.round(challenge.metrics.dailyLossUsedPct))
+      : dailyLossLimitCents > 0
+        ? Math.min(100, Math.round((currentDailyLossCents / dailyLossLimitCents) * 100))
+        : 0;
 
   // Determine status
   let status: "normal" | "approaching" | "at_risk" | "reached" = "normal";
@@ -96,7 +113,7 @@ export function DailyRiskLimitWidgetContent() {
     statusTone = "text-amber-500 bg-amber-500/10 border-amber-500/20";
   }
 
-  const resetTimeStr = "17:00 NY (21:00 UTC)";
+  const resetTimeStr = challenge?.metrics?.cycleResetTime || "17:00 NY (21:00 UTC)";
 
   return (
     <div className="space-y-2 flex flex-col justify-between h-full">
@@ -117,7 +134,7 @@ export function DailyRiskLimitWidgetContent() {
         </div>
         <div className="text-lg font-bold font-mono text-foreground flex items-baseline gap-1.5">
           <span>
-            {isPrivate ? PRIVACY_MASK : `$${(remainingAllowanceCents / 100).toLocaleString()}`}
+            {isPrivate ? PRIVACY_MASK : `${currencySymbol}${(remainingAllowanceCents / 100).toLocaleString()}`}
           </span>
           <span className={cn("text-xs font-semibold", consumedPct > 70 ? "text-rose-500" : "text-emerald-500")}>
             ({100 - consumedPct}% left)
@@ -137,8 +154,8 @@ export function DailyRiskLimitWidgetContent() {
           />
         </div>
         <div className="flex items-center justify-between text-[10px] text-muted-foreground font-mono">
-          <span>Loss Today: {isPrivate ? PRIVACY_MASK : `$${(currentDailyLossCents / 100).toLocaleString()}`}</span>
-          <span>Daily Cap: {isPrivate ? PRIVACY_MASK : `$${(dailyLossLimitCents / 100).toLocaleString()}`}</span>
+          <span>Loss Today: {isPrivate ? PRIVACY_MASK : `${currencySymbol}${(currentDailyLossCents / 100).toLocaleString()}`}</span>
+          <span>Daily Cap: {isPrivate ? PRIVACY_MASK : `${currencySymbol}${(dailyLossLimitCents / 100).toLocaleString()}`}</span>
         </div>
       </div>
 

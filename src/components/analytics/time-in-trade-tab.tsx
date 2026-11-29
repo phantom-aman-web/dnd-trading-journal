@@ -22,7 +22,7 @@ import {
   Tooltip,
   CartesianGrid,
 } from "recharts";
-import { formatSignedCents } from "@/lib/money";
+import { formatSignedCents, formatProfitFactor } from "@/lib/money";
 import { formatDurationHuman, type TimeInTradeAnalytics } from "@/lib/duration-analytics";
 
 interface TimeInTradeTabProps {
@@ -220,7 +220,7 @@ export function TimeInTradeTab({ data }: TimeInTradeTabProps) {
                       {b.expectancyCents !== null ? formatSignedCents(b.expectancyCents).text : "—"}
                     </td>
                     <td className="px-4 py-2.5 text-right tabular-nums text-foreground">
-                      {b.profitFactor ? parseFloat(b.profitFactor).toFixed(2) : "—"}
+                      {formatProfitFactor(b.profitFactor)}
                     </td>
                   </tr>
                 );

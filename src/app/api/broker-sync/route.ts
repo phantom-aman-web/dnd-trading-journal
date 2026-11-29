@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { ok, bad, toApiError, parseJson } from "@/lib/api";
 import { audit } from "@/lib/audit";
+import { invalidateCache } from "@/lib/server-cache";
 import {
   executeBrokerSync,
   reconcileBrokerTrades,
@@ -126,6 +127,10 @@ export async function POST(req: NextRequest) {
     });
 
     if (report.newImportedTrades > 0) {
+      invalidateCache(`dashboard:${user.id}`);
+      invalidateCache(`analytics:${user.id}`);
+      invalidateCache(`trades:${user.id}`);
+      invalidateCache(`accounts:${user.id}`);
       triggerChallengeRuleAlertsForAccount(user.id, accountId).catch(() => {});
     }
 

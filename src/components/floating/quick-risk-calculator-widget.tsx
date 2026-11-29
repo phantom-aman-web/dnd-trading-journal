@@ -9,8 +9,12 @@ import {
   resolveInstrument,
   unitLabel,
   distanceInUnits,
+  getInstrumentQuoteCurrency,
+  convertCurrency,
+  getInstrumentSizingRules,
   type InstrumentDef,
 } from "@/lib/instrument-catalog";
+import { CURRENCY_SYMBOLS } from "@/lib/money";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -56,9 +60,12 @@ export function QuickRiskCalculatorWidgetContent() {
     return accounts.find((a) => a.id === selectedAccountId);
   }, [accounts, selectedAccountId]);
 
+  const effectiveCurrency = selectedAccount?.currency || "USD";
+  const currencySymbol = CURRENCY_SYMBOLS[effectiveCurrency] ?? "$";
+
   const effectiveBalance = useMemo(() => {
     if (selectedAccount) {
-      return (selectedAccount.currentBalanceCents || selectedAccount.startingBalanceCents) / 100;
+      return (selectedAccount.currentBalanceCents ?? selectedAccount.startingBalanceCents) / 100;
     }
     const val = parseFloat(customBalance);
     return isNaN(val) || val <= 0 ? 10000 : val;
@@ -68,6 +75,8 @@ export function QuickRiskCalculatorWidgetContent() {
     return resolveInstrument(symbol);
   }, [symbol]);
 
+  const quoteCurrency = useMemo(() => getInstrumentQuoteCurrency(instrument), [instrument]);
+  const sizingRules = useMemo(() => getInstrumentSizingRules(instrument), [instrument]);
   const unitsName = unitLabel(instrument.market);
 
   // Price validation
@@ -78,7 +87,7 @@ export function QuickRiskCalculatorWidgetContent() {
   const priceDistance = hasValidPrices ? Math.abs(numEntry - numStop) : 0;
   const stopDistanceInUnits = distanceInUnits(priceDistance, instrument.pipSize);
 
-  // Risk budget
+  // Risk budget in account currency
   const riskBudgetDollars = useMemo(() => {
     if (riskMode === "pct") {
       const pct = parseFloat(riskPct);
@@ -90,39 +99,44 @@ export function QuickRiskCalculatorWidgetContent() {
     }
   }, [riskMode, riskPct, riskCash, effectiveBalance]);
 
-  // Authoritative Position Sizing Calculation
+  // Authoritative Position Sizing Calculation (FX-converted to quote currency before dividing)
   const calculation = useMemo(() => {
     if (!hasValidPrices || !isStopCorrectSide || priceDistance <= 0 || riskBudgetDollars <= 0) {
       return null;
     }
 
-    const riskBudgetCents = riskBudgetDollars * 100;
+    const { converted: riskBudgetQuote, isConversionNeeded } = convertCurrency(
+      riskBudgetDollars,
+      effectiveCurrency,
+      quoteCurrency,
+    );
+    const riskBudgetCents = riskBudgetQuote * 100;
     const centsPerUnit = priceDistance * instrument.pointValueCents;
     if (centsPerUnit <= 0) return null;
 
     const rawLots = riskBudgetCents / centsPerUnit;
 
-    // Conservative floor rounding to prevent over-risking:
-    let roundedLots: number;
-    if (instrument.market === "futures") {
-      roundedLots = Math.floor(rawLots); // Whole contracts
-    } else if (instrument.market === "crypto") {
-      roundedLots = Math.floor(rawLots * 1000) / 1000;
-    } else {
-      roundedLots = Math.floor(rawLots * 100) / 100; // 0.01 lot step
-    }
+    // Conservative floor rounding to instrument-specific quantityStep (handles futures, indices like US30/NAS100, crypto, FX)
+    const step = sizingRules.quantityStep;
+    const factor = Math.pow(10, sizingRules.decimals);
+    const roundedLots = Math.round(Math.floor(rawLots / step) * step * factor) / factor;
 
-    const actualRiskCents = Math.round(priceDistance * roundedLots * instrument.pointValueCents);
-    const actualRiskDollars = actualRiskCents / 100;
+    const actualRiskQuoteCents = Math.round(priceDistance * roundedLots * instrument.pointValueCents);
+    const actualRiskQuoteDollars = actualRiskQuoteCents / 100;
+    const actualRiskDollars = isConversionNeeded
+      ? convertCurrency(actualRiskQuoteDollars, quoteCurrency, effectiveCurrency).converted
+      : actualRiskQuoteDollars;
     const actualRiskPct = effectiveBalance > 0 ? (actualRiskDollars / effectiveBalance) * 100 : 0;
 
     return {
       lots: roundedLots,
+      decimals: sizingRules.decimals,
+      unit: sizingRules.quantityUnit,
       actualRiskDollars,
       actualRiskPct,
       pipDistance: stopDistanceInUnits,
     };
-  }, [hasValidPrices, isStopCorrectSide, priceDistance, riskBudgetDollars, instrument, stopDistanceInUnits, effectiveBalance]);
+  }, [hasValidPrices, isStopCorrectSide, priceDistance, riskBudgetDollars, instrument, stopDistanceInUnits, effectiveBalance, effectiveCurrency, quoteCurrency, sizingRules]);
 
   function handleReset() {
     setEntryPrice("1.08500");
@@ -281,9 +295,9 @@ export function QuickRiskCalculatorWidgetContent() {
               Position Size
             </span>
             <div className="text-base font-extrabold font-mono text-emerald-600 dark:text-emerald-400">
-              {calculation.lots.toFixed(instrument.market === "futures" ? 0 : instrument.market === "crypto" ? 3 : 2)}{" "}
+              {calculation.lots.toFixed(calculation.decimals)}{" "}
               <span className="text-[10px] font-normal text-muted-foreground uppercase">
-                {instrument.market === "futures" ? "contracts" : "lots"}
+                {calculation.unit}
               </span>
             </div>
           </div>
@@ -292,7 +306,7 @@ export function QuickRiskCalculatorWidgetContent() {
             <span>
               Risk:{" "}
               <strong className="text-foreground">
-                {isPrivate ? PRIVACY_MASK : `$${calculation.actualRiskDollars.toFixed(2)}`}
+                {isPrivate ? PRIVACY_MASK : `${currencySymbol}${calculation.actualRiskDollars.toFixed(2)}`}
               </strong>{" "}
               ({calculation.actualRiskPct.toFixed(2)}%)
             </span>

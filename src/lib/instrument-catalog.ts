@@ -1,3 +1,4 @@
+import DecimalJs from "decimal.js";
 /**
  * DnD — Centralized instrument/symbol catalog.
  *
@@ -690,9 +691,15 @@ export function convertCurrency(
   const rates = { ...BENCHMARK_FX_RATES, ...customRates };
   const fromToUsd = rates[from] ?? 1.0;
   const toToUsd = rates[to] ?? 1.0;
-  const rate = fromToUsd / toToUsd;
-  const converted = Math.round(amount * rate * 100) / 100;
-  return { converted, rate, isConversionNeeded: true };
+  const rateDec = new DecimalJs(fromToUsd).div(toToUsd);
+  const converted = Number.isFinite(amount)
+    ? new DecimalJs(amount).times(rateDec).toDecimalPlaces(2, DecimalJs.ROUND_HALF_EVEN).toNumber()
+    : 0;
+  return {
+    converted: converted === 0 ? 0 : converted,
+    rate: rateDec.toNumber(),
+    isConversionNeeded: true,
+  };
 }
 
 /**

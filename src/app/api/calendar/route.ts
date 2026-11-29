@@ -3,6 +3,8 @@ import { db } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { ok, toApiError } from "@/lib/api";
 import { getCached, setCached } from "@/lib/server-cache";
+import { isSyntheticSampleTrade } from "@/lib/prop-firm-engine";
+import { normalizeTradeOutcome } from "@/lib/financial-engine";
 
 interface CalendarDay {
   date: string;
@@ -138,6 +140,13 @@ export async function GET(req: NextRequest) {
   const monthPrefix = `${year}-${String(month).padStart(2, "0")}-`;
   const dayMap = new Map<string, DayAcc>();
   for (const t of trades) {
+    if (isSyntheticSampleTrade(t)) continue;
+    const norm = normalizeTradeOutcome({
+      status: t.status,
+      netPnlCents: t.netPnlCents,
+      isDraft: t.isDraft,
+    });
+    if (norm.status !== "closed" && norm.status !== "partial") continue;
     if (!t.entryTime) continue;
     const key = formatDateInTimezone(new Date(t.entryTime), timezone);
     // Drop trades that fall outside the requested calendar month in the
@@ -182,12 +191,12 @@ export async function GET(req: NextRequest) {
     dayMap.set(key, entry);
   }
 
-  // Average R per day, derive winRate + primarySession, strip the
+  // Round cumulative Net R per day, derive winRate + primarySession, strip the
   // internal sessionTally map from the JSON response.
   const days: CalendarDay[] = [];
   for (const d of dayMap.values()) {
-    if (d.r != null && d.trades > 0) {
-      d.r = +(d.r / d.trades).toFixed(2);
+    if (d.r != null) {
+      d.r = +(d.r).toFixed(2);
     }
     d.winRate = d.trades > 0 ? +(d.wins / d.trades).toFixed(4) : null;
     if (d.sessionTally.size > 0) {

@@ -6,7 +6,7 @@ import { ok, bad, toApiError, parseJson } from "@/lib/api";
 import { invalidateCache, getCached, setCached } from "@/lib/server-cache";
 import {  } from "@/lib/financial-engine";
 import { calculateTradeMetrics } from "@/lib/financial-engine";
-import { toInstrumentEconomics } from "@/lib/instrument-bridge";
+import { toInstrumentEconomics, resolveQuoteToAccountConversion } from "@/lib/instrument-bridge";
 import { resolveInstrumentForServer } from "@/lib/instrument-resolver";
 import {
   evaluateChecklist,
@@ -68,6 +68,8 @@ const TradeCreateSchema = z.object({
   commissionCents: z.number().int().default(0),
   swapCents: z.number().int().default(0),
   slippageCents: z.number().int().default(0),
+  conversionRate: z.number().positive().optional().nullable(),
+  conversionDirection: z.enum(["IDENTITY", "MULTIPLY", "DIVIDE"]).optional().nullable(),
   entryTime: z.string().datetime().optional().nullable(),
   exitTime: z.string().datetime().optional().nullable(),
   tradingTimezone: z.string().default("UTC"),
@@ -404,6 +406,12 @@ export async function POST(req: NextRequest) {
   // for backward compatibility with code paths that haven't migrated yet.
   const accountCurrency = account.currency ?? "USD";
   const instrumentEconomics = toInstrumentEconomics(instrument, accountCurrency);
+  const fxResolution = resolveQuoteToAccountConversion(
+    instrumentEconomics.quoteCurrency,
+    accountCurrency,
+    data.conversionRate,
+    data.conversionDirection,
+  );
   const engineResult = calculateTradeMetrics({
     instrument: instrumentEconomics,
     accountCurrency,
@@ -420,17 +428,25 @@ export async function POST(req: NextRequest) {
     commissionCents: data.commissionCents,
     swapCents: data.swapCents,
     slippageCents: data.slippageCents,
+    conversionRate: fxResolution.conversionRate,
+    conversionDirection: fxResolution.conversionDirection,
   });
-  // Use engine result as authoritative (spec §1).
+  const hasExitFill = data.executions.some((e) => e.kind === "exit");
+  if (hasExitFill && engineResult.pnlAvailability === "UNAVAILABLE") {
+    return bad(
+      `Currency conversion rate required to convert ${instrumentEconomics.quoteCurrency} P&L into account currency ${accountCurrency}.`,
+    );
+  }
+  // Use engine result in account currency as authoritative (spec §1, §28).
   const calc = {
     entryPriceAvg: engineResult.entryPriceAvg,
     exitPriceAvg: engineResult.exitPriceAvg,
     totalQuantity: engineResult.entryQuantity,
-    grossPnlCents: engineResult.grossPnlNativeCents,
-    netPnlCents: engineResult.netPnlNativeCents,
+    grossPnlCents: engineResult.convertedGrossPnlCents ?? 0,
+    netPnlCents: engineResult.convertedNetPnlCents ?? 0,
     actualR: engineResult.actualR,
     plannedRR: engineResult.plannedRR,
-    riskAmountCents: engineResult.plannedRiskAmountCents,
+    riskAmountCents: engineResult.convertedRiskAmountCents ?? engineResult.plannedRiskAmountCents,
     rewardAmountCents: engineResult.plannedRewardAmountCents,
     status: engineResult.outcome === "open" ? "open" : engineResult.status === "closed" ? engineResult.outcome : engineResult.status === "partial" ? engineResult.outcome : "open",
   };
@@ -686,6 +702,7 @@ export async function POST(req: NextRequest) {
   invalidateCache(`dashboard:${user.id}`);
   invalidateCache(`analytics:${user.id}`);
   invalidateCache(`trades:${user.id}`);
+  invalidateCache(`accounts:${user.id}`);
 
   // Attach all uploaded media directly to trade before Telegram queueing
   if (Array.isArray(body.mediaIds) && body.mediaIds.length > 0) {
