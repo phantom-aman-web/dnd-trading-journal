@@ -42,6 +42,7 @@ import { FavoriteTradesWidget } from "@/components/dashboard/favorite-trades-wid
 import { useNav } from "@/lib/nav-store";
 import { formatSignedCents, formatR, formatPct, formatProfitFactor } from "@/lib/money";
 import { PrivacyMask } from "@/components/common/privacy-mask";
+import { usePrivacyStore } from "@/lib/privacy-store";
 import { cn } from "@/lib/utils";
 import {
   Activity,
@@ -216,6 +217,7 @@ export function DashboardView() {
   const [preset, setPreset] = useState<string>("thisMonth");
   const [customizeOpen, setCustomizeOpen] = useState(false);
   const { navigate, params, selectedAccountId } = useNav();
+  const isPrivate = usePrivacyStore((s) => s.isPrivate);
   const accountId = selectedAccountId || params.accountId || undefined;
 
   const widgets = useDashboardLayout((state) => state.widgets);
@@ -356,7 +358,7 @@ export function DashboardView() {
                 icon={Activity}
                 sub={
                   dash.comparison
-                    ? `vs prev: ${formatSignedCents(dash.comparison.pnlChangeCents).text}`
+                    ? `vs prev: ${isPrivate ? "••••••" : formatSignedCents(dash.comparison.pnlChangeCents).text}`
                     : `${dash.aggregate.wins}W · ${dash.aggregate.losses}L`
                 }
                 className="col-span-2 sm:col-span-1 border-primary/20 bg-card shadow-xs"
@@ -403,13 +405,21 @@ export function DashboardView() {
               <div className="flex flex-col gap-0.5 px-2 border-l border-border/50">
                 <span className="text-[11px] font-medium text-muted-foreground">Avg Win</span>
                 <span className="text-sm font-semibold tnum text-profit">
-                  {dash.aggregate.avgWinCents != null ? formatSignedCents(dash.aggregate.avgWinCents).text : "N/A"}
+                  {dash.aggregate.avgWinCents != null ? (
+                    <PrivacyMask value={formatSignedCents(dash.aggregate.avgWinCents).text} />
+                  ) : (
+                    "N/A"
+                  )}
                 </span>
               </div>
               <div className="flex flex-col gap-0.5 px-2 border-l border-border/50">
                 <span className="text-[11px] font-medium text-muted-foreground">Avg Loss</span>
                 <span className="text-sm font-semibold tnum text-loss">
-                  {dash.aggregate.avgLossCents != null ? formatSignedCents(dash.aggregate.avgLossCents).text : "N/A"}
+                  {dash.aggregate.avgLossCents != null ? (
+                    <PrivacyMask value={formatSignedCents(dash.aggregate.avgLossCents).text} />
+                  ) : (
+                    "N/A"
+                  )}
                 </span>
               </div>
               <div className="flex flex-col gap-0.5 px-2 border-l border-border/50">
@@ -579,7 +589,7 @@ export function DashboardView() {
                 value={formatSignedCents(dash?.aggregate.netPnlCents ?? 0).text}
                 sub={
                   dash?.comparison
-                    ? `vs prev: ${formatSignedCents(dash.comparison.pnlChangeCents).text}`
+                    ? `vs prev: ${isPrivate ? "••••••" : formatSignedCents(dash.comparison.pnlChangeCents).text}`
                     : dash?.aggregate
                       ? `${dash.aggregate.closedTrades} closed`
                       : undefined
@@ -858,7 +868,7 @@ function DashboardHeader({
                     : "bg-muted text-muted-foreground border-border",
               )}
             >
-              vs prev: {formatSignedCents(comparison.pnlChangeCents).text}
+              vs prev: <PrivacyMask value={formatSignedCents(comparison.pnlChangeCents).text} />
               {comparison.winRateDelta ? ` (${comparison.winRateDelta.startsWith("-") ? "" : "+"}${comparison.winRateDelta} WR)` : ""}
             </Badge>
           )}
@@ -870,10 +880,11 @@ function DashboardHeader({
               variant="outline"
               size="sm"
               onClick={onOpenCustomize}
+              aria-label="Customize dashboard"
               className="h-8 gap-1.5 text-xs bg-card border-border text-foreground hover:bg-muted/50"
             >
               <SlidersHorizontal className="h-3.5 w-3.5" />
-              <span className="hidden xs:inline">Customize</span>
+              <span className="hidden sm:inline">Customize</span>
             </Button>
           )}
 

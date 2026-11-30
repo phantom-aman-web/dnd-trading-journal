@@ -46,97 +46,102 @@ export async function POST(req: NextRequest) {
   } catch (e) {
     return toApiError(e);
   }
-  await ensureStorage();
+  try {
+    await ensureStorage();
 
-  const [
-    accounts,
-    instruments,
-    strategies,
-    checklists,
-    trades,
-    tags,
-    goals,
-    noTrades,
-    propChallenges,
-    tasks,
-    dictionary,
-    userSettings,
-  ] = await Promise.all([
-    db.tradingAccount.findMany({ where: { userId: user.id } }),
-    db.instrument.findMany({ where: { userId: user.id } }),
-    db.strategy.findMany({
-      where: { userId: user.id },
-      include: { versions: true, experiments: true },
-    }),
-    db.checklistConfig.findMany({
-      where: { userId: user.id },
-      include: { versions: true },
-    }),
-    db.trade.findMany({
-      where: { userId: user.id },
-      include: {
-        executions: true,
-        targets: true,
-        checklistEvaluations: true,
-        media: { include: { annotations: true } },
+    const [
+      accounts,
+      instruments,
+      strategies,
+      checklists,
+      trades,
+      tags,
+      goals,
+      noTrades,
+      propChallenges,
+      tasks,
+      dictionary,
+      userSettings,
+    ] = await Promise.all([
+      db.tradingAccount.findMany({ where: { userId: user.id } }),
+      db.instrument.findMany({ where: { userId: user.id } }),
+      db.strategy.findMany({
+        where: { userId: user.id },
+        include: { versions: true, experiments: true },
+      }),
+      db.checklistConfig.findMany({
+        where: { userId: user.id },
+        include: { versions: true },
+      }),
+      db.trade.findMany({
+        where: { userId: user.id },
+        include: {
+          executions: true,
+          targets: true,
+          checklistEvaluations: true,
+          media: { include: { annotations: true } },
+        },
+      }),
+      db.tag.findMany({ where: { userId: user.id } }),
+      db.goal.findMany({ where: { userId: user.id } }),
+      db.noTradeEntry.findMany({ where: { userId: user.id } }),
+      db.propChallenge.findMany({ where: { userId: user.id } }),
+      db.tradingTask.findMany({ where: { userId: user.id } }),
+      db.strategyDictionaryEntry.findMany({ where: { userId: user.id } }),
+      db.userSettings.findUnique({ where: { userId: user.id } }),
+    ]);
+
+    const data: BackupData = {
+      schemaVersion: "2.0",
+      appName: "AlphaPips",
+      exportedAt: new Date().toISOString(),
+      accounts,
+      instruments,
+      strategies,
+      checklists,
+      trades,
+      tags,
+      goals,
+      noTrades,
+      propChallenges,
+      tasks,
+      dictionary,
+      userSettings: userSettings || undefined,
+    };
+
+    const payload = JSON.stringify(data, null, 2);
+    const buf = Buffer.from(payload, "utf-8");
+    const filename = `alphapips-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    const storedPath = await saveUpload(user.id, filename, buf, "backups", "application/json");
+
+    const counts = {
+      accounts: accounts.length,
+      instruments: instruments.length,
+      strategies: strategies.length,
+      checklists: checklists.length,
+      trades: trades.length,
+      noTrades: noTrades.length,
+      propChallenges: propChallenges.length,
+      tasks: tasks.length,
+      dictionary: dictionary.length,
+    };
+
+    const backup = await db.backup.create({
+      data: {
+        userId: user.id,
+        filename,
+        storedPath,
+        sizeBytes: buf.length,
+        recordCountsJson: JSON.stringify(counts),
       },
-    }),
-    db.tag.findMany({ where: { userId: user.id } }),
-    db.goal.findMany({ where: { userId: user.id } }),
-    db.noTradeEntry.findMany({ where: { userId: user.id } }),
-    db.propChallenge.findMany({ where: { userId: user.id } }),
-    db.tradingTask.findMany({ where: { userId: user.id } }),
-    db.strategyDictionaryEntry.findMany({ where: { userId: user.id } }),
-    db.userSettings.findUnique({ where: { userId: user.id } }),
-  ]);
+    });
 
-  const data: BackupData = {
-    schemaVersion: "2.0",
-    appName: "AlphaPips",
-    exportedAt: new Date().toISOString(),
-    accounts,
-    instruments,
-    strategies,
-    checklists,
-    trades,
-    tags,
-    goals,
-    noTrades,
-    propChallenges,
-    tasks,
-    dictionary,
-    userSettings: userSettings || undefined,
-  };
-
-  const payload = JSON.stringify(data, null, 2);
-  const buf = Buffer.from(payload, "utf-8");
-  const filename = `alphapips-backup-${new Date().toISOString().slice(0, 10)}.json`;
-  const storedPath = await saveUpload(user.id, filename, buf, "backups");
-
-  const counts = {
-    accounts: accounts.length,
-    instruments: instruments.length,
-    strategies: strategies.length,
-    checklists: checklists.length,
-    trades: trades.length,
-    noTrades: noTrades.length,
-    propChallenges: propChallenges.length,
-    tasks: tasks.length,
-    dictionary: dictionary.length,
-  };
-
-  const backup = await db.backup.create({
-    data: {
-      userId: user.id,
-      filename,
-      storedPath,
-      sizeBytes: buf.length,
-      recordCountsJson: JSON.stringify(counts),
-    },
-  });
-
-  await audit("backup.performed", "backup", backup.id, counts);
-  return ok(backup);
+    await audit("backup.performed", "backup", backup.id, counts);
+    return ok(backup);
+  } catch (err: any) {
+    console.error("Failed to create backup:", err);
+    return bad(`Failed to create backup archive: ${err?.message ?? "Internal error"}`);
+  }
 }
 
 // Restore (spec section 90 - atomic transaction with automatic pre-replace snapshot)

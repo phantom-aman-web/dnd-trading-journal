@@ -33,6 +33,14 @@ export function CookieConsent() {
     timestamp,
   } = useConsent();
 
+  const [draftAnalytics, setDraftAnalytics] = useState<boolean>(preferences.analytics);
+
+  useEffect(() => {
+    if (settingsOpen) {
+      setDraftAnalytics(preferences.analytics);
+    }
+  }, [settingsOpen, preferences.analytics]);
+
   // SSR guard: only render after mount (localStorage rehydration).
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
@@ -123,8 +131,8 @@ export function CookieConsent() {
           <ConsentCategory
             label="Analytics"
             description="Anonymous usage statistics to help improve AlphaPips. Currently not in use."
-            checked={preferences.analytics}
-            onCheckedChange={(v) => savePreferences({ analytics: v })}
+            checked={draftAnalytics}
+            onCheckedChange={setDraftAnalytics}
           />
 
           <div className="mt-2 flex items-center justify-between gap-2 border-t border-border pt-4">
@@ -137,7 +145,7 @@ export function CookieConsent() {
               <Button variant="outline" size="sm" onClick={rejectNonEssential}>
                 Reject all
               </Button>
-              <Button size="sm" onClick={() => savePreferences({})}>
+              <Button size="sm" onClick={() => savePreferences({ analytics: draftAnalytics })}>
                 Save preferences
               </Button>
             </div>

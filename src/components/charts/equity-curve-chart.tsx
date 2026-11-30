@@ -3,6 +3,7 @@
 import { ResponsiveContainer, AreaChart, Area, XAxis, YAxis, Tooltip, ReferenceLine } from "recharts";
 import { CHART_TOOLTIP_CONTENT_STYLE, CHART_TOOLTIP_LABEL_STYLE, CHART_TOOLTIP_ITEM_STYLE, CHART_AXIS_TICK_STYLE } from "./chart-theme";
 import { formatCents } from "@/lib/money";
+import { usePrivacyStore } from "@/lib/privacy-store";
 
 interface Point {
   date: string;
@@ -12,6 +13,7 @@ interface Point {
 }
 
 export function EquityCurveChart({ data, startingBalanceCents = 0 }: { data: Point[]; startingBalanceCents?: number }) {
+  const isPrivate = usePrivacyStore((s) => s.isPrivate);
   const chartData = data.map((d) => ({
     label: d.label,
     value: d.cumulativeCents / 100,
@@ -37,14 +39,17 @@ export function EquityCurveChart({ data, startingBalanceCents = 0 }: { data: Poi
             tickLine={false}
             axisLine={false}
             width={60}
-            tickFormatter={(v) => `$${Number(v).toLocaleString(undefined, { maximumFractionDigits: 0 })}`}
+            tickFormatter={(v) => (isPrivate ? "••••" : `$${Number(v).toLocaleString(undefined, { maximumFractionDigits: 0 })}`)}
           />
           <Tooltip
             contentStyle={CHART_TOOLTIP_CONTENT_STYLE}
             labelStyle={CHART_TOOLTIP_LABEL_STYLE}
             itemStyle={CHART_TOOLTIP_ITEM_STYLE}
             cursor={{ stroke: "var(--muted-foreground)", strokeOpacity: 0.3 }}
-            formatter={(value: number) => [`$${Number(value).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, "Equity"]}
+            formatter={(value: number) => [
+              isPrivate ? "••••••" : `$${Number(value).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
+              "Equity",
+            ]}
           />
           <ReferenceLine y={startingBalanceCents / 100} stroke="var(--muted-foreground)" strokeDasharray="3 3" strokeOpacity={0.4} />
           <Area

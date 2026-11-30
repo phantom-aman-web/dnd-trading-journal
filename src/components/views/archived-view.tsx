@@ -140,7 +140,7 @@ export function ArchivedView() {
 
       {/* Tabs */}
       <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
-        <TabsList className="bg-muted/60 p-1 border border-border rounded-lg">
+        <TabsList className="bg-muted/60 p-1 border border-border rounded-lg flex flex-wrap h-auto w-full justify-start gap-1">
           <TabsTrigger value="trades" className="text-xs gap-1.5">
             <TrendingUp className="h-3.5 w-3.5" /> Archived Trades ({filteredTrades.length})
           </TabsTrigger>

@@ -4,6 +4,22 @@
  */
 import { createClient } from "@supabase/supabase-js";
 import crypto from "crypto";
+import fs from "fs/promises";
+import path from "path";
+
+const LOCAL_STORAGE_PREFIX = "local:";
+const LOCAL_STORAGE_ROOT = path.join(process.cwd(), "local-storage");
+
+function isIsolatedLocalMode(): boolean {
+  return process.env.ALPHAPIPS_ISOLATED_TEST_DB === "true";
+}
+
+async function saveLocalUpload(stored: string, data: Buffer): Promise<string> {
+  const fullPath = path.join(LOCAL_STORAGE_ROOT, stored);
+  await fs.mkdir(path.dirname(fullPath), { recursive: true });
+  await fs.writeFile(fullPath, data);
+  return `${LOCAL_STORAGE_PREFIX}${stored}`;
+}
 
 export const ALLOWED_IMAGE_MIMES = ["image/png", "image/jpeg", "image/webp", "image/gif"];
 export const ALLOWED_VIDEO_MIMES = ["video/mp4", "video/webm", "video/quicktime"];
@@ -35,6 +51,10 @@ function getSupabase() {
 }
 
 export async function ensureStorage(): Promise<void> {
+  if (isIsolatedLocalMode()) {
+    await fs.mkdir(LOCAL_STORAGE_ROOT, { recursive: true });
+    return;
+  }
   const supabase = getSupabase();
   const { data: buckets, error: listError } = await supabase.storage.listBuckets();
   if (listError) {
@@ -68,21 +88,40 @@ export async function saveUpload(
   const safeName = filename.replace(/[^a-zA-Z0-9._-]/g, "_");
   const id = crypto.randomUUID();
   const stored = `${userId}/${subdir}/${id}-${safeName}`;
-  
-  const { error } = await getSupabase().storage.from(BUCKET_NAME).upload(stored, data, {
-    contentType,
-    upsert: false
-  });
-  
-  if (error) {
-    throw new Error(`Failed to upload to Supabase: ${error.message}`);
+
+  if (isIsolatedLocalMode()) {
+    return saveLocalUpload(stored, data);
   }
-  
-  return stored;
+
+  try {
+    const { error } = await getSupabase().storage.from(BUCKET_NAME).upload(stored, data, {
+      contentType,
+      upsert: false
+    });
+
+    if (error) {
+      if (subdir === "backups") {
+        return saveLocalUpload(stored, data);
+      }
+      throw new Error(`Failed to upload to Supabase: ${error.message}`);
+    }
+
+    return stored;
+  } catch (err) {
+    if (subdir === "backups") {
+      return saveLocalUpload(stored, data);
+    }
+    throw err;
+  }
 }
 
 export async function deleteStored(stored: string): Promise<void> {
   if (!stored) return;
+  if (stored.startsWith(LOCAL_STORAGE_PREFIX)) {
+    const rel = stored.slice(LOCAL_STORAGE_PREFIX.length);
+    await fs.rm(path.join(LOCAL_STORAGE_ROOT, rel), { force: true });
+    return;
+  }
   const { error } = await getSupabase().storage.from(BUCKET_NAME).remove([stored]);
   if (error) {
     throw new Error(`Failed to delete stored file ${stored}: ${error.message}`);
@@ -91,6 +130,10 @@ export async function deleteStored(stored: string): Promise<void> {
 
 /** Download and return a stored file as a Node.js Buffer. */
 export async function readStored(stored: string): Promise<Buffer> {
+  if (stored.startsWith(LOCAL_STORAGE_PREFIX)) {
+    const rel = stored.slice(LOCAL_STORAGE_PREFIX.length);
+    return fs.readFile(path.join(LOCAL_STORAGE_ROOT, rel));
+  }
   const { data, error } = await getSupabase().storage.from(BUCKET_NAME).download(stored);
   if (error || !data) {
     throw new Error(`Failed to read from storage: ${error?.message ?? "Not found"}`);

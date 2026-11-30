@@ -67,18 +67,18 @@ export function MetricDefinitionsModal({ open, onOpenChange }: MetricDefinitions
 
         {/* Filter & Search Bar */}
         <div className="space-y-3 pt-2">
-          <div className="flex flex-col sm:flex-row items-center gap-3">
-            <div className="relative w-full sm:flex-1">
+          <div className="flex flex-col gap-2.5">
+            <div className="relative w-full">
               <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
               <Input
                 placeholder="Search metrics, formulas, or rules..."
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                className="pl-8 text-xs bg-card"
+                className="pl-8 text-xs bg-card w-full"
               />
             </div>
 
-            <div className="flex flex-wrap items-center gap-1.5 self-start sm:self-auto">
+            <div className="flex flex-wrap items-center gap-1.5">
               {Object.entries(CATEGORY_LABELS).map(([catKey, catLabel]) => (
                 <button
                   key={catKey}

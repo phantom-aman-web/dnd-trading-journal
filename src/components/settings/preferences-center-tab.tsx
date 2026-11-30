@@ -241,7 +241,7 @@ export function PreferencesCenterTab() {
   return (
     <div className="space-y-6">
       {/* Category Navigation Bar */}
-      <div className="flex items-center gap-1.5 overflow-x-auto pb-1 border-b border-border text-xs scroll-thin">
+      <div className="flex flex-wrap items-center gap-1.5 pb-2 border-b border-border text-xs">
         {PREFERENCE_CATEGORIES.map((cat) => {
           const Icon = cat.icon;
           const isSelected = selectedSubSection === cat.id;

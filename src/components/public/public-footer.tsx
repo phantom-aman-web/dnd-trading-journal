@@ -68,7 +68,7 @@ export function PublicFooter() {
   return (
     <footer className="border-t border-white/10 bg-[#060913] text-slate-400">
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-16">
-        <div className="grid grid-cols-2 md:grid-cols-5 gap-10">
+        <div className="grid grid-cols-2 md:grid-cols-6 gap-10">
           {/* Brand Column */}
           <div className="col-span-2">
             <div className="mb-4">

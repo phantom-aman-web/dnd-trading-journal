@@ -753,9 +753,9 @@ export function TradingTodoView() {
           </div>
 
           {/* Status & Priority dropdowns */}
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Select value={selectedStatus} onValueChange={setSelectedStatus}>
-              <SelectTrigger className="h-8 text-xs w-[120px]">
+              <SelectTrigger className="h-8 text-xs flex-1 min-w-[96px] sm:w-[120px] sm:flex-none">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -766,7 +766,7 @@ export function TradingTodoView() {
             </Select>
 
             <Select value={selectedPriority} onValueChange={setSelectedPriority}>
-              <SelectTrigger className="h-8 text-xs w-[120px]">
+              <SelectTrigger className="h-8 text-xs flex-1 min-w-[96px] sm:w-[120px] sm:flex-none">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -779,7 +779,7 @@ export function TradingTodoView() {
             </Select>
 
             <Select value={dueDateFilter} onValueChange={setDueDateFilter}>
-              <SelectTrigger className="h-8 text-xs w-[120px]">
+              <SelectTrigger className="h-8 text-xs flex-1 min-w-[96px] sm:w-[120px] sm:flex-none">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>

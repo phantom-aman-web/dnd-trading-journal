@@ -266,12 +266,18 @@ export function BackupView() {
         headers: { "Content-Type": "application/json" },
       });
       if (!res.ok) {
-        toast.error("Export failed. Please try again.");
+        const errBody = await res.json().catch(() => null);
+        toast.error(errBody?.error ?? "Export failed. Please try again.");
         return;
       }
       const backup = await res.json();
       // Fetch full export data for direct download
       const fullRes = await fetch("/api/exports?format=json&type=all");
+      if (!fullRes.ok) {
+        const errBody = await fullRes.json().catch(() => null);
+        toast.error(errBody?.error ?? "Export download failed. Please try again.");
+        return;
+      }
       const data = await fullRes.json();
       const blob = new Blob([JSON.stringify(data, null, 2)], {
         type: "application/json",
@@ -791,7 +797,7 @@ export function BackupView() {
                     variant="outline"
                     onClick={() => csvInputRef.current?.click()}
                     disabled={csvUploading}
-                    className="border-input text-foreground hover:bg-muted/50 rounded-lg flex items-center gap-2"
+                    className="border-input text-foreground hover:bg-muted/50 rounded-lg flex items-center justify-center gap-2 max-w-full whitespace-normal h-auto py-2.5 text-center"
                   >
                     {csvUploading ? (
                       <Loader2 className="h-4 w-4 animate-spin" />
@@ -816,13 +822,13 @@ export function BackupView() {
 
                   {/* Broker Preset, Server Timezone & Target Account Selectors */}
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-                    <div className="space-y-1">
+                    <div className="space-y-1 min-w-0">
                       <label className="font-medium text-foreground">Broker Preset</label>
                       <Select
                         value={selectedBrokerPreset}
                         onValueChange={handleBrokerPresetChange}
                       >
-                        <SelectTrigger className="h-8 text-xs bg-background">
+                        <SelectTrigger className="h-8 w-full text-xs bg-background overflow-hidden [&>span]:truncate">
                           <SelectValue placeholder="Select broker format..." />
                         </SelectTrigger>
                         <SelectContent>
@@ -836,13 +842,13 @@ export function BackupView() {
                       </Select>
                     </div>
 
-                    <div className="space-y-1">
+                    <div className="space-y-1 min-w-0">
                       <label className="font-medium text-foreground">Broker Timezone</label>
                       <Select
                         value={selectedBrokerTimezoneOffset != null ? String(selectedBrokerTimezoneOffset) : "none"}
                         onValueChange={(val) => setSelectedBrokerTimezoneOffset(val === "none" ? undefined : parseFloat(val))}
                       >
-                        <SelectTrigger className="h-8 text-xs bg-background">
+                        <SelectTrigger className="h-8 w-full text-xs bg-background overflow-hidden [&>span]:truncate">
                           <SelectValue placeholder="Select timezone offset..." />
                         </SelectTrigger>
                         <SelectContent>
@@ -856,13 +862,13 @@ export function BackupView() {
                       </Select>
                     </div>
 
-                    <div className="space-y-1">
+                    <div className="space-y-1 min-w-0">
                       <label className="font-medium text-foreground">Target Account</label>
                       <Select
                         value={selectedCsvAccountId}
                         onValueChange={setSelectedCsvAccountId}
                       >
-                        <SelectTrigger className="h-8 text-xs bg-background">
+                        <SelectTrigger className="h-8 w-full text-xs bg-background overflow-hidden [&>span]:truncate">
                           <SelectValue placeholder="Default Trading Account" />
                         </SelectTrigger>
                         <SelectContent>

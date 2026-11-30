@@ -2,6 +2,7 @@
 
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, Cell } from "recharts";
 import { CHART_TOOLTIP_CONTENT_STYLE, CHART_TOOLTIP_LABEL_STYLE, CHART_TOOLTIP_ITEM_STYLE, CHART_AXIS_TICK_STYLE } from "./chart-theme";
+import { usePrivacyStore } from "@/lib/privacy-store";
 
 interface Point {
   date: string;
@@ -11,6 +12,7 @@ interface Point {
 }
 
 export function DailyPnlChart({ data }: { data: Point[] }) {
+  const isPrivate = usePrivacyStore((s) => s.isPrivate);
   const chartData = data.map((d) => ({
     label: d.label,
     value: d.pnlCents / 100,
@@ -26,7 +28,7 @@ export function DailyPnlChart({ data }: { data: Point[] }) {
             tickLine={false}
             axisLine={false}
             width={60}
-            tickFormatter={(v) => `$${Number(v).toLocaleString(undefined, { maximumFractionDigits: 0 })}`}
+            tickFormatter={(v) => (isPrivate ? "••••" : `$${Number(v).toLocaleString(undefined, { maximumFractionDigits: 0 })}`)}
           />
           <Tooltip
             contentStyle={CHART_TOOLTIP_CONTENT_STYLE}
@@ -34,7 +36,7 @@ export function DailyPnlChart({ data }: { data: Point[] }) {
             itemStyle={CHART_TOOLTIP_ITEM_STYLE}
             cursor={{ fill: "var(--muted)", fillOpacity: 0.3 }}
             formatter={(value: number, _name: any, ctx: any) => [
-              `${value >= 0 ? "+" : ""}$${Number(value).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
+              isPrivate ? "••••••" : `${value >= 0 ? "+" : ""}$${Number(value).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
               `P&L (${ctx?.payload?.count ?? 0} trade${ctx?.payload?.count === 1 ? "" : "s"})`,
             ]}
           />

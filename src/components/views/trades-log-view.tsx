@@ -1,6 +1,6 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, keepPreviousData } from "@tanstack/react-query";
 import { useMemo, useState, useEffect } from "react";
 import { useNav } from "@/lib/nav-store";
 import { useAuth } from "@/lib/auth-store";
@@ -346,6 +346,7 @@ export function TradesLogView() {
         sortBy,
         sortDir,
       }),
+    placeholderData: keepPreviousData,
   });
 
   const { data: noTradesData, isLoading: noTradesLoading } = useQuery({
@@ -414,8 +415,9 @@ export function TradesLogView() {
           timestamp: new Date(o.date || o.createdAt || 0).getTime(),
         });
       });
+      return list.sort((a, b) => b.timestamp - a.timestamp);
     }
-    return list.sort((a, b) => b.timestamp - a.timestamp);
+    return list;
   }, [trades, observations, entryTab, isFavorite]);
 
   const effectiveTotal =
@@ -427,12 +429,12 @@ export function TradesLogView() {
 
   const totalPages: number = Math.max(1, Math.ceil(effectiveTotal / pageSize));
 
-  // Auto-correct page if current page exceeds total pages
+  // Auto-correct page ONLY once settled data confirms page exceeds total pages
   useEffect(() => {
-    if (page > totalPages && totalPages >= 1) {
+    if (!tradesLoading && !tradesFetching && tradesData && page > totalPages && totalPages >= 1) {
       setPage(totalPages);
     }
-  }, [page, totalPages]);
+  }, [page, totalPages, tradesLoading, tradesFetching, tradesData]);
 
   const accounts: { id: string; name: string; broker?: string | null; accountType?: string | null; currency?: string }[] = useMemo(() => {
     if (Array.isArray(accountsData)) return accountsData;
@@ -1084,7 +1086,7 @@ export function TradesLogView() {
         )
       ) : (
         <div className="space-y-4">
-          <div className="bg-card rounded-xl border border-border shadow-sm overflow-hidden">
+          <div className="bg-card rounded-xl border border-border shadow-sm overflow-hidden min-w-0 w-full">
             {/* Mobile Card List */}
             <div className="sm:hidden divide-y divide-border">
               {allEntries.map((entry) => {

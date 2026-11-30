@@ -442,7 +442,7 @@ function SinglePanelContainer({
       </div>
 
       {/* Panel Scrollable Content with Container Query Scope */}
-      <div className="workspace-panel-scroll flex-1 overflow-y-auto overflow-x-auto min-w-0 @container">
+      <div className="workspace-panel-scroll flex-1 overflow-y-auto overflow-x-hidden min-w-0 @container">
         <PanelContentRenderer panel={panel} />
       </div>
     </div>

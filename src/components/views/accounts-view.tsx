@@ -233,7 +233,7 @@ export function AccountsView() {
     return (
       <div className="p-4 md:p-6 space-y-4 max-w-6xl">
         <Skeleton className="h-10 w-48" />
-        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
           {Array.from({ length: 3 }).map((_, i) => (
             <Skeleton key={i} className="h-56 rounded-xl" />
           ))}
@@ -420,7 +420,7 @@ export function AccountsView() {
         </div>
       ) : (
         /* Account cards grid */
-        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
           {displayedAccounts.map((a) => {
             const stats = statsByAccount.get(a.id);
             const tradesCount = stats?.count ?? 0;
@@ -467,7 +467,7 @@ export function AccountsView() {
               <div
                 key={a.id}
                 className={cn(
-                  "bg-card rounded-xl border p-5 shadow-sm flex flex-col gap-3 transition-colors",
+                  "bg-card rounded-xl border p-5 shadow-sm flex flex-col gap-3 transition-colors min-w-0",
                   isDailyLossBreached || isDDBreached
                     ? "border-rose-500/40 bg-rose-500/[0.02]"
                     : isDailyLossWarning || isDDWarning
@@ -698,7 +698,7 @@ export function AccountsView() {
 
       {/* Performance detail section */}
       {accounts.length > 0 && (
-        <div className="bg-card rounded-xl border border-border shadow-sm p-5">
+        <div className="bg-card rounded-xl border border-border shadow-sm p-5 min-w-0 overflow-hidden">
           <h2 className="font-semibold text-foreground mb-3">Performance Detail</h2>
           <div className="overflow-x-auto">
             <table className="w-full text-sm">

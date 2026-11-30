@@ -108,11 +108,15 @@ export function TopBar({ onOpenMobileNav, onOpenShortcuts }: TopBarProps) {
         </SelectTrigger>
         <SelectContent>
           <SelectItem value="all">All Accounts ({accounts.length})</SelectItem>
-          {accounts.map((a: any, idx: number) => (
-            <SelectItem key={a.id} value={a.id}>
-              {maskAccountName(a.name, isPrivate, idx + 1)} ({isPrivate ? "••••••" : `$${((a.startingBalanceCents ?? 0) / 100).toLocaleString()}`})
-            </SelectItem>
-          ))}
+          {accounts.map((a: any, idx: number) => {
+            const bal = a.currentBalanceCents ?? a.startingBalanceCents ?? 0;
+            const sym = a.currency === "EUR" ? "€" : a.currency === "GBP" ? "£" : "$";
+            return (
+              <SelectItem key={a.id} value={a.id}>
+                {maskAccountName(a.name, isPrivate, idx + 1)} ({isPrivate ? "••••••" : `${sym}${(bal / 100).toLocaleString(undefined, { minimumFractionDigits: bal % 100 === 0 ? 0 : 2, maximumFractionDigits: 2 })}`})
+              </SelectItem>
+            );
+          })}
         </SelectContent>
       </Select>
 
@@ -230,7 +234,7 @@ export function TopBar({ onOpenMobileNav, onOpenShortcuts }: TopBarProps) {
                 <Palette className="h-4 w-4 mr-2 text-muted-foreground" />
                 <span className="flex-1">Themes</span>
                 <span className="text-[10px] font-mono text-muted-foreground capitalize mr-1">
-                  {theme === "nordic" ? "Nordic" : theme === "terminal" ? "Terminal" : "Institutional"}
+                  {theme === "nordic" ? "Nordic" : theme === "terminal" ? "Terminal" : "Slate Contrast"}
                 </span>
               </DropdownMenuSubTrigger>
               <DropdownMenuSubContent className="w-56 p-1">
