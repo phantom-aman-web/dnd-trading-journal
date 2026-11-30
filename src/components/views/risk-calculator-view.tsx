@@ -32,6 +32,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import {
+  BENCHMARK_FX_METADATA,
   INSTRUMENT_CATALOG,
   resolveInstrument,
   unitLabel,
@@ -41,7 +42,7 @@ import {
   convertCurrency,
   type InstrumentDef,
 } from "@/lib/instrument-catalog";
-import { buildCustomFxRates } from "@/lib/instrument-bridge";
+import { assessInstrumentEconomics, buildCustomFxRates } from "@/lib/instrument-bridge";
 import { CURRENCY_SYMBOLS, formatSignedCents } from "@/lib/money";
 import { useNav } from "@/lib/nav-store";
 import { cn } from "@/lib/utils";
@@ -163,6 +164,11 @@ export function RiskCalculatorView() {
     return resolveInstrument(symbol);
   }, [symbol]);
 
+  const economicsAssessment = useMemo(() => {
+    return assessInstrumentEconomics(instrument);
+  }, [instrument]);
+  const isEconomicsUnverified = economicsAssessment.isEstimatedDefault || economicsAssessment.isUnresolved;
+
   const sizingRules = useMemo(() => {
     return getInstrumentSizingRules(instrument);
   }, [instrument]);
@@ -212,7 +218,7 @@ export function RiskCalculatorView() {
 
   // Financial Sizing calculation (Authoritative: priceDistance * quantity * pointValueCents)
   const calculation = useMemo(() => {
-    if (!hasValidPrices || !isStopCorrectSide || priceDistance <= 0 || riskBudgetAccount <= 0) {
+    if (isEconomicsUnverified || !hasValidPrices || !isStopCorrectSide || priceDistance <= 0 || riskBudgetAccount <= 0) {
       return null;
     }
 
@@ -981,6 +987,15 @@ export function RiskCalculatorView() {
               </div>
             </div>
 
+            {isEconomicsUnverified && (
+              <div className="flex items-start gap-2 p-3 rounded-lg bg-warning/10 border border-warning/30 text-xs text-warning-foreground">
+                <AlertTriangle className="h-4 w-4 shrink-0 text-warning mt-0.5" />
+                <span>
+                  Unverified custom symbol (<strong>{instrument.symbol || "EMPTY"}</strong>) defaults to $1/point USD. Position sizing is disabled until verified instrument specs are configured.
+                </span>
+              </div>
+            )}
+
             {calculation ? (
               <div className="space-y-5">
                 {/* Hero Position Size Display */}
@@ -1020,7 +1035,7 @@ export function RiskCalculatorView() {
                     </div>
                     <p className="text-[11px] leading-relaxed">
                       Account currency <strong>{effectiveCurrency}</strong> → Quote currency <strong>{quoteCurrency}</strong> @ rate <strong>{calculation.fxRate.toFixed(4)}</strong>.
-                      Rates are estimated via static reference benchmarks, not live broker quotes.
+                      Rates are estimated via static reference benchmarks ({BENCHMARK_FX_METADATA.effectiveDate}), not live broker quotes.
                     </p>
                     <div className="pt-1 flex items-center gap-2">
                       <span className="text-[11px] text-muted-foreground">Override rate:</span>

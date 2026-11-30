@@ -12,6 +12,7 @@ import {
 } from "./financial-engine";
 import {
   INSTRUMENT_CATALOG,
+  BENCHMARK_FX_METADATA,
   BENCHMARK_FX_RATES,
   resolveInstrument,
   getInstrumentQuoteCurrency,
@@ -24,7 +25,17 @@ import {
   resolveQuoteToAccountConversion,
   buildCustomFxRates,
   estimateCloseExitPreview,
+  assessInstrumentEconomics,
+  shouldTrustEconomicsForFinalizedMetrics,
+  buildTradeProvenanceRecord,
+  hasUnverifiedEconomics,
+  derivePersistedTradeStatus,
+  resolveBrokerReportedPnl,
+  parseTradeProvenance,
 } from "./instrument-bridge";
+import { evaluatePropChallenge, isRealizedChallengeTrade } from "./prop-firm-engine";
+import { evaluatePropLifecycle, parsePropLifecycleMetadata } from "./prop-lifecycle-engine";
+import { computePointValueFromDb } from "./instrument-resolver";
 import { METRIC_DEFINITIONS } from "./metric-definitions";
 import { toCents, formatSignedCents, formatWinRate, formatProfitFactor } from "./money";
 import { getCached, invalidateCache, setCached } from "./server-cache";
@@ -1100,7 +1111,7 @@ describe("Independent Ground-Truth Financial Oracle Suite", () => {
     expect(usdjpyPreview.estimatedPnlCents).toBe(usdjpyEngine.convertedGrossPnlCents!);
     expect(usdjpyPreview.estimatedR).toBeCloseTo(usdjpyPreview.estimatedPnlCents / 66_700, 6);
 
-    // EURGBP Short preview in EUR account (respects EUR symbol and GBP->EUR rate)
+    // EURGBP Short preview in EUR account (respects EUR symbol, GBP->EUR rate, AND fees/commissions/swap/slippage)
     const eurgbpPreview = estimateCloseExitPreview({
       direction: "short",
       entryPrice: "0.85500",
@@ -1109,6 +1120,10 @@ describe("Independent Ground-Truth Financial Oracle Suite", () => {
       instrumentSymbol: "EURGBP",
       accountCurrency: "EUR",
       plannedRiskAmountCents: 50_000,
+      feesCents: 500,
+      commissionCents: 700,
+      swapCents: 200,
+      slippageCents: 100,
     });
     const eurgbpEcon = toInstrumentEconomics(resolveInstrument("EURGBP"), "EUR");
     const eurgbpFx = resolveQuoteToAccountConversion(eurgbpEcon.quoteCurrency, "EUR");
@@ -1123,10 +1138,10 @@ describe("Independent Ground-Truth Financial Oracle Suite", () => {
         { kind: "entry", price: "0.85500", quantity: "1.00" },
         { kind: "exit", price: "0.85000", quantity: "1.00" },
       ],
-      feesCents: 0,
-      commissionCents: 0,
-      swapCents: 0,
-      slippageCents: 0,
+      feesCents: 500,
+      commissionCents: 700,
+      swapCents: 200,
+      slippageCents: 100,
       conversionRate: eurgbpFx.conversionRate,
       conversionDirection: eurgbpFx.conversionDirection,
     });
@@ -1134,7 +1149,7 @@ describe("Independent Ground-Truth Financial Oracle Suite", () => {
     expect(eurgbpPreview.accountCurrency).toBe("EUR");
     expect(eurgbpPreview.conversionApplied).toBe(true);
     expect(eurgbpPreview.estimatedNativePnlCents).toBe(50_000);
-    expect(eurgbpPreview.estimatedPnlCents).toBe(eurgbpEngine.convertedGrossPnlCents!);
+    expect(eurgbpPreview.estimatedPnlCents).toBe(eurgbpEngine.convertedNetPnlCents!);
     expect(formatSignedCents(eurgbpPreview.estimatedPnlCents, eurgbpPreview.accountCurrency).text).toMatch(/^\+ €/);
 
     // Invalid / non-positive exit quantity safely returns 0 without NaN
@@ -1184,6 +1199,22 @@ describe("Independent Ground-Truth Financial Oracle Suite", () => {
     expect(convertCurrency(500, "GBP", "USD", gbpUsdRates).converted).toBe(640);
     expect(convertCurrency(640, "USD", "GBP", gbpUsdRates).converted).toBe(500);
 
+    // EUR -> JPY (both directions), EUR -> USD (both directions), and non-USD+non-USD AUD -> CHF
+    const eurJpyRates = buildCustomFxRates("EUR", "JPY", "166.5");
+    expect(eurJpyRates).toBeDefined();
+    expect(convertCurrency(200, "EUR", "JPY", eurJpyRates).converted).toBe(33300);
+    expect(convertCurrency(33300, "JPY", "EUR", eurJpyRates).converted).toBe(200);
+
+    const eurUsdRates = buildCustomFxRates("EUR", "USD", "1.12");
+    expect(eurUsdRates).toBeDefined();
+    expect(convertCurrency(500, "EUR", "USD", eurUsdRates).converted).toBe(560);
+    expect(convertCurrency(560, "USD", "EUR", eurUsdRates).converted).toBe(500);
+
+    const audChfRates = buildCustomFxRates("AUD", "CHF", "0.58");
+    expect(audChfRates).toBeDefined();
+    expect(convertCurrency(1000, "AUD", "CHF", audChfRates).converted).toBe(580);
+    expect(convertCurrency(580, "CHF", "AUD", audChfRates).converted).toBe(1000);
+
     // Invalid / zero / negative / non-finite / same-currency overrides cleanly fall back to undefined
     expect(buildCustomFxRates("USD", "JPY", "")).toBeUndefined();
     expect(buildCustomFxRates("USD", "JPY", "   ")).toBeUndefined();
@@ -1192,5 +1223,502 @@ describe("Independent Ground-Truth Financial Oracle Suite", () => {
     expect(buildCustomFxRates("USD", "JPY", "NaN")).toBeUndefined();
     expect(buildCustomFxRates("USD", "JPY", Infinity)).toBeUndefined();
     expect(buildCustomFxRates("USD", "USD", "1.5")).toBeUndefined();
+  });
+
+  test("REGRESSION-INSTRUMENT-ECONOMICS-PROVENANCE: Custom/DB/Catalog trust classification, invalid contractSize, and static FX provenance", () => {
+    // 1. Unsupported custom symbol falls back to $1/pt USD, but MUST be flagged as estimated_default (NOT verified)
+    const unknownSym = resolveInstrument("HK50_TEST");
+    const unknownAssess = assessInstrumentEconomics(unknownSym, "custom");
+    expect(unknownSym.pointValueCents).toBe(100);
+    expect(unknownAssess.status).toBe("estimated_default");
+    expect(unknownAssess.isVerified).toBe(false);
+    expect(unknownAssess.isEstimatedDefault).toBe(true);
+
+    // 2. Empty symbol is unresolved
+    const emptyAssess = assessInstrumentEconomics(makeCustomInstrument(""), "custom");
+    expect(emptyAssess.status).toBe("unresolved");
+    expect(emptyAssess.isUnresolved).toBe(true);
+
+    // 3. Catalog symbol is verified_catalog
+    const catalogAssess = assessInstrumentEconomics(resolveInstrument("EURUSD"), "catalog");
+    expect(catalogAssess.status).toBe("verified_catalog");
+    expect(catalogAssess.isVerified).toBe(true);
+
+    // 4. Broker-specific DB CFD contractSize (e.g. DAX futures/CFD at €25/point) uses Decimal ROUND_HALF_EVEN & preserves EUR quoteCurrency
+    expect(computePointValueFromDb("25")).toBe(2500);
+    expect(computePointValueFromDb("1.005")).toBe(100); // 100.5 -> half-even 100
+    expect(computePointValueFromDb("1.015")).toBe(102); // 101.5 -> half-even 102
+    expect(computePointValueFromDb("0")).toBe(100);
+    expect(computePointValueFromDb("-5")).toBe(100);
+    expect(computePointValueFromDb("not-a-number")).toBe(100);
+
+    const brokerDaxDef = {
+      ...makeCustomInstrument("DAX40_BROKER"),
+      market: "indices" as const,
+      contractSize: "25",
+      pointValueCents: computePointValueFromDb("25"),
+      quoteCurrency: "EUR",
+    };
+    const dbValidAssess = assessInstrumentEconomics(brokerDaxDef, "db");
+    expect(dbValidAssess.status).toBe("user_configured");
+    expect(dbValidAssess.isVerified).toBe(false);
+    expect(dbValidAssess.isUnresolved).toBe(false);
+
+    // Incomplete DB row (missing quoteCurrency or invalid contractSize <= 0) is flagged unresolved
+    const dbInvalidAssess = assessInstrumentEconomics(
+      { ...brokerDaxDef, contractSize: "0", quoteCurrency: "" },
+      "db",
+    );
+    expect(dbInvalidAssess.status).toBe("unresolved");
+    expect(dbInvalidAssess.isUnresolved).toBe(true);
+
+    // 5. Historical user-entered trade calculations remain intact even on custom/broker overrides
+    const daxEcon = toInstrumentEconomics(brokerDaxDef, "USD");
+    expect(daxEcon.quoteCurrency).toBe("EUR");
+    const eurUsdFx = resolveQuoteToAccountConversion("EUR", "USD");
+    expect(eurUsdFx.rateSource).toBe("benchmark");
+    expect(eurUsdFx.rateEffectiveDate).toBe(BENCHMARK_FX_METADATA.effectiveDate);
+    expect(eurUsdFx.isLiveBrokerFeed).toBe(false);
+
+    const histMetrics = calculateTradeMetrics({
+      instrument: daxEcon,
+      accountCurrency: "USD",
+      direction: "long",
+      plannedEntryPrice: "19000",
+      plannedStopPrice: "18980",
+      plannedTargetPrice: "19040",
+      fills: [
+        { kind: "entry", price: "19000", quantity: "1" },
+        { kind: "exit", price: "19010", quantity: "1" },
+      ],
+      feesCents: 0,
+      commissionCents: 0,
+      swapCents: 0,
+      slippageCents: 0,
+      conversionRate: eurUsdFx.conversionRate,
+      conversionDirection: eurUsdFx.conversionDirection,
+    });
+    // 10 pts * 1 * 2500 EUR cents = 25,000 EUR cents (€250) * 1.085 = 27,125 USD cents ($271.25)
+    expect(histMetrics.grossPnlNativeCents).toBe(25_000);
+    expect(histMetrics.convertedNetPnlCents).toBe(27_125);
+
+    // 6. Explicit execution FX takes precedence and has null benchmark effectiveDate
+    const explicitFx = resolveQuoteToAccountConversion("EUR", "USD", 1.1);
+    expect(explicitFx.rateSource).toBe("explicit");
+    expect(explicitFx.rateEffectiveDate).toBeNull();
+    expect(explicitFx.conversionRate).toBe(1.1);
+
+    const idFx = resolveQuoteToAccountConversion("USD", "USD");
+    expect(idFx.rateSource).toBe("identity");
+    expect(idFx.rateEffectiveDate).toBeNull();
+
+    const unavailFx = resolveQuoteToAccountConversion("ZAR", "USD");
+    expect(unavailFx.rateSource).toBe("unavailable");
+    expect(unavailFx.conversionRate).toBeNull();
+
+    // 7. Trust boundary enforcement helpers
+    expect(shouldTrustEconomicsForFinalizedMetrics("verified_catalog")).toBe(true);
+    expect(shouldTrustEconomicsForFinalizedMetrics("user_configured")).toBe(true);
+    expect(shouldTrustEconomicsForFinalizedMetrics("broker_imported")).toBe(true);
+    expect(shouldTrustEconomicsForFinalizedMetrics("estimated_default")).toBe(false);
+    expect(shouldTrustEconomicsForFinalizedMetrics("unresolved")).toBe(false);
+
+    const estProv = buildTradeProvenanceRecord({
+      economicsStatus: "estimated_default",
+      instrumentSource: "custom",
+      quoteCurrency: "USD",
+      pointValueCents: 100,
+      fxResolution: idFx,
+    });
+    expect(estProv.isEstimatedOrUnresolved).toBe(true);
+    expect(hasUnverifiedEconomics({ setupJson: JSON.stringify({ _economicsProvenance: estProv }) })).toBe(true);
+
+    // Broker-reported cash P&L promotes provenance to broker_imported and keeps trade trusted
+    const brokerProv = buildTradeProvenanceRecord({
+      economicsStatus: "estimated_default",
+      instrumentSource: "custom",
+      quoteCurrency: "USD",
+      pointValueCents: 100,
+      fxResolution: eurUsdFx,
+      hasBrokerReportedPnl: true,
+    });
+    expect(brokerProv.economicsStatus).toBe("broker_imported");
+    expect(brokerProv.instrumentSource).toBe("broker");
+    expect(brokerProv.fxRateEffectiveDate).toBe(BENCHMARK_FX_METADATA.effectiveDate);
+    expect(hasUnverifiedEconomics({ setupJson: JSON.stringify({ _economicsProvenance: brokerProv }) })).toBe(false);
+    expect(hasUnverifiedEconomics({ setupJson: "invalid-json" })).toBe(false);
+    expect(hasUnverifiedEconomics({ setupJson: null })).toBe(false);
+
+    // CloseTradeModal preview flags unverified custom symbols and static benchmark FX effective date
+    const unverifiedPreview = estimateCloseExitPreview({
+      direction: "long",
+      entryPrice: "100",
+      exitPrice: "110",
+      quantity: "1",
+      instrumentSymbol: "HK50_UNLISTED",
+      accountCurrency: "USD",
+    });
+    expect(unverifiedPreview.isUnverifiedEconomics).toBe(true);
+    expect(unverifiedPreview.economicsStatus).toBe("estimated_default");
+
+    const benchmarkPreview = estimateCloseExitPreview({
+      direction: "short",
+      entryPrice: "0.85500",
+      exitPrice: "0.85000",
+      quantity: "1",
+      instrumentSymbol: "EURGBP",
+      accountCurrency: "EUR",
+    });
+    expect(benchmarkPreview.isUnverifiedEconomics).toBe(false);
+    expect(benchmarkPreview.fxRateSource).toBe("benchmark");
+    expect(benchmarkPreview.fxRateEffectiveDate).toBe(BENCHMARK_FX_METADATA.effectiveDate);
+    expect(benchmarkPreview.isLiveBrokerFeed).toBe(false);
+  });
+
+  test("REGRESSION-LIFECYCLE-VS-FINANCIAL-INTEGRITY: Closed, partial, and cancelled trades retain true lifecycle status independently of financial trust", () => {
+    // 1. Genuinely open trade with verified economics
+    expect(
+      derivePersistedTradeStatus({
+        engineStatus: "open",
+        engineOutcome: "open",
+        economicsTrusted: true,
+      }),
+    ).toBe("open");
+
+    // 2. Genuinely closed trade with verified economics
+    expect(
+      derivePersistedTradeStatus({
+        engineStatus: "closed",
+        engineOutcome: "win",
+        economicsTrusted: true,
+      }),
+    ).toBe("win");
+
+    // 3. Genuinely closed trade with estimated economics -> MUST stay "closed" (NOT "open")
+    expect(
+      derivePersistedTradeStatus({
+        engineStatus: "closed",
+        engineOutcome: "win",
+        economicsTrusted: false,
+      }),
+    ).toBe("closed");
+
+    // 4. Genuinely closed trade with unresolved economics -> MUST stay "closed" (NOT "open")
+    expect(
+      derivePersistedTradeStatus({
+        engineStatus: "closed",
+        engineOutcome: "loss",
+        economicsTrusted: false,
+      }),
+    ).toBe("closed");
+
+    // 5. Partial-exit trade with unresolved economics -> MUST stay "partial" (NOT "open")
+    expect(
+      derivePersistedTradeStatus({
+        engineStatus: "partial",
+        engineOutcome: "partial_win",
+        economicsTrusted: false,
+      }),
+    ).toBe("partial");
+
+    // 6. Cancelled trade -> MUST stay "cancelled" regardless of economics trust
+    expect(
+      derivePersistedTradeStatus({
+        requestedStatus: "cancelled",
+        engineStatus: "closed",
+        engineOutcome: "win",
+        economicsTrusted: false,
+      }),
+    ).toBe("cancelled");
+
+    const idFx = resolveQuoteToAccountConversion("USD", "USD");
+    const estProv = buildTradeProvenanceRecord({
+      economicsStatus: "estimated_default",
+      instrumentSource: "custom",
+      quoteCurrency: "USD",
+      pointValueCents: 100,
+      fxResolution: idFx,
+    });
+    const unresProv = buildTradeProvenanceRecord({
+      economicsStatus: "unresolved",
+      instrumentSource: "db",
+      quoteCurrency: "USD",
+      pointValueCents: 0,
+      fxResolution: idFx,
+    });
+    const verProv = buildTradeProvenanceRecord({
+      economicsStatus: "verified_catalog",
+      instrumentSource: "catalog",
+      quoteCurrency: "USD",
+      pointValueCents: 10000,
+      fxResolution: idFx,
+    });
+
+    const tOpenVerified = {
+      id: "t-open-ver",
+      status: "open",
+      netPnlCents: 0,
+      entryTime: "2026-11-20T10:00:00Z",
+      exitTime: null,
+      setupJson: JSON.stringify({ _economicsProvenance: verProv }),
+    };
+    const tClosedVerified = {
+      id: "t-closed-ver",
+      status: "win",
+      netPnlCents: 50000,
+      entryTime: "2026-11-20T10:00:00Z",
+      exitTime: "2026-11-20T12:00:00Z",
+      setupJson: JSON.stringify({ _economicsProvenance: verProv }),
+    };
+    const tClosedEstimated = {
+      id: "t-closed-est",
+      status: "closed",
+      netPnlCents: 0,
+      entryTime: "2026-11-20T11:00:00Z",
+      exitTime: "2026-11-20T13:00:00Z",
+      setupJson: JSON.stringify({ _economicsProvenance: estProv }),
+    };
+    const tClosedUnresolved = {
+      id: "t-closed-unres",
+      status: "closed",
+      netPnlCents: 0,
+      entryTime: "2026-11-20T11:30:00Z",
+      exitTime: "2026-11-20T13:30:00Z",
+      setupJson: JSON.stringify({ _economicsProvenance: unresProv }),
+    };
+    const tPartialUnresolved = {
+      id: "t-partial-unres",
+      status: "partial",
+      netPnlCents: 0,
+      entryTime: "2026-11-20T12:00:00Z",
+      exitTime: "2026-11-20T14:00:00Z",
+      setupJson: JSON.stringify({ _economicsProvenance: unresProv }),
+    };
+    const tCancelled = {
+      id: "t-cancelled",
+      status: "cancelled",
+      netPnlCents: 0,
+      entryTime: "2026-11-20T12:30:00Z",
+      exitTime: null,
+      setupJson: null,
+    };
+
+    // Lifecycle normalization preserves closed / partial / cancelled / open
+    expect(normalizeTradeOutcome(tOpenVerified).status).toBe("open");
+    expect(normalizeTradeOutcome(tClosedVerified).status).toBe("closed");
+    expect(normalizeTradeOutcome(tClosedEstimated).status).toBe("closed");
+    expect(normalizeTradeOutcome(tClosedUnresolved).status).toBe("closed");
+    expect(normalizeTradeOutcome(tPartialUnresolved).status).toBe("partial");
+    expect(normalizeTradeOutcome(tCancelled).status).toBe("cancelled");
+
+    // Financial eligibility excludes unverified, open, and cancelled trades
+    expect(isRealizedChallengeTrade(tOpenVerified)).toBe(false);
+    expect(isRealizedChallengeTrade(tClosedVerified)).toBe(true);
+    expect(isRealizedChallengeTrade(tClosedEstimated)).toBe(false);
+    expect(isRealizedChallengeTrade(tClosedUnresolved)).toBe(false);
+    expect(isRealizedChallengeTrade(tPartialUnresolved)).toBe(false);
+    expect(isRealizedChallengeTrade(tCancelled)).toBe(false);
+
+    const allFixtures = [
+      tOpenVerified,
+      tClosedVerified,
+      tClosedEstimated,
+      tClosedUnresolved,
+      tPartialUnresolved,
+      tCancelled,
+    ];
+    const challengeMetrics = evaluatePropChallenge(
+      {
+        startingBalanceCents: 10_000_000,
+        profitTargetCents: 1_000_000,
+        maxDrawdownCents: 1_000_000,
+        startDate: "2026-11-01T00:00:00Z",
+      },
+      allFixtures,
+      new Date("2026-11-25T00:00:00Z"),
+    );
+    expect(challengeMetrics.tradeCount).toBe(1);
+    expect(challengeMetrics.winCount).toBe(1);
+    expect(challengeMetrics.breakevenCount).toBe(0);
+    expect(challengeMetrics.netProfitCents).toBe(50000);
+    expect(challengeMetrics.currentBalanceCents).toBe(10_050_000);
+
+    const lifecycleMeta = parsePropLifecycleMetadata(null, null, {
+      startingBalanceCents: 10_000_000,
+      propFirm: "FTMO",
+      stage: "phase_1",
+      status: "active",
+      profitTargetCents: 1_000_000,
+      maxDrawdownCents: 1_000_000,
+      startDate: "2026-11-01T00:00:00Z",
+    });
+    const lifecycleEval = evaluatePropLifecycle(
+      {
+        id: "chal-1",
+        propFirm: "FTMO",
+        startDate: "2026-11-01T00:00:00Z",
+      },
+      lifecycleMeta,
+      allFixtures.map((t) => ({ ...t, positionSize: "1.0" })),
+    );
+    expect(lifecycleEval.netProfitCents).toBe(50000);
+    expect(lifecycleEval.currentEquityCents).toBe(10_050_000);
+    expect(lifecycleEval.tradeCount).toBe(1);
+    expect(lifecycleEval.winCount).toBe(1);
+    expect(lifecycleEval.breakevenCount).toBe(0); // Unverified closed/partial trades must NOT inflate breakevenCount
+  });
+
+  test("REGRESSION-BROKER-PNL-PROVENANCE-AND-METADATA: Enforces broker P&L currency, gross/net cost semantics, and setupJson preservation", () => {
+    // 1. Broker P&L already in USD account currency -> NO second conversion
+    const usdSame = resolveBrokerReportedPnl({
+      brokerProvider: "mt5",
+      rawProfitCents: 25000,
+      rawProfitKind: "net",
+      sourceCurrency: "USD",
+      targetAccountCurrency: "USD",
+      instrumentQuoteCurrency: "JPY",
+      totalCostsCents: 700,
+    });
+    expect(usdSame.isResolved).toBe(true);
+    expect(usdSame.netPnlCents).toBe(25000);
+    expect(usdSame.grossPnlCents).toBe(25700);
+    expect(usdSame.provenance?.brokerAlreadyConverted).toBe(true);
+    expect(usdSame.provenance?.fxRateUsed).toBe(1);
+
+    // 2. Broker P&L in EUR on USD account -> converted via benchmark EUR->USD
+    const eurToUsd = resolveBrokerReportedPnl({
+      brokerProvider: "ctrader",
+      rawProfitCents: 10000, // €100.00 net
+      rawProfitKind: "net",
+      sourceCurrency: "EUR",
+      targetAccountCurrency: "USD",
+      instrumentQuoteCurrency: "EUR",
+      totalCostsCents: 500,
+    });
+    expect(eurToUsd.isResolved).toBe(true);
+    expect(eurToUsd.provenance?.brokerAlreadyConverted).toBe(false);
+    expect(eurToUsd.provenance?.fxRateSource).toBe("benchmark");
+    const expectedUsdFromEur = new Decimal(10000)
+      .times(eurToUsd.fxResolution.conversionRate!)
+      .toDecimalPlaces(0, Decimal.ROUND_HALF_EVEN)
+      .toNumber();
+    expect(eurToUsd.netPnlCents).toBe(expectedUsdFromEur);
+    expect(eurToUsd.grossPnlCents).toBe(expectedUsdFromEur + 500);
+
+    // 3. Broker P&L in USD on EUR account -> converted USD->EUR
+    const usdToEur = resolveBrokerReportedPnl({
+      brokerProvider: "ibkr",
+      rawProfitCents: 10850,
+      rawProfitKind: "net",
+      sourceCurrency: "USD",
+      targetAccountCurrency: "EUR",
+      instrumentQuoteCurrency: "USD",
+      totalCostsCents: 0,
+    });
+    expect(usdToEur.isResolved).toBe(true);
+    expect(usdToEur.provenance?.fxRateSource).toBe("benchmark");
+    expect(usdToEur.netPnlCents).toBeLessThan(10850);
+
+    // 4. Explicit broker conversion rate
+    const explicitFx = resolveBrokerReportedPnl({
+      brokerProvider: "mt4",
+      rawProfitCents: 10000,
+      rawProfitKind: "net",
+      sourceCurrency: "EUR",
+      targetAccountCurrency: "USD",
+      instrumentQuoteCurrency: "EUR",
+      totalCostsCents: 200,
+      explicitConversionRate: 1.12,
+    });
+    expect(explicitFx.isResolved).toBe(true);
+    expect(explicitFx.provenance?.fxRateSource).toBe("explicit");
+    expect(explicitFx.netPnlCents).toBe(11200);
+    expect(explicitFx.grossPnlCents).toBe(11400);
+
+    // 5. Missing source currency -> unresolved, raw value preserved, finalized P&L withheld
+    const missingCurr = resolveBrokerReportedPnl({
+      brokerProvider: "generic_csv",
+      rawProfitCents: 50000,
+      rawProfitKind: "net",
+      sourceCurrency: null,
+      targetAccountCurrency: "USD",
+      instrumentQuoteCurrency: "JPY",
+      totalCostsCents: 400,
+    });
+    expect(missingCurr.hasBrokerReportedPnl).toBe(true);
+    expect(missingCurr.isResolved).toBe(false);
+    expect(missingCurr.netPnlCents).toBe(0);
+    expect(missingCurr.provenance?.rawProfitCents).toBe(50000);
+    expect(missingCurr.provenance?.resolutionStatus).toBe("unresolved");
+
+    // 6. Gross vs net profit (gross subtracts costs once; net does NOT subtract costs again)
+    const grossProfit = resolveBrokerReportedPnl({
+      brokerProvider: "ninjatrader",
+      rawProfitCents: 20000,
+      rawProfitKind: "gross",
+      sourceCurrency: "USD",
+      targetAccountCurrency: "USD",
+      instrumentQuoteCurrency: "USD",
+      totalCostsCents: 1500,
+      costsIncluded: false,
+    });
+    expect(grossProfit.isResolved).toBe(true);
+    expect(grossProfit.grossPnlCents).toBe(20000);
+    expect(grossProfit.netPnlCents).toBe(18500);
+
+    // 7. Commissions already included (costsIncluded: true) -> no double subtraction
+    const costsIncluded = resolveBrokerReportedPnl({
+      brokerProvider: "tradelocker",
+      rawProfitCents: 18500,
+      rawProfitKind: "net",
+      sourceCurrency: "USD",
+      targetAccountCurrency: "USD",
+      instrumentQuoteCurrency: "USD",
+      totalCostsCents: 1500,
+      costsIncluded: true,
+    });
+    expect(costsIncluded.isResolved).toBe(true);
+    expect(costsIncluded.netPnlCents).toBe(18500);
+    expect(costsIncluded.grossPnlCents).toBe(20000);
+
+    // 8. Missing broker profit -> hasBrokerReportedPnl=false, falls back to calculated economics
+    const missingProfit = resolveBrokerReportedPnl({
+      brokerProvider: "mt5",
+      rawProfitCents: null,
+      sourceCurrency: "USD",
+      targetAccountCurrency: "USD",
+      instrumentQuoteCurrency: "USD",
+      totalCostsCents: 300,
+    });
+    expect(missingProfit.hasBrokerReportedPnl).toBe(false);
+    expect(missingProfit.provenance).toBeNull();
+
+    // Metadata preservation in setupJson
+    const existingSetup = {
+      htfContext: "Weekly FVG",
+      liquidity: "Asian High",
+      entryModel: "MSS + OTE",
+    };
+    const mergedSetup = JSON.stringify({
+      ...existingSetup,
+      _economicsProvenance: buildTradeProvenanceRecord({
+        economicsStatus: "estimated_default",
+        instrumentSource: "custom",
+        quoteCurrency: "JPY",
+        pointValueCents: 100,
+        fxResolution: missingCurr.fxResolution,
+        hasBrokerReportedPnl: true,
+        brokerPnlResolved: false,
+      }),
+      _brokerPnlProvenance: missingCurr.provenance,
+    });
+    const parsedBack = JSON.parse(mergedSetup);
+    expect(parsedBack.htfContext).toBe("Weekly FVG");
+    expect(parsedBack.liquidity).toBe("Asian High");
+    expect(parsedBack.entryModel).toBe("MSS + OTE");
+    const prov = parseTradeProvenance({ setupJson: mergedSetup });
+    expect(prov.economics?.economicsStatus).toBe("unresolved");
+    expect(prov.brokerPnl?.rawProfitCents).toBe(50000);
+    expect(hasUnverifiedEconomics({ setupJson: mergedSetup })).toBe(true);
   });
 });

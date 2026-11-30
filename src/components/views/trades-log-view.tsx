@@ -54,6 +54,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import { formatSignedCents, formatR } from "@/lib/money";
+import { hasUnverifiedEconomics } from "@/lib/instrument-bridge";
 import { dToNumber } from "@/lib/decimal";
 import { CloseTradeModal } from "@/components/trade/close-trade-modal";
 import { ExecuteTradeModal } from "@/components/trade/execute-trade-modal";
@@ -88,6 +89,7 @@ interface TradeRow {
   strategyVersion?: { id: string; versionLabel: string; strategyId?: string } | null;
   account?: { id: string; name: string } | null;
   planAdherenceJson: string | null;
+  setupJson?: string | null;
   tagsJson?: string | null;
   notes?: string | null;
   isDemoSample?: boolean;
@@ -178,12 +180,13 @@ function classifyOutcome(t: TradeRow): OutcomeKey {
   if (t.isDraft) return "open";
   if (t.status === "open") return "open";
   if (t.status === "planned") return "open";
+  if (t.status === "cancelled" || hasUnverifiedEconomics(t)) return "open";
   if (t.netPnlCents > 0) return "win";
   if (t.netPnlCents < 0) return "loss";
   return "breakeven";
 }
 
-/** Map a trade row to a UI status label (Draft/Planned/Open/Closed). */
+/** Map a trade row to a UI status label (Draft/Planned/Open/Closed/Partial/Cancelled). */
 function statusLabel(t: TradeRow): { label: string; className: string } {
   if (t.isDraft) {
     return { label: "Draft", className: "bg-background text-muted-foreground border border-border" };
@@ -194,8 +197,13 @@ function statusLabel(t: TradeRow): { label: string; className: string } {
   if (t.status === "open") {
     return { label: "Open", className: "bg-warning/15 text-warning" };
   }
-  // Closed — win/loss/breakeven/partial_*/cancelled all collapse to "Closed"
-  // in the reference UI, but we keep a small colored dot via the badge text.
+  if (t.status === "cancelled") {
+    return { label: "Cancelled", className: "bg-background text-muted-foreground" };
+  }
+  if (t.status === "partial" || t.status.startsWith("partial_")) {
+    return { label: "Partial", className: "bg-background text-muted-foreground" };
+  }
+  // Closed — win/loss/breakeven/closed
   return { label: "Closed", className: "bg-background text-muted-foreground" };
 }
 
@@ -1137,7 +1145,10 @@ export function TradesLogView() {
                 }
 
                 const t = entry.data;
-                const pnl = maskSignedCents(formatSignedCents(t.netPnlCents), isPrivate);
+                const unverified = hasUnverifiedEconomics(t);
+                const pnl = unverified
+                  ? { text: "Unverified", sign: 0 as const, className: "text-amber-600 dark:text-amber-400" }
+                  : maskSignedCents(formatSignedCents(t.netPnlCents), isPrivate);
                 const st = statusLabel(t);
                 const setup = setupName(t);
                 const rNum = t.actualR ? dToNumber(t.actualR) : null;
@@ -1362,7 +1373,10 @@ export function TradesLogView() {
                     }
 
                     const t = entry.data;
-                    const pnl = maskSignedCents(formatSignedCents(t.netPnlCents), isPrivate);
+                    const unverified = hasUnverifiedEconomics(t);
+                    const pnl = unverified
+                      ? { text: "Unverified", sign: 0 as const, className: "text-amber-600 dark:text-amber-400" }
+                      : maskSignedCents(formatSignedCents(t.netPnlCents), isPrivate);
                     const st = statusLabel(t);
                     const setup = setupName(t);
                     const adherence = adherencePct(t.planAdherenceJson);

@@ -10,6 +10,7 @@ import { extractChecklist } from "@/lib/checklist-evaluation";
 import { evaluateDataQuality, type ScannableTradeRecord } from "@/lib/data-quality-engine";
 import { computeDrawdownAnalytics } from "@/lib/drawdown-analytics-engine";
 import { isSyntheticSampleTrade } from "@/lib/prop-firm-engine";
+import { hasUnverifiedEconomics } from "@/lib/instrument-bridge";
 import {
   computeProcessOutcomeMatrix,
   computeBehavioralAnalytics,
@@ -115,6 +116,7 @@ export async function GET(req: NextRequest) {
   const trades = rawTrades.filter((t) => !isSyntheticSampleTrade(t));
   const rows: TradeMetricRow[] = trades
     .map((t): TradeMetricRow | null => {
+      if (hasUnverifiedEconomics(t)) return null;
       const norm = normalizeTradeOutcome({
         status: t.status,
         netPnlCents: t.netPnlCents,

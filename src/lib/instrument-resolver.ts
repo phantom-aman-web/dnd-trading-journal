@@ -15,6 +15,7 @@
  * always resolved from the DB or catalog.
  */
 
+import DecimalJs from "decimal.js";
 import { db } from "./db";
 import {
   INSTRUMENT_CATALOG,
@@ -25,6 +26,12 @@ import {
   type InstrumentMarket,
 } from "./instrument-catalog";
 
+export type EconomicsVerificationStatus =
+  | "verified_catalog"
+  | "user_configured"
+  | "estimated_default"
+  | "unresolved";
+
 export interface ResolvedInstrument {
   /** The resolved `InstrumentDef` (catalog or custom). */
   def: InstrumentDef;
@@ -32,6 +39,8 @@ export interface ResolvedInstrument {
   instrumentId: string | null;
   /** Where the metadata came from. */
   source: "db" | "catalog" | "custom";
+  /** Provenance/trust classification for downstream safety checks. */
+  economicsStatus?: EconomicsVerificationStatus;
 }
 
 /**
@@ -51,6 +60,7 @@ export async function resolveInstrumentForServer(
       def: makeCustomInstrument(""),
       instrumentId: null,
       source: "custom",
+      economicsStatus: "unresolved",
     };
   }
 
@@ -59,6 +69,9 @@ export async function resolveInstrumentForServer(
     where: { userId, symbol: normalized },
   });
   if (dbInstr) {
+    const csNum = Number(dbInstr.contractSize ?? "");
+    const hasValidContractSize = Number.isFinite(csNum) && csNum > 0;
+    const hasCurrency = Boolean(dbInstr.currency && dbInstr.currency.trim());
     return {
       def: {
         symbol: dbInstr.symbol,
@@ -69,8 +82,8 @@ export async function resolveInstrumentForServer(
         pipSize: dbInstr.pipSize,
         tickSize: dbInstr.tickSize,
         contractSize: dbInstr.contractSize,
-        // Derive pointValueCents from the DB row's contractSize + tickSize/pipSize
-        // using the same formula as `computePointValueCents` in calculations.ts.
+        quoteCurrency: dbInstr.currency?.trim().toUpperCase() || "USD",
+        // Derive pointValueCents from the DB row's contractSize using canonical ROUND_HALF_EVEN.
         pointValueCents: computePointValueFromDb(
           dbInstr.contractSize,
           dbInstr.tickSize,
@@ -79,6 +92,7 @@ export async function resolveInstrumentForServer(
       },
       instrumentId: dbInstr.id,
       source: "db",
+      economicsStatus: hasValidContractSize && hasCurrency ? "user_configured" : "unresolved",
     };
   }
 
@@ -89,6 +103,7 @@ export async function resolveInstrumentForServer(
       def: catalogDef,
       instrumentId: null, // No DB row; the catalog is the authority.
       source: "catalog",
+      economicsStatus: "verified_catalog",
     };
   }
 
@@ -97,6 +112,7 @@ export async function resolveInstrumentForServer(
     def: makeCustomInstrument(normalized),
     instrumentId: null,
     source: "custom",
+    economicsStatus: "estimated_default",
   };
 }
 
@@ -104,27 +120,28 @@ export async function resolveInstrumentForServer(
  * Compute pointValueCents from a DB Instrument row's decimal-string fields.
  *
  * pointValueCents = monetary value (in cents) of a 1.0 price move per 1.0 quantity.
- * This is the FULL POINT value, computed as contractSize × 100.
+ * This is the FULL POINT value, computed as contractSize × 100 via ROUND_HALF_EVEN.
  *
- * For DB instruments that don't have a catalog entry, this provides a
- * reasonable default. Catalog instruments use their hardcoded pointValueCents.
+ * NOTE: Assumes 1.0 price move per 1.0 quantity equals `contractSize` units of quoteCurrency.
+ * Returns 100 ($1/pt fallback) if contractSize is missing or non-positive; callers
+ * should inspect `economicsStatus` ("unresolved" vs "user_configured") before trusting defaults.
  */
-function computePointValueFromDb(
+export function computePointValueFromDb(
   contractSizeStr: string | null,
-  tickSizeStr: string | null,
-  pipSizeStr: string | null,
+  _tickSizeStr?: string | null,
+  _pipSizeStr?: string | null,
 ): number {
-  const cs = Number(contractSizeStr ?? "1");
-  if (!Number.isFinite(cs) || cs <= 0) return 100;
-  // pointValueCents = contractSize × 100 (cents per dollar of contract size)
-  // NQ: 20 × 100 = 2000 ($20/point)
-  // ES: 50 × 100 = 5000 ($50/point)
-  // EURUSD: 100000 × 100 = 10,000,000 ($100,000/1.0)
-  // Gold: 100 × 100 = 10,000 ($100/$1)
-  // Crypto: 1 × 100 = 100 ($1/$1)
-  const cents = Math.round(cs * 100);
-  if (!Number.isFinite(cents) || cents <= 0) return 100;
-  return cents;
+  const trimmed = contractSizeStr?.trim();
+  if (!trimmed) return 100;
+  try {
+    const cs = new DecimalJs(trimmed);
+    if (!cs.isFinite() || cs.lte(0)) return 100;
+    const cents = cs.times(100).toDecimalPlaces(0, DecimalJs.ROUND_HALF_EVEN).toNumber();
+    if (!Number.isFinite(cents) || cents <= 0) return 100;
+    return cents;
+  } catch {
+    return 100;
+  }
 }
 
 /**

@@ -1,6 +1,7 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  ...(process.env.ALPHAPIPS_NEXT_DIST_DIR ? { distDir: process.env.ALPHAPIPS_NEXT_DIST_DIR } : {}),
   output: "standalone",
   devIndicators: false,
   typescript: {

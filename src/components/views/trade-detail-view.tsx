@@ -1161,7 +1161,7 @@ export function TradeDetailView({ tradeId, onBack }: { tradeId?: string; onBack?
         </TabsContent>
 
         <TabsContent value="replay" className="space-y-4 mt-3">
-          <TradeReplay trade={trade} />
+          <TradeReplay trade={{ ...trade, accountCurrency: trade.account?.currency ?? null }} />
         </TabsContent>
 
         <TabsContent value="psychology" className="space-y-4 mt-3">

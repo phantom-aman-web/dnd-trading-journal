@@ -18,10 +18,15 @@ import {
   DollarSign,
   Activity,
 } from "lucide-react";
+import DecimalJs from "decimal.js";
 import { cn } from "@/lib/utils";
 import { formatPrice, formatSignedCents, formatR } from "@/lib/money";
-import { resolveInstrument } from "@/lib/instrument-catalog";
-import { dToNumber } from "@/lib/decimal";
+import { getInstrumentQuoteCurrency, resolveInstrument } from "@/lib/instrument-catalog";
+import {
+  assessInstrumentEconomics,
+  parseTradeProvenance,
+  resolveQuoteToAccountConversion,
+} from "@/lib/instrument-bridge";
 
 interface ExecutionFill {
   id: string;
@@ -38,6 +43,8 @@ interface TradeReplayProps {
     instrumentSymbol: string;
     direction: "long" | "short";
     status: string;
+    accountCurrency?: string | null;
+    setupJson?: string | null;
     executions: ExecutionFill[];
     plannedRiskAmountCents?: number | null;
     plannedEntryPrice?: string | null;
@@ -72,65 +79,110 @@ export function TradeReplay({ trade }: TradeReplayProps) {
     return resolveInstrument(trade.instrumentSymbol);
   }, [trade.instrumentSymbol]);
 
-  const pointMultiplier = (instrument.pointValueCents || 100) / 100;
-  const directionSign = trade.direction === "long" ? 1 : -1;
-  const riskDollars = (trade.plannedRiskAmountCents || 0) / 100;
+  const provenance = useMemo(() => parseTradeProvenance(trade), [trade]);
+  const accountCurrency = (trade.accountCurrency || "USD").toUpperCase();
+  const quoteCurrency = provenance.economics?.quoteCurrency || getInstrumentQuoteCurrency(instrument);
+  const economicsAssessment = useMemo(() => assessInstrumentEconomics(instrument), [instrument]);
+  const fxResolution = useMemo(
+    () =>
+      resolveQuoteToAccountConversion(
+        quoteCurrency,
+        accountCurrency,
+        provenance.economics?.fxRateSource === "explicit" ? provenance.economics.fxRateUsed : null,
+      ),
+    [quoteCurrency, accountCurrency, provenance.economics],
+  );
 
-  // Compute cumulative state at each fill index
+  const replayTrustStatus: "verified" | "broker_reported" | "estimated" | "unavailable" = useMemo(() => {
+    if (provenance.economics?.economicsStatus === "broker_imported") {
+      return provenance.brokerPnl?.resolutionStatus === "unresolved" ? "unavailable" : "broker_reported";
+    }
+    if (
+      economicsAssessment.isUnresolved ||
+      provenance.economics?.economicsStatus === "unresolved" ||
+      fxResolution.rateSource === "unavailable"
+    ) {
+      return "unavailable";
+    }
+    if (
+      economicsAssessment.isEstimatedDefault ||
+      provenance.economics?.isEstimatedOrUnresolved ||
+      fxResolution.rateSource === "benchmark"
+    ) {
+      return "estimated";
+    }
+    return "verified";
+  }, [provenance, economicsAssessment, fxResolution]);
+
+  const pointValueCents = provenance.economics?.pointValueCents ?? instrument.pointValueCents ?? 100;
+  const directionSign = trade.direction === "long" ? 1 : -1;
+  const riskCents = trade.plannedRiskAmountCents || 0;
+
+  // Compute cumulative state at each fill index using Decimal.js ROUND_HALF_EVEN + FX resolution
   const replayTimeline = useMemo<ReplayStepState[]>(() => {
     if (sortedFills.length === 0) return [];
 
     const timeline: ReplayStepState[] = [];
-    let cumEntryQty = 0;
-    let cumEntryCost = 0;
-    let cumExitQty = 0;
-    let runningRealizedPnlDollars = 0;
+    let cumEntryQty = new DecimalJs(0);
+    let cumEntryCost = new DecimalJs(0);
+    let cumExitQty = new DecimalJs(0);
+    let runningNativeCents = new DecimalJs(0);
 
     for (let i = 0; i < sortedFills.length; i++) {
       const fill = sortedFills[i];
-      const fillPrice = parseFloat(fill.price || "0");
-      const fillQty = parseFloat(fill.quantity || "0");
+      const fillPrice = new DecimalJs(fill.price || "0");
+      const fillQty = new DecimalJs(fill.quantity || "0");
 
-      let currentAvgEntry = 0;
+      let currentAvgEntry = new DecimalJs(0);
 
       if (fill.kind === "entry") {
-        cumEntryQty += fillQty;
-        cumEntryCost += fillPrice * fillQty;
-        currentAvgEntry = cumEntryQty > 0 ? cumEntryCost / cumEntryQty : fillPrice;
+        cumEntryQty = cumEntryQty.plus(fillQty);
+        cumEntryCost = cumEntryCost.plus(fillPrice.times(fillQty));
+        currentAvgEntry = cumEntryQty.gt(0) ? cumEntryCost.div(cumEntryQty) : fillPrice;
       } else {
-        cumExitQty += fillQty;
-        currentAvgEntry = cumEntryQty > 0 ? cumEntryCost / cumEntryQty : fillPrice;
-        // Realized PnL for this exit fill against the prevailing average entry
-        const fillPnl = (fillPrice - currentAvgEntry) * directionSign * fillQty * pointMultiplier;
-        runningRealizedPnlDollars += fillPnl;
+        cumExitQty = cumExitQty.plus(fillQty);
+        currentAvgEntry = cumEntryQty.gt(0) ? cumEntryCost.div(cumEntryQty) : fillPrice;
+        const fillNativeCents = fillPrice
+          .minus(currentAvgEntry)
+          .times(directionSign)
+          .times(fillQty)
+          .times(pointValueCents);
+        runningNativeCents = runningNativeCents.plus(fillNativeCents);
       }
 
-      const activeQty = Math.max(0, cumEntryQty - cumExitQty);
-      const realizedCents = Math.round(runningRealizedPnlDollars * 100);
-      const currentR = riskDollars > 0 ? runningRealizedPnlDollars / riskDollars : 0;
+      const activeQty = DecimalJs.max(0, cumEntryQty.minus(cumExitQty)).toNumber();
+      const realizedCents = fxResolution.conversionRate != null
+        ? runningNativeCents
+            .times(fxResolution.conversionRate)
+            .toDecimalPlaces(0, DecimalJs.ROUND_HALF_EVEN)
+            .toNumber()
+        : 0;
+      const currentR = riskCents > 0 && fxResolution.conversionRate != null
+        ? realizedCents / riskCents
+        : 0;
 
       let phase = "Building Position";
       if (fill.kind === "exit") {
         phase = activeQty <= 0.0001 ? "Position Fully Closed" : "Taking Partial / De-risking";
-      } else if (cumEntryQty > fillQty) {
+      } else if (cumEntryQty.gt(fillQty)) {
         phase = "Adding to Position";
       }
 
       timeline.push({
         stepIndex: i,
         currentFill: fill,
-        cumulativeEntryQty: cumEntryQty,
-        cumulativeExitQty: cumExitQty,
+        cumulativeEntryQty: cumEntryQty.toNumber(),
+        cumulativeExitQty: cumExitQty.toNumber(),
         activeRemainingQty: activeQty,
-        avgEntryPrice: currentAvgEntry,
-        realizedPnlCents: realizedCents,
+        avgEntryPrice: currentAvgEntry.toNumber(),
+        realizedPnlCents: realizedCents === 0 ? 0 : realizedCents,
         realizedR: currentR,
         phaseLabel: phase,
       });
     }
 
     return timeline;
-  }, [sortedFills, directionSign, pointMultiplier, riskDollars]);
+  }, [sortedFills, directionSign, pointValueCents, riskCents, fxResolution.conversionRate]);
 
   // Auto-play timer
   useEffect(() => {
@@ -303,35 +355,59 @@ export function TradeReplay({ trade }: TradeReplayProps) {
             ) : (
               <TrendingDown className="h-3.5 w-3.5 text-loss" />
             )}
-            Realized P&L
+            {replayTrustStatus === "verified"
+              ? "Realized P&L"
+              : replayTrustStatus === "broker_reported"
+                ? "Est. Fill Replay"
+                : replayTrustStatus === "estimated"
+                  ? "Est. Preview P&L"
+                  : "P&L Unavailable"}
           </div>
-          <div
-            className={cn(
-              "text-lg font-bold font-mono tracking-tight mt-1",
-              activeState.realizedPnlCents > 0
-                ? "text-profit"
-                : activeState.realizedPnlCents < 0
-                  ? "text-loss"
-                  : "text-foreground",
-            )}
-          >
-            {formatSignedCents(activeState.realizedPnlCents).text}
-          </div>
-          <div className="text-[11px] text-muted-foreground mt-0.5">
-            Realized R:{" "}
-            <span
-              className={cn(
-                "font-mono font-medium",
-                activeState.realizedR > 0
-                  ? "text-profit"
-                  : activeState.realizedR < 0
-                    ? "text-loss"
-                    : "text-foreground",
+          {replayTrustStatus === "unavailable" ? (
+            <div className="text-sm font-semibold text-amber-600 dark:text-amber-400 mt-1">
+              Unavailable (unresolved economics/FX)
+            </div>
+          ) : (
+            <>
+              <div
+                className={cn(
+                  "text-lg font-bold font-mono tracking-tight mt-1",
+                  activeState.realizedPnlCents > 0
+                    ? "text-profit"
+                    : activeState.realizedPnlCents < 0
+                      ? "text-loss"
+                      : "text-foreground",
+                )}
+              >
+                {replayTrustStatus !== "verified" ? "~" : ""}
+                {formatSignedCents(activeState.realizedPnlCents, accountCurrency).text}
+              </div>
+              <div className="text-[11px] text-muted-foreground mt-0.5">
+                {replayTrustStatus === "verified" ? "Realized R: " : "Est. R: "}
+                <span
+                  className={cn(
+                    "font-mono font-medium",
+                    activeState.realizedR > 0
+                      ? "text-profit"
+                      : activeState.realizedR < 0
+                        ? "text-loss"
+                        : "text-foreground",
+                  )}
+                >
+                  {formatR(String(activeState.realizedR))}
+                </span>
+              </div>
+              {replayTrustStatus !== "verified" && (
+                <div className="text-[10px] text-amber-600 dark:text-amber-400 mt-0.5">
+                  {replayTrustStatus === "broker_reported"
+                    ? "Step replay is estimated; authoritative P&L is broker-reported."
+                    : fxResolution.rateSource === "benchmark"
+                      ? `Benchmark FX (${fxResolution.rateEffectiveDate ?? "2026-11-15"})`
+                      : "Estimated ($1/pt USD fallback — unverified)"}
+                </div>
               )}
-            >
-              {formatR(String(activeState.realizedR))}
-            </span>
-          </div>
+            </>
+          )}
         </Card>
 
         <Card className="p-3.5 bg-card/40">

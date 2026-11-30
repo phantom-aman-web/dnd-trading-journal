@@ -8,7 +8,14 @@
  */
 
 import DecimalJs from "decimal.js";
-import { BENCHMARK_FX_RATES, getInstrumentQuoteCurrency, resolveInstrument, type InstrumentDef } from "./instrument-catalog";
+import {
+  BENCHMARK_FX_METADATA,
+  BENCHMARK_FX_RATES,
+  findInstrument,
+  getInstrumentQuoteCurrency,
+  resolveInstrument,
+  type InstrumentDef,
+} from "./instrument-catalog";
 import type { InstrumentEconomics } from "./financial-engine";
 
 /**
@@ -73,6 +80,8 @@ export interface QuoteToAccountFxResolution {
   conversionRate: number | null;
   conversionDirection: "IDENTITY" | "MULTIPLY" | "DIVIDE" | null;
   rateSource: "identity" | "explicit" | "benchmark" | "unavailable";
+  rateEffectiveDate: string | null;
+  isLiveBrokerFeed: boolean;
 }
 
 /**
@@ -91,13 +100,21 @@ export function resolveQuoteToAccountConversion(
   const quote = (quoteCurrency || "USD").toUpperCase();
   const acct = (accountCurrency || "USD").toUpperCase();
   if (quote === acct) {
-    return { conversionRate: 1, conversionDirection: "IDENTITY", rateSource: "identity" };
+    return {
+      conversionRate: 1,
+      conversionDirection: "IDENTITY",
+      rateSource: "identity",
+      rateEffectiveDate: null,
+      isLiveBrokerFeed: false,
+    };
   }
   if (suppliedRate != null && Number.isFinite(suppliedRate) && suppliedRate > 0) {
     return {
       conversionRate: suppliedRate,
       conversionDirection: suppliedDirection ?? "MULTIPLY",
       rateSource: "explicit",
+      rateEffectiveDate: null,
+      isLiveBrokerFeed: false,
     };
   }
   const quoteUsd = BENCHMARK_FX_RATES[quote];
@@ -108,9 +125,95 @@ export function resolveQuoteToAccountConversion(
       conversionRate: ratio,
       conversionDirection: "MULTIPLY",
       rateSource: "benchmark",
+      rateEffectiveDate: BENCHMARK_FX_METADATA.effectiveDate,
+      isLiveBrokerFeed: BENCHMARK_FX_METADATA.isLiveBrokerFeed,
     };
   }
-  return { conversionRate: null, conversionDirection: null, rateSource: "unavailable" };
+  return {
+    conversionRate: null,
+    conversionDirection: null,
+    rateSource: "unavailable",
+    rateEffectiveDate: null,
+    isLiveBrokerFeed: false,
+  };
+}
+
+export interface InstrumentEconomicsAssessment {
+  status: "verified_catalog" | "user_configured" | "estimated_default" | "unresolved";
+  isVerified: boolean;
+  isEstimatedDefault: boolean;
+  isUnresolved: boolean;
+  reasons: string[];
+}
+
+/**
+ * Classify trustworthiness of resolved instrument economics without mutating
+ * or discarding historical user-entered trade records.
+ */
+export function assessInstrumentEconomics(
+  def: InstrumentDef,
+  source?: "db" | "catalog" | "custom",
+): InstrumentEconomicsAssessment {
+  const reasons: string[] = [];
+  if (!def.symbol || !def.symbol.trim()) {
+    return {
+      status: "unresolved",
+      isVerified: false,
+      isEstimatedDefault: false,
+      isUnresolved: true,
+      reasons: ["Instrument symbol is empty."],
+    };
+  }
+
+  if (source === "db") {
+    const cs = Number(def.contractSize);
+    if (!Number.isFinite(cs) || cs <= 0) {
+      reasons.push("Database instrument has invalid or non-positive contractSize.");
+    }
+    if (!def.quoteCurrency || !def.quoteCurrency.trim()) {
+      reasons.push("Database instrument is missing explicit quoteCurrency.");
+    }
+    if (!Number.isFinite(def.pointValueCents) || def.pointValueCents <= 0) {
+      reasons.push("Database instrument pointValueCents could not be derived positively.");
+    }
+    if (reasons.length > 0) {
+      return {
+        status: "unresolved",
+        isVerified: false,
+        isEstimatedDefault: false,
+        isUnresolved: true,
+        reasons,
+      };
+    }
+    return {
+      status: "user_configured",
+      isVerified: false,
+      isEstimatedDefault: false,
+      isUnresolved: false,
+      reasons: ["User-configured DB instrument metadata (assumed contractSize * 100 in quoteCurrency)."],
+    };
+  }
+
+  const inCatalog = Boolean(findInstrument(def.symbol));
+  if (source === "catalog" || (source !== "custom" && inCatalog)) {
+    return {
+      status: "verified_catalog",
+      isVerified: true,
+      isEstimatedDefault: false,
+      isUnresolved: false,
+      reasons: [],
+    };
+  }
+
+  return {
+    status: "estimated_default",
+    isVerified: false,
+    isEstimatedDefault: true,
+    isUnresolved: false,
+    reasons: [
+      "Symbol is not in verified catalog; makeCustomInstrument defaulted to market='custom', pointValueCents=100 ($1/pt), quoteCurrency='USD'.",
+    ],
+  };
 }
 
 /**
@@ -144,6 +247,340 @@ export interface CloseExitPreview {
   accountCurrency: string;
   conversionApplied: boolean;
   conversionUnavailable: boolean;
+  economicsStatus: "verified_catalog" | "user_configured" | "estimated_default" | "unresolved";
+  isUnverifiedEconomics: boolean;
+  fxRateSource: "identity" | "explicit" | "benchmark" | "unavailable";
+  fxRateEffectiveDate: string | null;
+  isLiveBrokerFeed: boolean;
+}
+
+export interface TradeProvenanceRecord {
+  economicsStatus: "verified_catalog" | "user_configured" | "broker_imported" | "estimated_default" | "unresolved";
+  instrumentSource: "db" | "catalog" | "custom" | "broker";
+  quoteCurrency: string;
+  pointValueCents: number;
+  isEstimatedOrUnresolved: boolean;
+  fxRateUsed: number | null;
+  fxRateSource: "identity" | "explicit" | "benchmark" | "unavailable";
+  fxRateEffectiveDate: string | null;
+  isLiveBrokerFeed: boolean;
+}
+
+export interface BrokerPnlProvenanceRecord {
+  brokerProvider: string;
+  rawProfitCents: number;
+  rawProfitKind: "net" | "gross" | "ambiguous";
+  sourceCurrency: string | null;
+  targetAccountCurrency: string;
+  instrumentQuoteCurrency: string;
+  costsIncluded: boolean | "unknown";
+  brokerAlreadyConverted: boolean;
+  fxRateUsed: number | null;
+  fxRateSource: "identity" | "explicit" | "benchmark" | "unavailable";
+  fxRateEffectiveDate: string | null;
+  resolvedNetPnlCents: number | null;
+  resolvedGrossPnlCents: number | null;
+  resolutionStatus: "resolved" | "unresolved";
+  unresolvedReason?: string;
+}
+
+export interface BrokerPnlResolutionResult {
+  hasBrokerReportedPnl: boolean;
+  isResolved: boolean;
+  netPnlCents: number;
+  grossPnlCents: number;
+  fxResolution: QuoteToAccountFxResolution;
+  provenance: BrokerPnlProvenanceRecord | null;
+}
+
+/**
+ * Determine whether economics trust level allows finalizing P&L, R-multiples,
+ * position sizing, and realized performance analytics.
+ */
+export function shouldTrustEconomicsForFinalizedMetrics(
+  status: "verified_catalog" | "user_configured" | "broker_imported" | "estimated_default" | "unresolved" | undefined,
+): boolean {
+  return status === "verified_catalog" || status === "user_configured" || status === "broker_imported";
+}
+
+/**
+ * Preserve true trade lifecycle status ("open", "closed", "partial", "cancelled")
+ * independently of financial-integrity trust status.
+ * Unverified closed or partial trades MUST remain "closed" or "partial" (never
+ * downgraded to "open"), while downstream analytics exclude their P&L/R via
+ * hasUnverifiedEconomics().
+ */
+export function derivePersistedTradeStatus(params: {
+  requestedStatus?: string | null;
+  engineStatus: string;
+  engineOutcome: string;
+  economicsTrusted: boolean;
+}): string {
+  if (params.requestedStatus === "cancelled") {
+    return "cancelled";
+  }
+  if (!params.economicsTrusted) {
+    if (params.engineStatus === "closed") return "closed";
+    if (params.engineStatus === "partial") return "partial";
+    return "open";
+  }
+  if (params.engineOutcome === "open") {
+    return "open";
+  }
+  if (params.engineStatus === "closed" || params.engineStatus === "partial") {
+    return params.engineOutcome;
+  }
+  return "open";
+}
+
+/**
+ * Resolve broker-reported P&L with explicit currency, cost-inclusion, and FX provenance.
+ * - Never converts an account-currency broker figure a second time.
+ * - Never treats a different source currency (or native quote currency) as account cents.
+ * - Never double-subtracts costs when broker profit is already net.
+ * - Preserves raw values and marks resolutionStatus="unresolved" when source currency or
+ *   cost semantics are missing/ambiguous or FX conversion is unavailable.
+ */
+export function resolveBrokerReportedPnl(params: {
+  brokerProvider?: string | null;
+  rawProfitCents: number | null | undefined;
+  rawProfitKind?: "net" | "gross" | "ambiguous";
+  sourceCurrency?: string | null;
+  targetAccountCurrency: string;
+  instrumentQuoteCurrency: string;
+  totalCostsCents: number;
+  costsIncluded?: boolean | "unknown";
+  explicitConversionRate?: number | null;
+}): BrokerPnlResolutionResult {
+  const targetAcct = (params.targetAccountCurrency || "USD").toUpperCase();
+  const quoteCurr = (params.instrumentQuoteCurrency || "USD").toUpperCase();
+  const brokerProvider = (params.brokerProvider || "generic").trim() || "generic";
+  const costs = Number.isFinite(params.totalCostsCents) ? params.totalCostsCents : 0;
+
+  if (params.rawProfitCents == null || !Number.isFinite(params.rawProfitCents)) {
+    return {
+      hasBrokerReportedPnl: false,
+      isResolved: false,
+      netPnlCents: 0,
+      grossPnlCents: 0,
+      fxResolution: resolveQuoteToAccountConversion(quoteCurr, targetAcct, params.explicitConversionRate),
+      provenance: null,
+    };
+  }
+
+  const rawCents = Math.trunc(params.rawProfitCents);
+  const normalizedSourceCurr = params.sourceCurrency?.trim()
+    ? params.sourceCurrency.trim().toUpperCase()
+    : null;
+  const rawKind = params.rawProfitKind ?? "net";
+  const costsIncluded: boolean | "unknown" =
+    params.costsIncluded !== undefined
+      ? params.costsIncluded
+      : rawKind === "net"
+        ? true
+        : rawKind === "gross"
+          ? false
+          : "unknown";
+
+  if (!normalizedSourceCurr) {
+    const fallbackFx = resolveQuoteToAccountConversion(quoteCurr, targetAcct, params.explicitConversionRate);
+    return {
+      hasBrokerReportedPnl: true,
+      isResolved: false,
+      netPnlCents: 0,
+      grossPnlCents: 0,
+      fxResolution: fallbackFx,
+      provenance: {
+        brokerProvider,
+        rawProfitCents: rawCents,
+        rawProfitKind: rawKind,
+        sourceCurrency: null,
+        targetAccountCurrency: targetAcct,
+        instrumentQuoteCurrency: quoteCurr,
+        costsIncluded,
+        brokerAlreadyConverted: false,
+        fxRateUsed: null,
+        fxRateSource: "unavailable",
+        fxRateEffectiveDate: null,
+        resolvedNetPnlCents: null,
+        resolvedGrossPnlCents: null,
+        resolutionStatus: "unresolved",
+        unresolvedReason: "Broker-reported P&L is missing explicit source currency.",
+      },
+    };
+  }
+
+  if (rawKind === "ambiguous" || costsIncluded === "unknown") {
+    const fxRes = resolveQuoteToAccountConversion(
+      normalizedSourceCurr,
+      targetAcct,
+      params.explicitConversionRate,
+    );
+    return {
+      hasBrokerReportedPnl: true,
+      isResolved: false,
+      netPnlCents: 0,
+      grossPnlCents: 0,
+      fxResolution: fxRes,
+      provenance: {
+        brokerProvider,
+        rawProfitCents: rawCents,
+        rawProfitKind: "ambiguous",
+        sourceCurrency: normalizedSourceCurr,
+        targetAccountCurrency: targetAcct,
+        instrumentQuoteCurrency: quoteCurr,
+        costsIncluded: "unknown",
+        brokerAlreadyConverted: normalizedSourceCurr === targetAcct,
+        fxRateUsed: fxRes.conversionRate,
+        fxRateSource: fxRes.rateSource,
+        fxRateEffectiveDate: fxRes.rateEffectiveDate,
+        resolvedNetPnlCents: null,
+        resolvedGrossPnlCents: null,
+        resolutionStatus: "unresolved",
+        unresolvedReason: "Broker-reported P&L gross/net cost semantics are ambiguous.",
+      },
+    };
+  }
+
+  const brokerAlreadyConverted = normalizedSourceCurr === targetAcct;
+  const fxResolution = resolveQuoteToAccountConversion(
+    normalizedSourceCurr,
+    targetAcct,
+    params.explicitConversionRate,
+  );
+
+  if (fxResolution.conversionRate == null) {
+    return {
+      hasBrokerReportedPnl: true,
+      isResolved: false,
+      netPnlCents: 0,
+      grossPnlCents: 0,
+      fxResolution,
+      provenance: {
+        brokerProvider,
+        rawProfitCents: rawCents,
+        rawProfitKind: rawKind,
+        sourceCurrency: normalizedSourceCurr,
+        targetAccountCurrency: targetAcct,
+        instrumentQuoteCurrency: quoteCurr,
+        costsIncluded,
+        brokerAlreadyConverted: false,
+        fxRateUsed: null,
+        fxRateSource: "unavailable",
+        fxRateEffectiveDate: null,
+        resolvedNetPnlCents: null,
+        resolvedGrossPnlCents: null,
+        resolutionStatus: "unresolved",
+        unresolvedReason: `FX rate unavailable to convert broker P&L from ${normalizedSourceCurr} to ${targetAcct}.`,
+      },
+    };
+  }
+
+  const convertedRawCents = brokerAlreadyConverted
+    ? rawCents
+    : new DecimalJs(rawCents)
+        .times(fxResolution.conversionRate)
+        .toDecimalPlaces(0, DecimalJs.ROUND_HALF_EVEN)
+        .toNumber();
+
+  const resolvedNetCents =
+    rawKind === "net" || costsIncluded === true
+      ? convertedRawCents
+      : convertedRawCents - costs;
+  const resolvedGrossCents =
+    rawKind === "net" || costsIncluded === true
+      ? convertedRawCents + costs
+      : convertedRawCents;
+
+  return {
+    hasBrokerReportedPnl: true,
+    isResolved: true,
+    netPnlCents: resolvedNetCents === 0 ? 0 : resolvedNetCents,
+    grossPnlCents: resolvedGrossCents === 0 ? 0 : resolvedGrossCents,
+    fxResolution,
+    provenance: {
+      brokerProvider,
+      rawProfitCents: rawCents,
+      rawProfitKind: rawKind,
+      sourceCurrency: normalizedSourceCurr,
+      targetAccountCurrency: targetAcct,
+      instrumentQuoteCurrency: quoteCurr,
+      costsIncluded,
+      brokerAlreadyConverted,
+      fxRateUsed: fxResolution.conversionRate,
+      fxRateSource: fxResolution.rateSource,
+      fxRateEffectiveDate: fxResolution.rateEffectiveDate,
+      resolvedNetPnlCents: resolvedNetCents === 0 ? 0 : resolvedNetCents,
+      resolvedGrossPnlCents: resolvedGrossCents === 0 ? 0 : resolvedGrossCents,
+      resolutionStatus: "resolved",
+    },
+  };
+}
+
+/**
+ * Build deterministic economics & FX provenance metadata for persistence in Trade.setupJson.
+ */
+export function buildTradeProvenanceRecord(params: {
+  economicsStatus: "verified_catalog" | "user_configured" | "estimated_default" | "unresolved";
+  instrumentSource: "db" | "catalog" | "custom";
+  quoteCurrency: string;
+  pointValueCents: number;
+  fxResolution: QuoteToAccountFxResolution;
+  hasBrokerReportedPnl?: boolean;
+  brokerPnlResolved?: boolean;
+}): TradeProvenanceRecord {
+  const effectiveStatus = params.hasBrokerReportedPnl
+    ? params.brokerPnlResolved === false
+      ? "unresolved"
+      : "broker_imported"
+    : params.economicsStatus;
+  return {
+    economicsStatus: effectiveStatus,
+    instrumentSource: params.hasBrokerReportedPnl ? "broker" : params.instrumentSource,
+    quoteCurrency: params.quoteCurrency,
+    pointValueCents: params.pointValueCents,
+    isEstimatedOrUnresolved: !shouldTrustEconomicsForFinalizedMetrics(effectiveStatus),
+    fxRateUsed: params.fxResolution.conversionRate,
+    fxRateSource: params.fxResolution.rateSource,
+    fxRateEffectiveDate: params.fxResolution.rateEffectiveDate,
+    isLiveBrokerFeed: params.fxResolution.isLiveBrokerFeed,
+  };
+}
+
+/**
+ * Parse economics & broker P&L provenance metadata from Trade.setupJson.
+ */
+export function parseTradeProvenance(trade: { setupJson?: string | null }): {
+  economics: TradeProvenanceRecord | null;
+  brokerPnl: BrokerPnlProvenanceRecord | null;
+} {
+  if (!trade.setupJson) return { economics: null, brokerPnl: null };
+  try {
+    const parsed = JSON.parse(trade.setupJson);
+    return {
+      economics: parsed?._economicsProvenance ?? null,
+      brokerPnl: parsed?._brokerPnlProvenance ?? null,
+    };
+  } catch {
+    return { economics: null, brokerPnl: null };
+  }
+}
+
+/**
+ * Check whether a persisted trade carries unverified/estimated economics provenance
+ * or unresolved broker P&L provenance.
+ */
+export function hasUnverifiedEconomics(trade: { setupJson?: string | null }): boolean {
+  if (
+    !trade.setupJson ||
+    (!trade.setupJson.includes("_economicsProvenance") &&
+      !trade.setupJson.includes("_brokerPnlProvenance"))
+  ) {
+    return false;
+  }
+  const { economics, brokerPnl } = parseTradeProvenance(trade);
+  if (brokerPnl && brokerPnl.resolutionStatus === "unresolved") return true;
+  return Boolean(economics?.isEstimatedOrUnresolved);
 }
 
 /**
@@ -158,9 +595,15 @@ export function estimateCloseExitPreview(params: {
   instrumentSymbol: string;
   accountCurrency?: string | null;
   plannedRiskAmountCents?: number | null;
+  feesCents?: number | null;
+  commissionCents?: number | null;
+  swapCents?: number | null;
+  slippageCents?: number | null;
 }): CloseExitPreview {
   const acctCurr = (params.accountCurrency || "USD").toUpperCase();
   const instr = resolveInstrument(params.instrumentSymbol);
+  const economicsAssessment = assessInstrumentEconomics(instr);
+  const isUnverifiedEconomics = economicsAssessment.isEstimatedDefault || economicsAssessment.isUnresolved;
   const quoteCurr = getInstrumentQuoteCurrency(instr);
   const pointValueCents = instr?.pointValueCents ?? 100;
 
@@ -184,6 +627,11 @@ export function estimateCloseExitPreview(params: {
       accountCurrency: acctCurr,
       conversionApplied: false,
       conversionUnavailable: false,
+      economicsStatus: economicsAssessment.status,
+      isUnverifiedEconomics,
+      fxRateSource: "identity",
+      fxRateEffectiveDate: null,
+      isLiveBrokerFeed: false,
     };
   }
 
@@ -197,6 +645,11 @@ export function estimateCloseExitPreview(params: {
       accountCurrency: acctCurr,
       conversionApplied: false,
       conversionUnavailable: false,
+      economicsStatus: economicsAssessment.status,
+      isUnverifiedEconomics,
+      fxRateSource: "identity",
+      fxRateEffectiveDate: null,
+      isLiveBrokerFeed: false,
     };
   }
 
@@ -209,15 +662,21 @@ export function estimateCloseExitPreview(params: {
     .toDecimalPlaces(0, DecimalJs.ROUND_HALF_EVEN)
     .toNumber();
   const estimatedNativePnlCents = nativeCentsRaw === 0 ? 0 : nativeCentsRaw;
+  const totalCostsCents =
+    (params.feesCents ?? 0) +
+    (params.commissionCents ?? 0) +
+    (params.swapCents ?? 0) +
+    (params.slippageCents ?? 0);
+  const netNativeCents = estimatedNativePnlCents - totalCostsCents;
 
   const fx = resolveQuoteToAccountConversion(quoteCurr, acctCurr);
   const conversionUnavailable = fx.conversionRate == null;
   const convertedRaw = fx.conversionRate != null
-    ? new DecimalJs(estimatedNativePnlCents)
+    ? new DecimalJs(netNativeCents)
         .times(fx.conversionRate)
         .toDecimalPlaces(0, DecimalJs.ROUND_HALF_EVEN)
         .toNumber()
-    : estimatedNativePnlCents;
+    : netNativeCents;
   const estimatedPnlCents = convertedRaw === 0 ? 0 : convertedRaw;
   const estimatedPnl = estimatedPnlCents / 100;
 
@@ -233,5 +692,10 @@ export function estimateCloseExitPreview(params: {
     accountCurrency: acctCurr,
     conversionApplied: quoteCurr !== acctCurr && fx.conversionRate != null,
     conversionUnavailable,
+    economicsStatus: economicsAssessment.status,
+    isUnverifiedEconomics,
+    fxRateSource: fx.rateSource,
+    fxRateEffectiveDate: fx.rateEffectiveDate,
+    isLiveBrokerFeed: fx.isLiveBrokerFeed,
   };
 }

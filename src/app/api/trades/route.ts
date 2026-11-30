@@ -6,7 +6,13 @@ import { ok, bad, toApiError, parseJson } from "@/lib/api";
 import { invalidateCache, getCached, setCached } from "@/lib/server-cache";
 import {  } from "@/lib/financial-engine";
 import { calculateTradeMetrics } from "@/lib/financial-engine";
-import { toInstrumentEconomics, resolveQuoteToAccountConversion } from "@/lib/instrument-bridge";
+import {
+  toInstrumentEconomics,
+  resolveQuoteToAccountConversion,
+  shouldTrustEconomicsForFinalizedMetrics,
+  buildTradeProvenanceRecord,
+  derivePersistedTradeStatus,
+} from "@/lib/instrument-bridge";
 import { resolveInstrumentForServer } from "@/lib/instrument-resolver";
 import {
   evaluateChecklist,
@@ -437,18 +443,33 @@ export async function POST(req: NextRequest) {
       `Currency conversion rate required to convert ${instrumentEconomics.quoteCurrency} P&L into account currency ${accountCurrency}.`,
     );
   }
-  // Use engine result in account currency as authoritative (spec §1, §28).
+  const economicsTrusted = shouldTrustEconomicsForFinalizedMetrics(resolved.economicsStatus);
+  const economicsProvenance = buildTradeProvenanceRecord({
+    economicsStatus: resolved.economicsStatus ?? "estimated_default",
+    instrumentSource: resolved.source,
+    quoteCurrency: instrumentEconomics.quoteCurrency,
+    pointValueCents: instrumentEconomics.pointValueCents,
+    fxResolution,
+  });
+  // Use engine result in account currency when economics are verified/user-configured;
+  // for estimated/unresolved instruments, preserve execution records while withholding unverified finalized P&L/R/balance impact.
+  const isCancelled = data.status === "cancelled";
   const calc = {
     entryPriceAvg: engineResult.entryPriceAvg,
     exitPriceAvg: engineResult.exitPriceAvg,
     totalQuantity: engineResult.entryQuantity,
-    grossPnlCents: engineResult.convertedGrossPnlCents ?? 0,
-    netPnlCents: engineResult.convertedNetPnlCents ?? 0,
-    actualR: engineResult.actualR,
+    grossPnlCents: !isCancelled && economicsTrusted ? (engineResult.convertedGrossPnlCents ?? 0) : 0,
+    netPnlCents: !isCancelled && economicsTrusted ? (engineResult.convertedNetPnlCents ?? 0) : 0,
+    actualR: !isCancelled && economicsTrusted ? engineResult.actualR : null,
     plannedRR: engineResult.plannedRR,
-    riskAmountCents: engineResult.convertedRiskAmountCents ?? engineResult.plannedRiskAmountCents,
-    rewardAmountCents: engineResult.plannedRewardAmountCents,
-    status: engineResult.outcome === "open" ? "open" : engineResult.status === "closed" ? engineResult.outcome : engineResult.status === "partial" ? engineResult.outcome : "open",
+    riskAmountCents: !isCancelled && economicsTrusted ? (engineResult.convertedRiskAmountCents ?? engineResult.plannedRiskAmountCents) : null,
+    rewardAmountCents: !isCancelled && economicsTrusted ? engineResult.plannedRewardAmountCents : null,
+    status: derivePersistedTradeStatus({
+      requestedStatus: data.status,
+      engineStatus: engineResult.status,
+      engineOutcome: engineResult.outcome,
+      economicsTrusted,
+    }),
   };
 
   // ── CHECKLIST ANTI-CHEAT (Fix #1) ────────────────────────────────
@@ -611,9 +632,10 @@ export async function POST(req: NextRequest) {
         entryTime: data.entryTime ?? (data.executions.find((e) => e.kind === "entry")?.timestamp ?? null),
         exitTime: data.exitTime ?? (data.executions.find((e) => e.kind === "exit")?.timestamp ?? null),
         tradingTimezone: data.tradingTimezone,
-        setupJson: (data.setup || idempotencyKey || activeSv) ? JSON.stringify({
+        setupJson: JSON.stringify({
           ...(data.setup || {}),
           ...(idempotencyKey ? { _idempotencyKey: idempotencyKey } : {}),
+          _economicsProvenance: economicsProvenance,
           ...(activeSv ? {
             strategySnapshot: {
               versionId: activeSv.id,
@@ -622,7 +644,7 @@ export async function POST(req: NextRequest) {
               capturedAt: new Date().toISOString(),
             },
           } : {}),
-        }) : null,
+        }),
         thesisJson: data.thesis ? JSON.stringify(data.thesis) : null,
         notes: data.notes,
         lessons: data.lessons,

@@ -28,7 +28,11 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNav } from "@/lib/nav-store";
 import { calculatePlanAdherence, calculatePositionSize, calculateTradeMetrics, type ExecutionFill } from "@/lib/financial-engine";
-import { toInstrumentEconomics } from "@/lib/instrument-bridge";
+import {
+  assessInstrumentEconomics,
+  resolveQuoteToAccountConversion,
+  toInstrumentEconomics,
+} from "@/lib/instrument-bridge";
 import { convertCurrency, getInstrumentQuoteCurrency } from "@/lib/instrument-catalog";
 import { formatSignedCents } from "@/lib/money";
 import { Decimal } from "decimal.js";
@@ -475,6 +479,9 @@ export function TradeFormView() {
     const exitP = form.actualExitPrice || form.plannedTargetPrice;
     if (form.status === "closed" && !exitP) return null;
     const instr = resolveInstrument(form.instrumentSymbol);
+    const assessment = assessInstrumentEconomics(instr);
+    const quickAccountCurrency =
+      accounts.find((a: any) => a.id === form.accountId)?.currency ?? "USD";
     const fills: ExecutionFill[] = [
       { kind: "entry", price: form.plannedEntryPrice, quantity: form.lotSize || "1" },
     ];
@@ -482,11 +489,25 @@ export function TradeFormView() {
       fills.push({ kind: "exit", price: exitP, quantity: form.lotSize || "1" });
     }
     try {
-      const economics = toInstrumentEconomics(instr, "USD");
-      return calculateTradeMetrics({
+      const economics = toInstrumentEconomics(instr, quickAccountCurrency);
+      const fx = resolveQuoteToAccountConversion(
+        economics.quoteCurrency,
+        quickAccountCurrency,
+      );
+      if (assessment.isUnresolved || fx.rateSource === "unavailable") {
+        return {
+          previewStatus: "unavailable" as const,
+          accountCurrency: quickAccountCurrency,
+          fxRateSource: fx.rateSource,
+          fxRateEffectiveDate: fx.rateEffectiveDate,
+          economicsStatus: assessment.status,
+          metrics: null,
+        };
+      }
+      const metrics = calculateTradeMetrics({
         direction: form.direction,
         instrument: economics,
-        accountCurrency: "USD",
+        accountCurrency: quickAccountCurrency,
         plannedEntryPrice: form.plannedEntryPrice || null,
         plannedStopPrice: form.plannedStopPrice || null,
         plannedTargetPrice: form.plannedTargetPrice || null,
@@ -495,11 +516,36 @@ export function TradeFormView() {
         commissionCents: 0,
         swapCents: 0,
         slippageCents: 0,
+        conversionRate: fx.conversionRate,
+        conversionDirection: fx.conversionDirection,
       });
+      const previewStatus =
+        assessment.isEstimatedDefault || fx.rateSource === "benchmark"
+          ? ("estimated" as const)
+          : ("verified" as const);
+      return {
+        previewStatus,
+        accountCurrency: quickAccountCurrency,
+        fxRateSource: fx.rateSource,
+        fxRateEffectiveDate: fx.rateEffectiveDate,
+        economicsStatus: assessment.status,
+        metrics,
+      };
     } catch {
       return null;
     }
-  }, [form.plannedEntryPrice, form.actualExitPrice, form.plannedTargetPrice, form.instrumentSymbol, form.status, form.direction, form.lotSize]);
+  }, [
+    accounts,
+    form.accountId,
+    form.plannedEntryPrice,
+    form.actualExitPrice,
+    form.plannedTargetPrice,
+    form.instrumentSymbol,
+    form.status,
+    form.direction,
+    form.lotSize,
+    form.plannedStopPrice,
+  ]);
   // Per-upload File + XHR refs, keyed by each placeholder's tempId. Keeping
   // these in a ref Map (not React state) means progress ticks don't trigger
   // re-renders of the File objects, and Cancel can abort the in-flight XHR
@@ -1509,12 +1555,12 @@ export function TradeFormView() {
       plannedRiskPct: form.riskPct || null,
       plannedRiskAmountCents: riskAmountDollars != null ? Math.round(riskAmountDollars * 100) : null,
       plannedRR: plannedRR != null ? plannedRR.toFixed(2) : null,
-      actualR: isClosedStatus
-        ? (quickMetrics?.actualR ??
+      actualR: isClosedStatus && quickMetrics?.previewStatus === "verified"
+        ? (quickMetrics.metrics?.actualR ??
             (planAdherencePreview?.actualRR != null ? String(Number(planAdherencePreview.actualRR).toFixed(2)) : null))
         : null,
-      netPnlCents: isClosedStatus
-        ? (quickMetrics?.convertedNetPnlCents ?? quickMetrics?.netPnlNativeCents ?? null)
+      netPnlCents: isClosedStatus && quickMetrics?.previewStatus === "verified"
+        ? (quickMetrics.metrics?.convertedNetPnlCents ?? quickMetrics.metrics?.netPnlNativeCents ?? null)
         : null,
       positionSize: effLot || null,
       accountName: account?.name ?? null,
@@ -2356,19 +2402,46 @@ export function TradeFormView() {
             </div>
             {quickMetrics && (
               <div className="flex items-center gap-2 text-sm font-mono">
-                <span className="text-xs text-muted-foreground">Est. P&L:</span>
-                <span
-                  className={cn(
-                    "font-bold",
-                    quickMetrics.grossPnlNativeCents > 0
-                      ? "text-emerald-500"
-                      : quickMetrics.grossPnlNativeCents < 0
-                      ? "text-rose-500"
-                      : "text-muted-foreground",
-                  )}
-                >
-                  {formatSignedCents(quickMetrics.grossPnlNativeCents).text}
+                <span className="text-xs text-muted-foreground">
+                  {quickMetrics.previewStatus === "estimated"
+                    ? "Est. P&L (Estimated):"
+                    : "Est. P&L:"}
                 </span>
+                {quickMetrics.previewStatus === "unavailable" || !quickMetrics.metrics ? (
+                  <span className="text-xs font-medium text-amber-600 dark:text-amber-400">
+                    Unavailable (unresolved economics/FX)
+                  </span>
+                ) : (
+                  (() => {
+                    const cents =
+                      quickMetrics.metrics.convertedNetPnlCents ??
+                      quickMetrics.metrics.netPnlNativeCents;
+                    return (
+                      <>
+                        <span
+                          className={cn(
+                            "font-bold",
+                            cents > 0
+                              ? "text-emerald-500"
+                              : cents < 0
+                              ? "text-rose-500"
+                              : "text-muted-foreground",
+                          )}
+                        >
+                          {quickMetrics.previewStatus === "estimated" ? "~" : ""}
+                          {formatSignedCents(cents, quickMetrics.accountCurrency).text}
+                        </span>
+                        {quickMetrics.previewStatus === "estimated" && (
+                          <span className="text-[10px] text-amber-600 dark:text-amber-400">
+                            ({quickMetrics.fxRateSource === "benchmark"
+                              ? `Benchmark FX ${quickMetrics.fxRateEffectiveDate ?? ""}`
+                              : "Unverified $1/pt"})
+                          </span>
+                        )}
+                      </>
+                    );
+                  })()
+                )}
               </div>
             )}
           </div>
@@ -2797,9 +2870,8 @@ export function TradeFormView() {
                         <span className="tnum">{pricePrecision} dp</span>
                       </>
                     ) : (
-                      <span className="italic">
-                        Custom instrument — defaults applied (0.01 pip, 1 unit,
-                        2 dp).
+                      <span className="italic text-warning">
+                        Unverified custom instrument — defaults ($1/pt, USD) are unverified; trade details save without finalized P&L/analytics until configured.
                       </span>
                     )}
                   </div>

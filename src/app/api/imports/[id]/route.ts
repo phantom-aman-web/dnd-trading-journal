@@ -3,7 +3,14 @@ import { db } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { ok, bad, notFound, toApiError, parseJson } from "@/lib/api";
 import { calculateTradeMetrics } from "@/lib/financial-engine";
-import { toInstrumentEconomics, resolveQuoteToAccountConversion } from "@/lib/instrument-bridge";
+import {
+  toInstrumentEconomics,
+  resolveQuoteToAccountConversion,
+  shouldTrustEconomicsForFinalizedMetrics,
+  buildTradeProvenanceRecord,
+  derivePersistedTradeStatus,
+  resolveBrokerReportedPnl,
+} from "@/lib/instrument-bridge";
 import { resolveInstrumentForServer } from "@/lib/instrument-resolver";
 import { invalidateCache } from "@/lib/server-cache";
 import { audit } from "@/lib/audit";
@@ -276,12 +283,69 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
 
         let finalNetPnlCents = calc.convertedNetPnlCents ?? calc.netPnlNativeCents;
         let finalGrossPnlCents = calc.convertedGrossPnlCents ?? calc.grossPnlNativeCents;
-        if (mapped.netPnlCents || mapped.profit) {
-          const brokerReportedNet = parseCsvMoneyCents(mapped.netPnlCents ?? mapped.profit);
-          if (brokerReportedNet !== 0 || exitPrice) {
-            finalNetPnlCents = brokerReportedNet;
-            finalGrossPnlCents = brokerReportedNet + feesCents + commissionCents + swapCents;
-          }
+        const totalCostsCents = feesCents + commissionCents + swapCents + slippageCents;
+        const hasRawNetOrProfit = mapped.netPnlCents != null || mapped.profit != null;
+        const hasRawGross = mapped.grossPnlCents != null;
+        const rawProfitInput = hasRawNetOrProfit
+          ? parseCsvMoneyCents(mapped.netPnlCents ?? mapped.profit)
+          : hasRawGross
+            ? parseCsvMoneyCents(mapped.grossPnlCents)
+            : null;
+        const shouldUseBrokerPnl = rawProfitInput != null && (rawProfitInput !== 0 || Boolean(exitPrice));
+        const brokerPnlResult = shouldUseBrokerPnl
+          ? resolveBrokerReportedPnl({
+              brokerProvider: importRecord.source || "csv_import",
+              rawProfitCents: rawProfitInput,
+              rawProfitKind: hasRawGross && !hasRawNetOrProfit
+                ? "gross"
+                : mapped.profitKind === "gross"
+                  ? "gross"
+                  : mapped.profitKind === "ambiguous"
+                    ? "ambiguous"
+                    : "net",
+              sourceCurrency:
+                mapped.profitCurrency ??
+                mapped.sourceCurrency ??
+                mapped.accountCurrency ??
+                mapped.currency ??
+                null,
+              targetAccountCurrency: accountCurrency,
+              instrumentQuoteCurrency: economics.quoteCurrency,
+              totalCostsCents,
+              costsIncluded:
+                mapped.costsIncluded === false
+                  ? false
+                  : mapped.costsIncluded === "unknown"
+                    ? "unknown"
+                    : undefined,
+              explicitConversionRate:
+                mapped.conversionRate != null && Number.isFinite(Number(mapped.conversionRate))
+                  ? Number(mapped.conversionRate)
+                  : null,
+            })
+          : null;
+
+        const hasBrokerReportedPnl = Boolean(brokerPnlResult?.hasBrokerReportedPnl);
+        const brokerPnlResolved = Boolean(brokerPnlResult?.isResolved);
+        if (brokerPnlResult) {
+          finalNetPnlCents = brokerPnlResult.netPnlCents;
+          finalGrossPnlCents = brokerPnlResult.grossPnlCents;
+        }
+        const economicsTrusted = hasBrokerReportedPnl
+          ? brokerPnlResolved
+          : shouldTrustEconomicsForFinalizedMetrics(resolved.economicsStatus);
+        const economicsProvenance = buildTradeProvenanceRecord({
+          economicsStatus: resolved.economicsStatus ?? "estimated_default",
+          instrumentSource: resolved.source,
+          quoteCurrency: economics.quoteCurrency,
+          pointValueCents: economics.pointValueCents,
+          fxResolution: brokerPnlResult ? brokerPnlResult.fxResolution : fxResolution,
+          hasBrokerReportedPnl,
+          brokerPnlResolved,
+        });
+        if (!economicsTrusted) {
+          finalNetPnlCents = 0;
+          finalGrossPnlCents = 0;
         }
 
         const externalTicketRef = mapped.externalTicketId ? `Broker Ticket #${mapped.externalTicketId}` : undefined;
@@ -294,7 +358,12 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
             instrumentSymbol: instr.symbol,
             market: instr.market,
             direction: calcInput.direction,
-            status: calc.status,
+            status: derivePersistedTradeStatus({
+              requestedStatus: mapped.status ?? null,
+              engineStatus: calc.status,
+              engineOutcome: calc.outcome,
+              economicsTrusted,
+            }),
             session: mapped.session ?? null,
             setupGrade: mapped.setupGrade ?? null,
             plannedEntryPrice: calcInput.plannedEntryPrice,
@@ -308,10 +377,14 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
             swapCents: calcInput.swapCents ?? 0,
             grossPnlCents: finalGrossPnlCents,
             netPnlCents: finalNetPnlCents,
-            actualR: calc.actualR,
+            actualR: economicsTrusted ? calc.actualR : null,
             entryTime: parsedEntryTime,
             exitTime: parsedExitTime,
             notes: externalTicketRef,
+            setupJson: JSON.stringify({
+              _economicsProvenance: economicsProvenance,
+              ...(brokerPnlResult?.provenance ? { _brokerPnlProvenance: brokerPnlResult.provenance } : {}),
+            }),
             executions: {
               create: [
                 {

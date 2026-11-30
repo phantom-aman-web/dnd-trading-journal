@@ -6,6 +6,7 @@ import { audit } from "@/lib/audit";
 import { getCached, setCached, invalidateCache } from "@/lib/server-cache";
 import { normalizeTradeOutcome } from "@/lib/financial-engine";
 import { isSyntheticSampleTrade } from "@/lib/prop-firm-engine";
+import { hasUnverifiedEconomics } from "@/lib/instrument-bridge";
 
 export async function GET(req: NextRequest) {
   let user;
@@ -30,12 +31,12 @@ export async function GET(req: NextRequest) {
     }),
     db.trade.findMany({
       where: { userId: user.id, isArchived: false, isDraft: false },
-      select: { accountId: true, netPnlCents: true, status: true, isDraft: true, tagsJson: true, notes: true },
+      select: { accountId: true, netPnlCents: true, status: true, isDraft: true, tagsJson: true, notes: true, setupJson: true },
     }),
   ]);
   const pnlByAccount = new Map<string, number>();
   for (const t of realizedTrades) {
-    if (isSyntheticSampleTrade(t)) continue;
+    if (isSyntheticSampleTrade(t) || hasUnverifiedEconomics(t)) continue;
     const norm = normalizeTradeOutcome({ status: t.status, netPnlCents: t.netPnlCents, isDraft: t.isDraft });
     if (norm.status !== "closed" && norm.status !== "partial") continue;
     pnlByAccount.set(t.accountId, (pnlByAccount.get(t.accountId) ?? 0) + (t.netPnlCents || 0));

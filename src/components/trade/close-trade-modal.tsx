@@ -125,7 +125,7 @@ export function CloseTradeModal({ tradeId, onClose }: CloseTradeModalProps) {
     const remainingAfter = remainingBefore - qty;
     const isFullClose = remainingAfter <= 0.0001;
 
-    // Estimated P&L for this exit portion (respects instrument economics & FX conversion)
+    // Estimated P&L for this exit portion (respects instrument economics, costs & FX conversion)
     const preview = estimateCloseExitPreview({
       direction: trade.direction,
       entryPrice,
@@ -134,6 +134,10 @@ export function CloseTradeModal({ tradeId, onClose }: CloseTradeModalProps) {
       instrumentSymbol: trade.instrumentSymbol,
       accountCurrency: trade.account?.currency,
       plannedRiskAmountCents: trade.plannedRiskAmountCents,
+      feesCents: toCents(fees || "0"),
+      commissionCents: toCents(commission || "0"),
+      swapCents: toCents(swap || "0"),
+      slippageCents: toCents(slippage || "0"),
     });
 
     return {
@@ -147,10 +151,14 @@ export function CloseTradeModal({ tradeId, onClose }: CloseTradeModalProps) {
       estimatedPnl: preview.estimatedPnl,
       estimatedR: preview.estimatedR,
       accountCurrency: preview.accountCurrency,
+      conversionUnavailable: preview.conversionUnavailable,
+      isUnverifiedEconomics: preview.isUnverifiedEconomics,
+      fxRateSource: preview.fxRateSource,
+      fxRateEffectiveDate: preview.fxRateEffectiveDate,
       direction: trade.direction,
       symbol: trade.instrumentSymbol,
     };
-  }, [trade, exitPrice, exitQty]);
+  }, [trade, exitPrice, exitQty, fees, commission, swap, slippage]);
 
   async function handleSubmit() {
     if (!trade || !summary) return;
@@ -211,7 +219,7 @@ export function CloseTradeModal({ tradeId, onClose }: CloseTradeModalProps) {
         status: summary.isFullClose ? "closed" : "open",
         exitPriceAvg: String(summary.exitPrice),
         exitTime: exitTimestamp,
-        netPnlCents: Math.round(summary.estimatedPnl * 100),
+        netPnlCents: summary.estimatedPnlCents,
         actualR: String(summary.estimatedR),
         executions: allExecutions,
         updatedAt: new Date().toISOString(),
@@ -425,9 +433,13 @@ export function CloseTradeModal({ tradeId, onClose }: CloseTradeModalProps) {
                     <span className="font-semibold tabular-nums">{summary.qty}</span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-muted-foreground">Est. P&L:</span>
-                    <span className={cn("font-semibold tabular-nums", summary.estimatedPnlCents > 0 ? "text-profit" : summary.estimatedPnlCents < 0 ? "text-loss" : "")}>
-                      {formatSignedCents(summary.estimatedPnlCents, summary.accountCurrency).text}
+                    <span className="text-muted-foreground">
+                      Est. P&L{summary.isUnverifiedEconomics ? " (Unverified)" : ""}:
+                    </span>
+                    <span className={cn("font-semibold tabular-nums", summary.conversionUnavailable ? "text-amber-600 dark:text-amber-400" : summary.estimatedPnlCents > 0 ? "text-profit" : summary.estimatedPnlCents < 0 ? "text-loss" : "")}>
+                      {summary.conversionUnavailable
+                        ? "FX Unavailable"
+                        : formatSignedCents(summary.estimatedPnlCents, summary.accountCurrency).text}
                     </span>
                   </div>
                   <div className="flex justify-between">
@@ -436,6 +448,11 @@ export function CloseTradeModal({ tradeId, onClose }: CloseTradeModalProps) {
                       {formatR(String(summary.estimatedR))}
                     </span>
                   </div>
+                  {summary.fxRateSource === "benchmark" && summary.fxRateEffectiveDate && (
+                    <div className="col-span-2 text-[10px] text-muted-foreground">
+                      Estimated via static benchmark FX ({summary.fxRateEffectiveDate}), not a live broker quote.
+                    </div>
+                  )}
                   <div className="flex justify-between col-span-2">
                     <span className="text-muted-foreground">Final Status:</span>
                     <Badge variant="outline" className={cn("text-[10px]", summary.isFullClose ? "text-profit" : "text-warning")}>

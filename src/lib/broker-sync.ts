@@ -9,7 +9,14 @@ import crypto from "crypto";
 import { db } from "@/lib/db";
 import { encryptBotToken, decryptBotToken } from "@/lib/telegram/encryption";
 import { calculateTradeMetrics } from "@/lib/financial-engine";
-import { toInstrumentEconomics, resolveQuoteToAccountConversion } from "@/lib/instrument-bridge";
+import {
+  toInstrumentEconomics,
+  resolveQuoteToAccountConversion,
+  shouldTrustEconomicsForFinalizedMetrics,
+  buildTradeProvenanceRecord,
+  derivePersistedTradeStatus,
+  resolveBrokerReportedPnl,
+} from "@/lib/instrument-bridge";
 import { resolveInstrumentForServer } from "@/lib/instrument-resolver";
 import { normalizeCsvDecimal, parseCsvMoneyCents } from "@/lib/broker-csv-presets";
 
@@ -84,6 +91,12 @@ export interface BrokerRawTrade {
   commissionCents?: number;
   swapCents?: number;
   profitCents?: number;
+  currency?: string;
+  accountCurrency?: string;
+  isGross?: boolean;
+  costsIncluded?: boolean | "unknown";
+  conversionRate?: number;
+  brokerProvider?: string;
 }
 
 export interface ReconciliationDiscrepancy {
@@ -276,6 +289,33 @@ export async function executeBrokerSync(
       };
       const calc = calculateTradeMetrics(calcInput);
       const ticketRef = `Broker Ticket #${bTrade.ticketId} (Synced)`;
+      const brokerPnlResult = bTrade.profitCents != null
+        ? resolveBrokerReportedPnl({
+            brokerProvider: bTrade.brokerProvider || "broker_sync",
+            rawProfitCents: bTrade.profitCents,
+            rawProfitKind: bTrade.isGross ? "gross" : bTrade.costsIncluded === "unknown" ? "ambiguous" : "net",
+            sourceCurrency: bTrade.currency ?? bTrade.accountCurrency ?? null,
+            targetAccountCurrency: accountCurrency,
+            instrumentQuoteCurrency: economics.quoteCurrency,
+            totalCostsCents: feesCents,
+            costsIncluded: bTrade.costsIncluded,
+            explicitConversionRate: bTrade.conversionRate ?? null,
+          })
+        : null;
+      const hasBrokerReportedPnl = Boolean(brokerPnlResult?.hasBrokerReportedPnl);
+      const brokerPnlResolved = Boolean(brokerPnlResult?.isResolved);
+      const economicsTrusted = hasBrokerReportedPnl
+        ? brokerPnlResolved
+        : shouldTrustEconomicsForFinalizedMetrics(resolved.economicsStatus);
+      const economicsProvenance = buildTradeProvenanceRecord({
+        economicsStatus: resolved.economicsStatus ?? "estimated_default",
+        instrumentSource: resolved.source,
+        quoteCurrency: economics.quoteCurrency,
+        pointValueCents: economics.pointValueCents,
+        fxResolution: brokerPnlResult ? brokerPnlResult.fxResolution : fxResolution,
+        hasBrokerReportedPnl,
+        brokerPnlResolved,
+      });
 
       await db.trade.create({
         data: {
@@ -285,17 +325,33 @@ export async function executeBrokerSync(
           instrumentSymbol: instr.symbol,
           market: instr.market,
           direction: bTrade.direction,
-          status: calc.status,
+          status: derivePersistedTradeStatus({
+            engineStatus: calc.status,
+            engineOutcome: calc.outcome,
+            economicsTrusted,
+          }),
           entryPriceAvg: calc.entryPriceAvg,
           exitPriceAvg: calc.exitPriceAvg,
           positionSize: quantity,
           feesCents,
-          grossPnlCents: bTrade.profitCents ? bTrade.profitCents + feesCents : (calc.convertedGrossPnlCents ?? calc.grossPnlNativeCents),
-          netPnlCents: bTrade.profitCents ?? (calc.convertedNetPnlCents ?? calc.netPnlNativeCents),
-          actualR: calc.actualR,
+          grossPnlCents: !economicsTrusted
+            ? 0
+            : brokerPnlResult
+              ? brokerPnlResult.grossPnlCents
+              : (calc.convertedGrossPnlCents ?? calc.grossPnlNativeCents),
+          netPnlCents: !economicsTrusted
+            ? 0
+            : brokerPnlResult
+              ? brokerPnlResult.netPnlCents
+              : (calc.convertedNetPnlCents ?? calc.netPnlNativeCents),
+          actualR: economicsTrusted ? calc.actualR : null,
           entryTime: parsedEntryTime,
           exitTime: parsedExitTime,
           notes: ticketRef,
+          setupJson: JSON.stringify({
+            _economicsProvenance: economicsProvenance,
+            ...(brokerPnlResult?.provenance ? { _brokerPnlProvenance: brokerPnlResult.provenance } : {}),
+          }),
           executions: {
             create: [
               {

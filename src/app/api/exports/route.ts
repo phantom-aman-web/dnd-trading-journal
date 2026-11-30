@@ -4,6 +4,7 @@ import { requireUser } from "@/lib/auth";
 import { ok, toApiError } from "@/lib/api";
 import { audit } from "@/lib/audit";
 import { isSyntheticSampleTrade } from "@/lib/prop-firm-engine";
+import { hasUnverifiedEconomics, parseTradeProvenance } from "@/lib/instrument-bridge";
 
 /**
  * Export user data as CSV or JSON (spec section 88).
@@ -26,10 +27,13 @@ export async function GET(req: NextRequest) {
       const headers = [
         "id","entryTime","exitTime","instrument","direction","session","status",
         "setupGrade","entryPrice","exitPrice","stop","target","qty",
-        "netPnlCents","actualR","feesCents","commissionCents","swapCents","isDemoSample",
+        "netPnlCents","actualR","feesCents","commissionCents","swapCents",
+        "economicsStatus","isUnverifiedEconomics","isDemoSample",
       ];
       const lines = [headers.join(",")];
       for (const t of trades) {
+        const prov = parseTradeProvenance(t);
+        const unverified = hasUnverifiedEconomics(t);
         lines.push([
           t.id,
           t.entryTime?.toISOString() ?? "",
@@ -44,11 +48,13 @@ export async function GET(req: NextRequest) {
           t.plannedStopPrice ?? "",
           t.plannedTargetPrice ?? "",
           t.positionSize ?? "",
-          t.netPnlCents,
-          t.actualR ?? "",
+          unverified ? "" : t.netPnlCents,
+          unverified ? "" : (t.actualR ?? ""),
           t.feesCents,
           t.commissionCents,
           t.swapCents,
+          prov.economics?.economicsStatus ?? "unknown",
+          unverified ? "true" : "false",
           isSyntheticSampleTrade(t) ? "true" : "false",
         ].map((v) => `"${String(v).replace(/"/g, '""')}"`).join(","));
       }
@@ -62,10 +68,17 @@ export async function GET(req: NextRequest) {
       });
     }
     await audit("export.performed", "trade", undefined, { format, count: trades.length });
-    const enrichedTrades = trades.map((t) => ({
-      ...t,
-      isDemoSample: isSyntheticSampleTrade(t),
-    }));
+    const enrichedTrades = trades.map((t) => {
+      const prov = parseTradeProvenance(t);
+      const unverified = hasUnverifiedEconomics(t);
+      return {
+        ...t,
+        economicsStatus: prov.economics?.economicsStatus ?? null,
+        brokerPnlResolutionStatus: prov.brokerPnl?.resolutionStatus ?? null,
+        isUnverifiedEconomics: unverified,
+        isDemoSample: isSyntheticSampleTrade(t),
+      };
+    });
     return Response.json({ trades: enrichedTrades });
   }
 

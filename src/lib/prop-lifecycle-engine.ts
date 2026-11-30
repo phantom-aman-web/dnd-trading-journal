@@ -11,6 +11,7 @@
  * - Aggregated comparison analytics across firms, models, and sizes
  */
 
+import { hasUnverifiedEconomics } from "@/lib/instrument-bridge";
 import { getTradingCycleKey, type ConsistencyAction } from "./prop-firm-engine";
 
 // ---------------------------------------------------------------------------
@@ -1176,7 +1177,7 @@ export function filterTradesForPhase<T extends { exitTime?: string | Date | null
   const phaseEndMs = phase.endDate ? new Date(phase.endDate).getTime() : null;
 
   return trades.filter((t) => {
-    if (t.isDraft || t.status === "planned" || isSyntheticSampleTrade(t)) return false;
+    if (t.isDraft || t.status === "planned" || t.status === "cancelled" || isSyntheticSampleTrade(t)) return false;
     const tradeTime = t.exitTime ? new Date(t.exitTime).getTime() : t.entryTime ? new Date(t.entryTime).getTime() : 0;
     if (tradeTime < phaseStartMs) return false;
     if (phaseEndMs && tradeTime > phaseEndMs) return false;
@@ -1277,16 +1278,19 @@ export function evaluatePropLifecycle(
 
   for (const trade of validTrades) {
     const isClosed = trade.status !== "open" && trade.exitTime !== null;
+    const unverified = hasUnverifiedEconomics(trade as { setupJson?: string | null });
     const timestamp = trade.exitTime ? new Date(trade.exitTime) : new Date(trade.entryTime || 0);
     const cycleKey = getTradingCycleKey(timestamp, timezone, resetHour);
     tradingDayKeys.add(cycleKey);
 
     const prev = dailyPnlMap.get(cycleKey) || { pnlCents: 0, trades: [] };
-    prev.pnlCents += trade.netPnlCents;
+    if (!unverified) {
+      prev.pnlCents += trade.netPnlCents;
+    }
     prev.trades.push(trade);
     dailyPnlMap.set(cycleKey, prev);
 
-    if (isClosed) {
+    if (isClosed && !unverified) {
       currentBalanceCents += trade.netPnlCents;
       if (trade.netPnlCents > 0 || trade.status === "win" || trade.status === "partial_win") {
         winCount++;

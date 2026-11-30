@@ -5,6 +5,8 @@
  * trade execution data.
  */
 
+import { hasUnverifiedEconomics } from "@/lib/instrument-bridge";
+
 export interface PropChallengeConfig {
   id?: string;
   name?: string;
@@ -139,6 +141,7 @@ export interface TradeForChallenge {
   isDraft?: boolean;
   tagsJson?: string | null;
   notes?: string | null;
+  setupJson?: string | null;
 }
 
 export function isSyntheticSampleTrade(t: { tagsJson?: string | null; notes?: string | null }): boolean {
@@ -264,13 +267,14 @@ export function isRealizedChallengeTrade(t: {
   isDraft?: boolean | null;
   tagsJson?: string | null;
   notes?: string | null;
+  setupJson?: string | null;
 }): boolean {
   if (t.isDraft) return false;
   const s = (t.status || "").toLowerCase();
   if (s === "planned" || s === "draft" || s === "open" || s === "cancelled") {
     return false;
   }
-  if (isSyntheticSampleTrade(t)) return false;
+  if (isSyntheticSampleTrade(t) || hasUnverifiedEconomics(t)) return false;
   return true;
 }
 

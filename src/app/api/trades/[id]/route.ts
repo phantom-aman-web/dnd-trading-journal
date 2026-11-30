@@ -4,7 +4,13 @@ import { requireUser } from "@/lib/auth";
 import { ok, bad, notFound, toApiError, parseJson } from "@/lib/api";
 import { ExecutionFill } from "@/lib/financial-engine";
 import { calculateTradeMetrics } from "@/lib/financial-engine";
-import { toInstrumentEconomics, resolveQuoteToAccountConversion } from "@/lib/instrument-bridge";
+import {
+  toInstrumentEconomics,
+  resolveQuoteToAccountConversion,
+  shouldTrustEconomicsForFinalizedMetrics,
+  buildTradeProvenanceRecord,
+  derivePersistedTradeStatus,
+} from "@/lib/instrument-bridge";
 import { resolveInstrumentForServer } from "@/lib/instrument-resolver";
 import {
   evaluateChecklist,
@@ -224,39 +230,58 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
         `Currency conversion rate required to convert ${instrumentEconomics.quoteCurrency} P&L into account currency ${accountCurrency}.`,
       );
     }
+    const economicsTrusted = shouldTrustEconomicsForFinalizedMetrics(resolved.economicsStatus);
+    const economicsProvenance = buildTradeProvenanceRecord({
+      economicsStatus: resolved.economicsStatus ?? "estimated_default",
+      instrumentSource: resolved.source,
+      quoteCurrency: instrumentEconomics.quoteCurrency,
+      pointValueCents: instrumentEconomics.pointValueCents,
+      fxResolution,
+    });
+    let existingSetupObj: Record<string, unknown> = {};
+    try {
+      const rawSetup = typeof allowed.setupJson === "string" ? allowed.setupJson : trade.setupJson;
+      if (rawSetup) existingSetupObj = JSON.parse(rawSetup);
+    } catch {}
+    allowed.setupJson = JSON.stringify({
+      ...existingSetupObj,
+      _economicsProvenance: economicsProvenance,
+    });
+
+    const isCancelled = (body.status ?? trade.status) === "cancelled";
     allowed.entryPriceAvg = engineResult.entryPriceAvg;
     allowed.exitPriceAvg = engineResult.exitPriceAvg;
-    allowed.grossPnlCents = engineResult.convertedGrossPnlCents ?? 0;
-    allowed.netPnlCents = engineResult.convertedNetPnlCents ?? 0;
-    allowed.actualR = engineResult.actualR;
-    allowed.plannedRiskAmountCents = engineResult.convertedRiskAmountCents ?? engineResult.plannedRiskAmountCents;
+    allowed.grossPnlCents = !isCancelled && economicsTrusted ? (engineResult.convertedGrossPnlCents ?? 0) : 0;
+    allowed.netPnlCents = !isCancelled && economicsTrusted ? (engineResult.convertedNetPnlCents ?? 0) : 0;
+    allowed.actualR = !isCancelled && economicsTrusted ? engineResult.actualR : null;
+    allowed.plannedRiskAmountCents = !isCancelled && economicsTrusted
+      ? (engineResult.convertedRiskAmountCents ?? engineResult.plannedRiskAmountCents)
+      : null;
     allowed.plannedRR = engineResult.plannedRR;
     if (engineResult.entryQuantity && engineResult.entryQuantity !== "0") {
       allowed.positionSize = engineResult.entryQuantity;
     }
-    // SPEC v3 §8.2: status is DERIVED, never stored as user input.
-    // When there's a real EXIT execution, the engine's outcome (win/loss/breakeven/
-    // partial_*) is AUTHORITATIVE — body.status from the client is IGNORED.
-    // The form sends status="closed" as a UI hint, but the server must persist
-    // the derived outcome ("win"/"loss"/"breakeven") per the v3 spec.
-    if (hasExecutions) {
+    if (isCancelled) {
+      allowed.status = "cancelled";
+    } else if (hasExecutions) {
       const hasExit = body.executions.some((e: any) => e.kind === "exit");
       if (hasExit) {
-        // Engine derives the outcome from P&L sign + exit quantity.
-        // This is AUTHORITATIVE — body.status is NOT used.
-        const engineStatus =
-          engineResult.outcome === "open"
-            ? "open"
-            : engineResult.status === "closed"
-              ? engineResult.outcome
-              : engineResult.status === "partial"
-                ? engineResult.outcome
-                : "open";
-        allowed.status = engineStatus;
+        allowed.status = derivePersistedTradeStatus({
+          requestedStatus: body.status,
+          engineStatus: engineResult.status,
+          engineOutcome: engineResult.outcome,
+          economicsTrusted,
+        });
       } else {
-        // No exit execution — respect body.status or existing trade.status
         allowed.status = body.status ?? trade.status;
       }
+    } else if (fills.some((f) => f.kind === "exit")) {
+      allowed.status = derivePersistedTradeStatus({
+        requestedStatus: body.status,
+        engineStatus: engineResult.status,
+        engineOutcome: engineResult.outcome,
+        economicsTrusted,
+      });
     }
   }
 

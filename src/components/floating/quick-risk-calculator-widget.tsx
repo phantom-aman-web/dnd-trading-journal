@@ -15,6 +15,7 @@ import {
   type InstrumentDef,
 } from "@/lib/instrument-catalog";
 import { CURRENCY_SYMBOLS } from "@/lib/money";
+import { assessInstrumentEconomics } from "@/lib/instrument-bridge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -101,6 +102,10 @@ export function QuickRiskCalculatorWidgetContent() {
 
   // Authoritative Position Sizing Calculation (FX-converted to quote currency before dividing)
   const calculation = useMemo(() => {
+    const econAssess = assessInstrumentEconomics(instrument);
+    if (econAssess.isEstimatedDefault || econAssess.isUnresolved) {
+      return null;
+    }
     if (!hasValidPrices || !isStopCorrectSide || priceDistance <= 0 || riskBudgetDollars <= 0) {
       return null;
     }

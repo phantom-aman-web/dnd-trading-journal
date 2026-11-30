@@ -5,6 +5,7 @@ import { ok, toApiError } from "@/lib/api";
 import { getCached, setCached } from "@/lib/server-cache";
 import { isSyntheticSampleTrade } from "@/lib/prop-firm-engine";
 import { normalizeTradeOutcome } from "@/lib/financial-engine";
+import { hasUnverifiedEconomics } from "@/lib/instrument-bridge";
 
 interface CalendarDay {
   date: string;
@@ -140,7 +141,7 @@ export async function GET(req: NextRequest) {
   const monthPrefix = `${year}-${String(month).padStart(2, "0")}-`;
   const dayMap = new Map<string, DayAcc>();
   for (const t of trades) {
-    if (isSyntheticSampleTrade(t)) continue;
+    if (isSyntheticSampleTrade(t) || hasUnverifiedEconomics(t)) continue;
     const norm = normalizeTradeOutcome({
       status: t.status,
       netPnlCents: t.netPnlCents,

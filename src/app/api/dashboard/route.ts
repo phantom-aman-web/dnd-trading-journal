@@ -15,6 +15,7 @@ import {
   normalizeTradeOutcome,
 } from "@/lib/financial-engine";
 import { isSyntheticSampleTrade } from "@/lib/prop-firm-engine";
+import { hasUnverifiedEconomics } from "@/lib/instrument-bridge";
 
 async function loadTrades(userId: string, from?: Date, to?: Date, accountId?: string) {
   const where: any = { userId, isArchived: false };
@@ -41,6 +42,7 @@ async function loadTrades(userId: string, from?: Date, to?: Date, accountId?: st
   const trades = rawTrades.filter((t) => !isSyntheticSampleTrade(t));
   return trades
     .map((t): TradeMetricRow | null => {
+      if (hasUnverifiedEconomics(t)) return null;
       const norm = normalizeTradeOutcome({
         status: t.status,
         netPnlCents: t.netPnlCents,

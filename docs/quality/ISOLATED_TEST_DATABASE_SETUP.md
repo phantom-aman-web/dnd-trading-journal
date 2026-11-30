@@ -1,6 +1,6 @@
 # AlphaPips — Isolated Test Database Setup & Safety Guide
 
-This document defines the requirements, configuration, safety guards, and execution steps required to run AlphaPips' **57 configured test suites** (**48 offline suites / 445 tests** + **9 database-mutating suites / 60 tests**) safely with an isolated PostgreSQL test database instead of the shared Supabase database.
+This document defines the requirements, configuration, safety guards, and execution steps required to run AlphaPips' **57 configured test suites** (**48 offline suites / 446 tests** + **9 database-mutating suites / 60 tests**) safely with the isolated local PostgreSQL 17 test database (`alphapips_test`) instead of the shared Supabase database.
 
 ---
 
@@ -31,8 +31,8 @@ Choose **one** of the following isolated PostgreSQL targets (ranked from closest
 1. **Dedicated Supabase Test Project or Supabase Database Branch (Recommended for Supabase Parity):**
    - Create a separate Supabase project (e.g. `alphapips-qa-test`) or a Supabase persistent/ephemeral database branch with a **distinct project reference** (`<TEST_PROJECT_REF> !== trgmcnjnggtuhwdwhhjc`).
    - Do **not** clone/seed production user rows into this test database; start from an empty schema pushed via Prisma.
-2. **Dedicated Local / Ephemeral PostgreSQL (Recommended for Local & CI):**
-   - Run a local PostgreSQL 15/16 container or local service on `127.0.0.1:5432` with a dedicated database name such as `alphapips_test`.
+2. **Dedicated Local PostgreSQL 17 (Active Verified Setup):**
+   - Local PostgreSQL `17.12-2` (`PostgreSQL.PostgreSQL.17`, service `postgresql-x64-17`, data directory `C:\Program Files\PostgreSQL\17\data`) bound strictly to `127.0.0.1:5432` (`scram-sha-256`) with isolated database `alphapips_test` and least-privilege role `alphapips_test_role`.
 
 ---
 
@@ -59,7 +59,7 @@ TELEGRAM_TOKEN_ENCRYPTION_KEY=<test-only-32-byte-hex-or-base64-key>
 TELEGRAM_WORKER_SECRET=<test-only-worker-secret>
 ```
 
-> **Note:** For a local PostgreSQL test instance, set `ALPHAPIPS_ISOLATED_TEST_DB=true`, point both `DATABASE_URL` and `DIRECT_URL` to `postgresql://postgres:<PASSWORD>@127.0.0.1:5432/alphapips_test`, and omit `ALPHAPIPS_TEST_PROJECT_REF`.
+> **Note:** For the active local PostgreSQL 17 test instance, `.env.test` sets `ALPHAPIPS_ISOLATED_TEST_DB="true"`, `ALPHAPIPS_TEST_DB_HOST="127.0.0.1"`, points both `DATABASE_URL` and `DIRECT_URL` to `postgresql://alphapips_test_role:<PASSWORD>@127.0.0.1:5432/alphapips_test` (using the least-privilege test role, not `postgres`), leaves `ALPHAPIPS_TEST_PROJECT_REF=""`, and sets empty overrides for `.env` Supabase/key names (`PROJECT_URL=""`, etc.).
 
 ---
 
@@ -74,7 +74,8 @@ Because the project has no `prisma/migrations/` directory, push the Prisma schem
 bun --env-file=.env.test -e "import { validateTestDatabaseEnv } from './src/lib/test-db-guard'; console.log(validateTestDatabaseEnv(process.env));"
 
 # 2. Push schema ONLY to the verified isolated test database
-bun --env-file=.env.test x prisma db push
+# NOTE: Do NOT use `bun --env-file=.env.test x prisma db push` because `bun x` drops `--env-file` and falls back to `.env`.
+bun --env-file=.env.test ./node_modules/prisma/build/index.js db push --schema=prisma/schema.prisma --skip-generate
 
 # 3. Ensure Prisma Client is generated
 bun run db:generate
@@ -148,13 +149,13 @@ bun --env-file=.env.test run scripts/seed-test-trades.ts --user-email=qa_user_1@
 bun --env-file=.env.test run scripts/verify-existing-challenges.ts --user-email=qa_user_1@alphapips-test.internal
 
 # 7. Run ONLY the 9 DB-dependent suites strictly against .env.test
-bun run scripts/run-all-tests.ts --db --env-file=.env.test
+bun --env-file=.env.test run scripts/run-all-tests.ts --db
 
 # 8. Run full suite (offline + DB-dependent) strictly against .env.test
-bun run scripts/run-all-tests.ts --env-file=.env.test
+bun --env-file=.env.test run scripts/run-all-tests.ts --all
 ```
 
-> **Demo Data Generator (`scripts/test-demo-generator.ts`):** Disabled by default (`[demo-generator-disabled]`). Because a standalone script cannot safely verify that a running local Next.js server points to the same isolated test database without exposing database metadata, use an authenticated test-only harness started explicitly with `bun --env-file=.env.test run dev`.
+> **Demo Data Generator (`scripts/test-demo-generator.ts`):** Disabled by default (`[demo-generator-disabled]`). Note also that launching Next.js with `bun --env-file=.env.test ./node_modules/next/dist/bin/next dev` fails inside Turbopack workers (`node: --env-file= is not allowed in NODE_OPTIONS`); load `.env.test` into process env cleanly and launch `node ./node_modules/next/dist/bin/next dev -p 3100 -H 127.0.0.1` instead (as verified against local PostgreSQL 17 `127.0.0.1:5432/alphapips_test` with role `alphapips_test_role`).
 
 ---
 

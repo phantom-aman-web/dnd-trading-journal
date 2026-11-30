@@ -93,6 +93,7 @@ export async function GET(req: NextRequest) {
           instrumentSymbol: true,
           tagsJson: true,
           notes: true,
+          setupJson: true,
         },
       });
 
