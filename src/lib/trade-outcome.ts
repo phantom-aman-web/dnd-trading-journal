@@ -20,6 +20,26 @@ export interface OutcomeSelectionMetadata {
   selectedOutcome: TradeOutcomeSelection;
   source: "user" | "auto" | "system";
   recordedAt: string;
+  discrepancyConfirmed?: boolean;
+  calculatedOutcome?: "win" | "loss" | "breakeven" | null;
+  authoritativeNetPnlCents?: number | null;
+  isEstimatedResult?: boolean;
+}
+
+export interface OutcomeConflictResult {
+  valid: boolean;
+  error: string | null;
+  warning: string | null;
+  hasDiscrepancy?: boolean;
+  calculatedOutcome?: "win" | "loss" | "breakeven" | null;
+}
+
+function formatSignedCurrencyFromCents(cents: number, currency = "USD"): string {
+  const abs = (Math.abs(cents) / 100).toFixed(2);
+  const symbol = currency === "USD" ? "$" : `${currency} `;
+  if (cents > 0) return `+${symbol}${abs}`;
+  if (cents < 0) return `-${symbol}${abs}`;
+  return `${symbol}0.00`;
 }
 
 export const TRADE_OUTCOME_OPTIONS: ReadonlyArray<{
@@ -58,8 +78,11 @@ export function checkOutcomeConflict(params: {
   hasRealizedPnl?: boolean;
   realizedNetPnlCents?: number | null;
   economicsTrusted?: boolean;
+  isEstimated?: boolean;
+  confirmDiscrepancy?: boolean;
+  currencyCode?: string;
   isPartialExit?: boolean;
-}): { valid: boolean; error: string | null; warning: string | null } {
+}): OutcomeConflictResult {
   const lifecycle = (params.lifecycle || "open").toLowerCase();
   const sel = params.selectedOutcome;
 
@@ -127,20 +150,61 @@ export function checkOutcomeConflict(params: {
         warning: null,
       };
     }
-    if (params.hasRealizedPnl && params.economicsTrusted !== false && params.realizedNetPnlCents != null) {
-      const actual = inferOutcomeFromPnlCents(params.realizedNetPnlCents);
-      if (actual !== sel) {
-        return {
-          valid: false,
-          error: `Selected outcome (${formatOutcomeLabel(sel)}) conflicts with realized net P&L (${formatOutcomeLabel(actual)}). Metrics always follow authoritative realized P&L.`,
-          warning: null,
-        };
-      }
-    } else if (params.economicsTrusted === false) {
+
+    const hasNumericPnl = params.hasRealizedPnl && params.realizedNetPnlCents != null;
+    const actual = hasNumericPnl ? inferOutcomeFromPnlCents(params.realizedNetPnlCents!) : null;
+    const formattedPnl = hasNumericPnl
+      ? formatSignedCurrencyFromCents(params.realizedNetPnlCents!, params.currencyCode || "USD")
+      : null;
+
+    // 1. Unverified / unavailable instrument or FX economics: never block outcome selection or fabricate P&L
+    if (params.economicsTrusted === false) {
       return {
         valid: true,
         error: null,
-        warning: "Unverified instrument economics: qualitative outcome is saved without fabricating finalized dollar P&L.",
+        hasDiscrepancy: actual != null && actual !== sel && params.realizedNetPnlCents !== 0,
+        calculatedOutcome: actual,
+        warning: "Unverified or unavailable instrument economics: qualitative outcome is saved without fabricating finalized dollar P&L.",
+      };
+    }
+
+    // 2. Estimated preview or non-authoritative benchmark FX: never falsely block outcome selection
+    if (params.isEstimated) {
+      if (actual && actual !== sel) {
+        return {
+          valid: true,
+          error: null,
+          hasDiscrepancy: true,
+          calculatedOutcome: actual,
+          warning: `Estimated P&L (${formattedPnl} / ${formatOutcomeLabel(actual)}) is not finalized (benchmark/estimated economics). Your selected outcome (${formatOutcomeLabel(sel)}) is preserved without blocking.`,
+        };
+      }
+      return {
+        valid: true,
+        error: null,
+        hasDiscrepancy: false,
+        calculatedOutcome: actual,
+        warning: "Estimated economics or benchmark FX conversion: values remain marked as estimated.",
+      };
+    }
+
+    // 3. Authoritative trusted realized P&L: transparent discrepancy check with explicit override path
+    if (hasNumericPnl && actual && actual !== sel) {
+      if (params.confirmDiscrepancy) {
+        return {
+          valid: true,
+          error: null,
+          hasDiscrepancy: true,
+          calculatedOutcome: actual,
+          warning: `Discrepancy confirmed: qualitative outcome (${formatOutcomeLabel(sel)}) differs from authoritative realized net P&L (${formattedPnl} / ${formatOutcomeLabel(actual)}). P&L metrics remain authoritative.`,
+        };
+      }
+      return {
+        valid: false,
+        hasDiscrepancy: true,
+        calculatedOutcome: actual,
+        error: `Selected outcome (${formatOutcomeLabel(sel)}) conflicts with realized net P&L (${formattedPnl} / ${formatOutcomeLabel(actual)}). Metrics always follow authoritative realized P&L — check Entry/Exit/Direction/Costs or confirm discrepancy explicitly.`,
+        warning: null,
       };
     }
   }
@@ -160,10 +224,16 @@ export function resolveTradeStatusAndOutcome(params: {
   engineOutcome: string;
   netPnlCents: number;
   economicsTrusted: boolean;
+  isEstimated?: boolean;
+  confirmDiscrepancy?: boolean;
+  currencyCode?: string;
   isDraft?: boolean;
 }): {
   ok: boolean;
   error?: string;
+  warning?: string | null;
+  hasDiscrepancy?: boolean;
+  calculatedOutcome?: "win" | "loss" | "breakeven" | null;
   persistedStatus: string;
   selectedOutcome: TradeOutcomeSelection;
 } {
@@ -211,6 +281,9 @@ export function resolveTradeStatusAndOutcome(params: {
     hasRealizedPnl: params.hasExitFill,
     realizedNetPnlCents: params.netPnlCents,
     economicsTrusted: params.economicsTrusted,
+    isEstimated: params.isEstimated,
+    confirmDiscrepancy: params.confirmDiscrepancy,
+    currencyCode: params.currencyCode,
     isPartialExit: effectiveLifecycle === "partial",
   });
 
@@ -218,6 +291,8 @@ export function resolveTradeStatusAndOutcome(params: {
     return {
       ok: false,
       error: check.error ?? "Invalid trade outcome for current lifecycle.",
+      hasDiscrepancy: check.hasDiscrepancy,
+      calculatedOutcome: check.calculatedOutcome,
       persistedStatus: "open",
       selectedOutcome: resolvedOutcome,
     };
@@ -232,6 +307,9 @@ export function resolveTradeStatusAndOutcome(params: {
     });
     return {
       ok: true,
+      warning: check.warning,
+      hasDiscrepancy: check.hasDiscrepancy,
+      calculatedOutcome: check.calculatedOutcome,
       persistedStatus,
       selectedOutcome: resolvedOutcome,
     };
@@ -250,7 +328,14 @@ export function resolveTradeStatusAndOutcome(params: {
       params.economicsTrusted && (resolvedOutcome === "win" || resolvedOutcome === "loss" || resolvedOutcome === "breakeven")
         ? resolvedOutcome
         : "closed";
-    return { ok: true, persistedStatus, selectedOutcome: resolvedOutcome };
+    return {
+      ok: true,
+      warning: check.warning,
+      hasDiscrepancy: check.hasDiscrepancy,
+      calculatedOutcome: check.calculatedOutcome,
+      persistedStatus,
+      selectedOutcome: resolvedOutcome,
+    };
   }
 
   return { ok: true, persistedStatus: "open", selectedOutcome: "pending" };
@@ -278,14 +363,30 @@ export function formatOutcomeLabel(outcome: string | null | undefined): string {
   }
 }
 
-export function parseStoredOutcomeSelection(setupJson?: string | null): TradeOutcomeSelection | null {
+export function parseStoredOutcomeMetadata(setupJson?: string | null): OutcomeSelectionMetadata | null {
   if (!setupJson) return null;
   try {
     const parsed = JSON.parse(setupJson);
-    return normalizeOutcomeSelection(parsed?._outcomeSelection?.selectedOutcome);
+    const raw = parsed?._outcomeSelection;
+    if (!raw || typeof raw !== "object") return null;
+    const selectedOutcome = normalizeOutcomeSelection(raw.selectedOutcome);
+    if (!selectedOutcome) return null;
+    return {
+      selectedOutcome,
+      source: raw.source === "auto" || raw.source === "system" ? raw.source : "user",
+      recordedAt: typeof raw.recordedAt === "string" ? raw.recordedAt : "",
+      discrepancyConfirmed: Boolean(raw.discrepancyConfirmed),
+      calculatedOutcome: normalizeOutcomeSelection(raw.calculatedOutcome) as "win" | "loss" | "breakeven" | null,
+      authoritativeNetPnlCents: typeof raw.authoritativeNetPnlCents === "number" ? raw.authoritativeNetPnlCents : null,
+      isEstimatedResult: Boolean(raw.isEstimatedResult),
+    };
   } catch {
     return null;
   }
+}
+
+export function parseStoredOutcomeSelection(setupJson?: string | null): TradeOutcomeSelection | null {
+  return parseStoredOutcomeMetadata(setupJson)?.selectedOutcome ?? null;
 }
 
 /**
@@ -314,7 +415,8 @@ export function getTradeDisplayLifecycleAndOutcome(t: {
   }
 
   const norm = normalizeTradeOutcome(t);
-  const storedOutcome = parseStoredOutcomeSelection(t.setupJson);
+  const storedMeta = parseStoredOutcomeMetadata(t.setupJson);
+  const storedOutcome = storedMeta?.selectedOutcome ?? null;
 
   if (norm.status === "partial") {
     return {
@@ -333,11 +435,20 @@ export function getTradeDisplayLifecycleAndOutcome(t: {
     };
   }
 
-  // Closed trade: prefer authoritative outcome unless closed without finalized P&L and an explicit outcome was recorded
-  const resolvedOutcome: TradeOutcomeSelection =
-    t.status === "closed" && (t.netPnlCents ?? 0) === 0 && storedOutcome && storedOutcome !== "pending"
-      ? storedOutcome
-      : (norm.outcome as TradeOutcomeSelection);
+  // Closed trade: honor stored qualitative outcome when finalized P&L is absent ($0),
+  // result is marked estimated, or user explicitly confirmed an outcome discrepancy
+  // (financial calculations continue to use authoritative realized netPnlCents separately).
+  const preserveStoredOutcome =
+    storedOutcome &&
+    storedOutcome !== "pending" &&
+    storedOutcome !== "partial" &&
+    ((t.status === "closed" && (t.netPnlCents ?? 0) === 0) ||
+      Boolean(storedMeta?.discrepancyConfirmed) ||
+      Boolean(storedMeta?.isEstimatedResult));
+
+  const resolvedOutcome: TradeOutcomeSelection = preserveStoredOutcome
+    ? storedOutcome
+    : (norm.outcome as TradeOutcomeSelection);
 
   return {
     lifecycleKey: "closed",

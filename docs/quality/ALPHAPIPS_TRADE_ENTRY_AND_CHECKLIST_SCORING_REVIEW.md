@@ -88,3 +88,41 @@ Three targeted product improvements and bug fixes were implemented, verified wit
 - `10-analytics-checklist-adherence.png` — Analytics `Checklist Adherence` separating Required Adherence (`100%`) and Additional Confluence (`0%`)
 - `11-mobile-390-form.png` — Mobile `390×844` Quick Entry `TradeOutcomeSelector`
 - `12-mobile-360-log.png` — Mobile `360×800` Trades Log cards with clean Lifecycle + Outcome badge wrapping and zero P&L clipping
+
+---
+
+## 6. Follow-Up Fix: Loss Outcome Conflict Root Cause & Provenance Boundary
+
+### Root Causes Identified
+1. **Exit Price Coupled to `plannedTargetPrice` & `followedPlan: true` ([trade-form-view.tsx](file:///c:/Users/hp/Downloads/DnD_COMPLETE_LATEST_20260915/src/components/views/trade-form-view.tsx)):**
+   - `form.followedPlan` defaulted to `true`, causing `submit()` to send `form.plannedTargetPrice` instead of `form.actualExitPrice` (`form.followedPlan ? form.plannedTargetPrice : (form.actualExitPrice || form.plannedTargetPrice)`), even when the trader entered an explicit stop-out exit price.
+   - Quick Entry's `Exit Price` input fell back to `form.plannedTargetPrice` and overwrote `plannedTargetPrice` on edit; `quickMetrics` did the same fallback, causing a stopped-out Loss trade with a winning Take-Profit level set above entry to compute a phantom Win (`+netPnlCents`) and trigger: `Selected outcome (Loss) conflicts with realized net P&L (Win). Metrics always follow authoritative realized P&L.`
+   - Advanced Mode Step 3 similarly locked `Exit Price (= Planned Target)` whenever `followedPlan === true` and overwrote `actualExitPrice` whenever `Planned Target` changed.
+2. **Estimated/Benchmark FX Boundary & Discrepancy Handling ([trade-outcome.ts](file:///c:/Users/hp/Downloads/DnD_COMPLETE_LATEST_20260915/src/lib/trade-outcome.ts), [route.ts](file:///c:/Users/hp/Downloads/DnD_COMPLETE_LATEST_20260915/src/app/api/trades/route.ts), [route.ts](file:///c:/Users/hp/Downloads/DnD_COMPLETE_LATEST_20260915/src/app/api/trades/%5Bid%5D/route.ts)):**
+   - Estimated previews (`previewStatus === "estimated"` / non-authoritative benchmark FX conversion without a live broker feed or explicit user conversion rate) were treated identically to finalized authoritative realized P&L in hard outcome conflict checks.
+   - Genuine discrepancies lacked a transparent calculated-P&L display with an explicit user discrepancy-confirmation option (`confirmOutcomeDiscrepancy`).
+
+### Implemented Corrections
+- Decoupled `actualExitPrice` from `plannedTargetPrice` across `quickMetrics`, `effTarget`, `submit()`, Quick Entry (`Exit Price *` with 1-click `At SL` / `At BE` / `At TP` helper pills), and Advanced Step 3 (`Plan Adherence & Exit`), and allowed saving closed/partial losses when Entry, Stop-Loss, and Exit Price are set without requiring Take-Profit.
+- Added optional `Commission ($)`, `Swap ($)`, and `Fees ($)` inputs to Quick Entry so transaction costs flow into both `quickMetrics` and `POST /api/trades`.
+- Enforced strict authoritative vs estimated/unverified separation in `checkOutcomeConflict` and `resolveTradeStatusAndOutcome`:
+  - `isEstimated: true` (estimated preview / benchmark FX without live feed) and `economicsTrusted: false` (unverified/unresolved instrument economics) never hard-block outcome selection and never fabricate dollar P&L; non-blocking warnings are shown instead.
+  - Genuine finalized P&L discrepancies display the exact calculated figure (`+$1000.00 / Win`) and support explicit `confirmOutcomeDiscrepancy` persistence in `_outcomeSelection` without silently altering `netPnlCents`, `actualR`, or account balances.
+- Expanded [trade-outcome.test.ts](file:///c:/Users/hp/Downloads/DnD_COMPLETE_LATEST_20260915/src/lib/trade-outcome.test.ts) with 12 comprehensive regression cases (Cases 1–12).
+
+### Latest Verification Runs
+| Check | Command | Observed Result |
+|---|---|---|
+| TypeScript | `bun x tsc --noEmit` | Exit `0`, zero type errors |
+| ESLint | `bun run lint` | Exit `0`, `0` errors (`4` pre-existing warnings) |
+| Diff hygiene | `git diff --check` | Exit `0` |
+| Automated Test Suite | `bun --env-file=.env.test run scripts/run-all-tests.ts --all` | **`58 / 58` suites**, **`536 / 536` tests**, **`3,346` assertions passed** (`0` failures, `0` skipped) |
+| Production Build | `bun --env-file=.env.test run next build` | Exit `0`, compiled in `13.2s`, TypeScript in `29.8s`, `43/43` pages generated cleanly |
+| Chrome Interactive QA | Puppeteer against `http://127.0.0.1:3100` (`alphapips_test`) | Verified Long Loss (`-$500.00` with TP set above entry), Short Loss (`-$1,000.00`), Unverified Loss (`netPnlCents = 0`, non-blocking), trusted discrepancy alert (`+$1000.00 / Win`) + confirmation checkbox, `page.reload()` persistence in Trades Log, and exact `-$1,500.00` account balance delta (`0` page/5xx errors; expected initial unauthenticated `401` probe on `/` before login) |
+
+#### Additional Chrome Visual Evidence (`docs/quality/financial-analytics-evidence/`)
+- `loss-01-quick-long-loss-preview.png` — Quick Entry `EURUSD` Long Closed `Loss` (`Entry 1.1000`, `TP 1.1200`, `Exit 1.0950`) showing `- $500.00` aligned preview
+- `loss-03-trades-log-after-reload.png` — Trades Log after full browser reload persisting `EURUSD` (`- $500.00`), `XAUUSD` Short (`- $1,000.00`), and `CUSTOMUNV` (`Unverified` / `Loss`)
+- `loss-04-unverified-loss-nonblocking.png` — Custom unverified instrument `Loss` selection allowed with explicit warning banner (no fabricated dollars)
+- `loss-05-discrepancy-confirmation.png` — Trusted finalized Win (`+$1,000.00`) vs `Loss` discrepancy alert with explicit confirmation checkbox
+- `loss-06-dashboard-analytics.png` — Dashboard overview reconciled after verified losses

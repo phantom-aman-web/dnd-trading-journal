@@ -133,6 +133,7 @@ import {
   formatOutcomeLabel,
   getTradeDisplayLifecycleAndOutcome,
   inferOutcomeFromPnlCents,
+  parseStoredOutcomeMetadata,
   type TradeOutcomeSelection,
 } from "@/lib/trade-outcome";
 
@@ -409,9 +410,8 @@ export function TradeFormView() {
     plannedTargetPrice: "",
     lotSize: "1",
     riskPct: "0.5",
-    // Exit price for P&L calculation. When the user follows the plan,
-    // this is auto-set to the planned target. When they deviate, they
-    // enter the actual exit price in the Plan Adherence section.
+    // Exit price for P&L calculation — decoupled from plannedTargetPrice
+    // so stops, partials, and manual exits never silently submit TP.
     actualExitPrice: "",
     // Plan adherence: did the trader follow the plan?
     followedPlan: true,
@@ -419,6 +419,10 @@ export function TradeFormView() {
     actualStopPrice: "",
     actualTargetPrice: "",
     actualLotSize: "",
+    fees: "",
+    commission: "",
+    swap: "",
+    slippage: "",
     partialExits: [] as Array<{ id: string; name: string; price: string }>,
     behaviorFlags: [] as string[],
     tags: [] as string[],
@@ -489,22 +493,32 @@ export function TradeFormView() {
     }));
   }
 
+  const [confirmOutcomeDiscrepancy, setConfirmOutcomeDiscrepancy] = useState(false);
+
   // Instant real-time financial metrics preview for Quick Entry
+  const toOptionalCents = (val: string | number | null | undefined): number => {
+    const n = typeof val === "number" ? val : parseFloat(String(val ?? ""));
+    return Number.isFinite(n) && n !== 0 ? Math.round(n * 100) : 0;
+  };
+
   const quickMetrics = useMemo(() => {
     if (!form.plannedEntryPrice || !form.instrumentSymbol) return null;
-    const exitP = form.actualExitPrice || form.plannedTargetPrice;
-    if ((form.status === "closed" || form.status === "partial") && !exitP) return null;
+    const isClosedOrPartial = form.status === "closed" || form.status === "partial";
+    const exitP = isClosedOrPartial ? form.actualExitPrice : form.plannedTargetPrice;
+    if (isClosedOrPartial && !exitP) return null;
     const instr = resolveInstrument(form.instrumentSymbol);
     const assessment = assessInstrumentEconomics(instr);
     const quickAccountCurrency =
       accounts.find((a: any) => a.id === form.accountId)?.currency ?? "USD";
+    const effQuickEntry = form.followedPlan ? form.plannedEntryPrice : (form.actualEntryPrice || form.plannedEntryPrice);
+    const effQuickQty = form.followedPlan ? (form.lotSize || "1") : (form.actualLotSize || form.lotSize || "1");
     const fills: ExecutionFill[] = [
-      { kind: "entry", price: form.plannedEntryPrice, quantity: form.lotSize || "1" },
+      { kind: "entry", price: effQuickEntry, quantity: effQuickQty },
     ];
     if (form.status === "closed" && exitP) {
-      fills.push({ kind: "exit", price: exitP, quantity: form.lotSize || "1" });
+      fills.push({ kind: "exit", price: exitP, quantity: effQuickQty });
     } else if (form.status === "partial" && exitP) {
-      const entryQtyNum = parseFloat(form.lotSize || "1") || 1;
+      const entryQtyNum = parseFloat(effQuickQty || "1") || 1;
       fills.push({ kind: "exit", price: exitP, quantity: String(entryQtyNum * 0.5) });
     }
     try {
@@ -531,10 +545,10 @@ export function TradeFormView() {
         plannedStopPrice: form.plannedStopPrice || null,
         plannedTargetPrice: form.plannedTargetPrice || null,
         fills,
-        feesCents: 0,
-        commissionCents: 0,
-        swapCents: 0,
-        slippageCents: 0,
+        feesCents: toOptionalCents(form.fees),
+        commissionCents: toOptionalCents(form.commission),
+        swapCents: toOptionalCents(form.swap),
+        slippageCents: toOptionalCents(form.slippage),
         conversionRate: fx.conversionRate,
         conversionDirection: fx.conversionDirection,
       });
@@ -557,13 +571,20 @@ export function TradeFormView() {
     accounts,
     form.accountId,
     form.plannedEntryPrice,
+    form.actualEntryPrice,
     form.actualExitPrice,
+    form.actualLotSize,
+    form.followedPlan,
     form.plannedTargetPrice,
     form.instrumentSymbol,
     form.status,
     form.direction,
     form.lotSize,
     form.plannedStopPrice,
+    form.fees,
+    form.commission,
+    form.swap,
+    form.slippage,
   ]);
   // Per-upload File + XHR refs, keyed by each placeholder's tempId. Keeping
   // these in a ref Map (not React state) means progress ticks don't trigger
@@ -719,7 +740,9 @@ export function TradeFormView() {
     });
 
     const lifecycleDisplay = getTradeDisplayLifecycleAndOutcome(existing);
+    const storedOutcomeMeta = parseStoredOutcomeMetadata(existing.setupJson);
     outcomeManualRef.current = true;
+    setConfirmOutcomeDiscrepancy(Boolean(storedOutcomeMeta?.discrepancyConfirmed));
 
     setForm((f: any) => ({
       ...f,
@@ -741,8 +764,12 @@ export function TradeFormView() {
       plannedStopPrice: existing.plannedStopPrice ?? "",
       plannedTargetPrice: existing.plannedTargetPrice ?? "",
       lotSize: existing.positionSize ?? "1",
-      // Restore actual exit price from existing trade data.
+      // Restore actual exit price & costs from existing trade data.
       actualExitPrice: existing.exitPriceAvg ?? "",
+      fees: existing.feesCents ? (existing.feesCents / 100).toFixed(2) : "",
+      commission: existing.commissionCents ? (existing.commissionCents / 100).toFixed(2) : "",
+      swap: existing.swapCents ? (existing.swapCents / 100).toFixed(2) : "",
+      slippage: existing.slippageCents ? (existing.slippageCents / 100).toFixed(2) : "",
       riskPct: existing.plannedRiskPct
         ? (() => {
             if (existing.riskAmountCents && existing.accountBalanceCents && existing.accountBalanceCents > 0) {
@@ -1093,8 +1120,25 @@ export function TradeFormView() {
     }
     if (path === "outcome") {
       outcomeManualRef.current = true;
+      setConfirmOutcomeDiscrepancy(false);
     } else if (path === "status") {
       outcomeManualRef.current = false;
+      setConfirmOutcomeDiscrepancy(false);
+    } else if (
+      path === "actualExitPrice" ||
+      path === "plannedEntryPrice" ||
+      path === "actualEntryPrice" ||
+      path === "direction" ||
+      path === "instrumentSymbol" ||
+      path === "accountId" ||
+      path === "lotSize" ||
+      path === "actualLotSize" ||
+      path === "commission" ||
+      path === "swap" ||
+      path === "fees" ||
+      path === "slippage"
+    ) {
+      setConfirmOutcomeDiscrepancy(false);
     }
     setForm((f: any) => {
       const next = { ...f };
@@ -1415,7 +1459,7 @@ export function TradeFormView() {
 
   const effEntry = form.followedPlan ? form.plannedEntryPrice : (form.actualEntryPrice || form.plannedEntryPrice);
   const effStop = form.followedPlan ? form.plannedStopPrice : (form.actualStopPrice || form.plannedStopPrice);
-  const effTarget = form.followedPlan ? form.plannedTargetPrice : (form.actualExitPrice || form.actualTargetPrice || form.plannedTargetPrice);
+  const effTarget = form.followedPlan ? form.plannedTargetPrice : (form.actualTargetPrice || form.plannedTargetPrice);
   const effLot = form.followedPlan ? form.lotSize : (form.actualLotSize || form.lotSize);
 
   const entryNum = Number(effEntry);
@@ -1428,6 +1472,10 @@ export function TradeFormView() {
   const hasEntry = Number.isFinite(entryNum) && entryNum > 0 && effEntry !== "";
   const hasStop = Number.isFinite(stopNum) && stopNum > 0 && effStop !== "";
   const hasTarget = Number.isFinite(targetNum) && targetNum > 0 && effTarget !== "";
+  const actualExitNum = Number(form.actualExitPrice);
+  const hasActualExit = Number.isFinite(actualExitNum) && actualExitNum > 0 && form.actualExitPrice !== "";
+  const effectiveHasTarget =
+    hasTarget || ((form.status === "closed" || form.status === "partial") && hasActualExit);
 
   // Stop distance (always positive).
   const stopDistance = hasEntry && hasStop ? Math.abs(entryNum - stopNum) : null;
@@ -1802,8 +1850,8 @@ export function TradeFormView() {
       );
       return;
     }
-    if (!hasEntry || !hasStop || !hasTarget) {
-      toast.error("Planned entry, stop, and target are required.");
+    if (!hasEntry || !hasStop || !effectiveHasTarget) {
+      toast.error("Entry, stop-loss, and target (or exit price) are required.");
       setActiveStep("risk");
       setTimeout(
         () => document.getElementById("field-entry")?.scrollIntoView({ behavior: "smooth", block: "center" }),
@@ -1812,15 +1860,21 @@ export function TradeFormView() {
       return;
     }
 
+    const isEconomicsTrustedForPreview =
+      quickMetrics?.previewStatus !== "unavailable" &&
+      quickMetrics?.economicsStatus !== "estimated_default" &&
+      quickMetrics?.economicsStatus !== "unresolved";
+    const isEstimatedPreview =
+      quickMetrics?.previewStatus === "estimated" ||
+      quickMetrics?.fxRateSource === "benchmark";
+
     if ((form.status === "closed" || form.status === "partial") && !asDraft) {
-      const exitPrice = form.followedPlan
-        ? form.plannedTargetPrice
-        : (form.actualExitPrice || form.plannedTargetPrice);
-      if (!exitPrice) {
+      const exitPrice = form.actualExitPrice;
+      if (!exitPrice && isEconomicsTrustedForPreview) {
         toast.error(
-          form.followedPlan
-            ? "Planned target price is required for closed/partial trades (used as exit price when following plan)."
-            : "Actual exit price is required for closed/partial trades to calculate P&L.",
+          form.status === "partial"
+            ? "Actual partial exit price is required to record exit P&L."
+            : "Actual exit price is required for closed trades to calculate P&L.",
         );
         setActiveStep("risk");
         return;
@@ -1838,7 +1892,10 @@ export function TradeFormView() {
         (form.status === "closed" || form.status === "partial") &&
         quickRealizedCents != null,
       realizedNetPnlCents: quickRealizedCents,
-      economicsTrusted: quickMetrics?.previewStatus !== "unavailable" && quickMetrics?.economicsStatus !== "estimated_default" && quickMetrics?.economicsStatus !== "unresolved",
+      economicsTrusted: isEconomicsTrustedForPreview,
+      isEstimated: isEstimatedPreview,
+      confirmDiscrepancy: confirmOutcomeDiscrepancy,
+      currencyCode: accountCurrency,
       isPartialExit: !asDraft && form.status === "partial",
     });
     if (!asDraft && !outcomeCheck.valid && outcomeCheck.error) {
@@ -1886,9 +1943,7 @@ export function TradeFormView() {
 
       let exitDateTime: Date | null = null;
       if ((form.status === "closed" || isPartial) && !isPlanned && !asDraft) {
-        const exitPrice = form.followedPlan
-          ? form.plannedTargetPrice
-          : (form.actualExitPrice || form.plannedTargetPrice);
+        const exitPrice = form.actualExitPrice || "";
         if (exitPrice) {
           exitDateTime = new Date(`${form.tradeDate}T${form.tradeTime || "16:00"}`);
           const exitQtyNum = parseFloat(String(entryQty)) || 1;
@@ -1927,6 +1982,7 @@ export function TradeFormView() {
         direction: form.direction,
         status: asDraft ? "open" : form.status,
         outcome: asDraft ? "pending" : form.outcome,
+        confirmOutcomeDiscrepancy: asDraft ? false : confirmOutcomeDiscrepancy,
         session: form.session,
         newsEvent: form.newsEvent ?? "none",
         strategyId: form.strategyId || null,
@@ -1951,10 +2007,10 @@ export function TradeFormView() {
           : null,
         positionSize: form.followedPlan ? form.lotSize : (form.actualLotSize || form.lotSize),
         executions: isPlanned ? [] : executions,
-        feesCents: 0,
-        commissionCents: 0,
-        swapCents: 0,
-        slippageCents: 0,
+        feesCents: toOptionalCents(form.fees),
+        commissionCents: toOptionalCents(form.commission),
+        swapCents: toOptionalCents(form.swap),
+        slippageCents: toOptionalCents(form.slippage),
         entryTime: isPlanned ? null : entryDateTime.toISOString(),
         exitTime: exitDateTime ? exitDateTime.toISOString() : null,
         tradingTimezone: "UTC",
@@ -2019,7 +2075,12 @@ export function TradeFormView() {
         strategy: selectedStratObj ? { id: selectedStratObj.id, name: selectedStratObj.name } : null,
         setupJson: JSON.stringify({
           ...(payload.setup || {}),
-          _outcomeSelection: { selectedOutcome: asDraft ? "pending" : form.outcome, source: "user" },
+          _outcomeSelection: {
+            selectedOutcome: asDraft ? "pending" : form.outcome,
+            source: "user",
+            ...(confirmOutcomeDiscrepancy ? { discrepancyConfirmed: true } : {}),
+            ...(isEstimatedPreview ? { isEstimatedResult: true } : {}),
+          },
         }),
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
@@ -2592,6 +2653,13 @@ export function TradeFormView() {
                   quickMetrics?.economicsStatus !== "estimated_default" &&
                   quickMetrics?.economicsStatus !== "unresolved"
                 }
+                isEstimated={
+                  quickMetrics?.previewStatus === "estimated" ||
+                  quickMetrics?.fxRateSource === "benchmark"
+                }
+                confirmDiscrepancy={confirmOutcomeDiscrepancy}
+                onConfirmDiscrepancyChange={setConfirmOutcomeDiscrepancy}
+                currencyCode={accountCurrency}
                 isPartialExit={form.status === "partial"}
                 compact
               />
@@ -2649,21 +2717,49 @@ export function TradeFormView() {
               />
             </div>
 
-            {/* If Closed or Partial: Exit Price */}
+            {/* If Closed or Partial: Exit Price (decoupled from TP) */}
             {(form.status === "closed" || form.status === "partial") && (
               <div className="space-y-1.5">
-                <Label className="text-xs font-medium">
-                  {form.status === "partial" ? "Partial Exit Price *" : "Exit Price *"}
-                </Label>
+                <div className="flex items-center justify-between gap-2">
+                  <Label className="text-xs font-medium">
+                    {form.status === "partial" ? "Partial Exit Price *" : "Exit Price *"}
+                  </Label>
+                  <div className="flex items-center gap-1">
+                    {form.plannedStopPrice && (
+                      <button
+                        type="button"
+                        onClick={() => setField("actualExitPrice", form.plannedStopPrice)}
+                        className="text-[10px] px-1.5 py-0.5 rounded border border-rose-500/30 bg-rose-500/10 text-rose-600 dark:text-rose-400 hover:bg-rose-500/20"
+                      >
+                        At SL
+                      </button>
+                    )}
+                    {form.plannedEntryPrice && (
+                      <button
+                        type="button"
+                        onClick={() => setField("actualExitPrice", form.plannedEntryPrice)}
+                        className="text-[10px] px-1.5 py-0.5 rounded border border-border bg-muted text-muted-foreground hover:bg-muted/80"
+                      >
+                        At BE
+                      </button>
+                    )}
+                    {form.plannedTargetPrice && (
+                      <button
+                        type="button"
+                        onClick={() => setField("actualExitPrice", form.plannedTargetPrice)}
+                        className="text-[10px] px-1.5 py-0.5 rounded border border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/20"
+                      >
+                        At TP
+                      </button>
+                    )}
+                  </div>
+                </div>
                 <Input
                   type="number"
                   step="any"
-                  value={form.actualExitPrice || form.plannedTargetPrice}
-                  onChange={(e) => {
-                    setField("actualExitPrice", e.target.value);
-                    setField("plannedTargetPrice", e.target.value);
-                  }}
-                  placeholder="e.g. 2415.00"
+                  value={form.actualExitPrice}
+                  onChange={(e) => setField("actualExitPrice", e.target.value)}
+                  placeholder="Enter actual exit price"
                   className="h-9 font-mono"
                 />
               </div>
@@ -2688,6 +2784,45 @@ export function TradeFormView() {
                 className="h-9"
               />
             </div>
+
+            {/* Optional Costs (Commission / Swap / Fees) */}
+            {(form.status === "closed" || form.status === "partial") && (
+              <div className="sm:col-span-2 lg:col-span-3 grid grid-cols-3 gap-2 pt-1">
+                <div className="space-y-1">
+                  <Label className="text-[11px] text-muted-foreground">Commission ($)</Label>
+                  <Input
+                    type="number"
+                    step="0.01"
+                    value={form.commission}
+                    onChange={(e) => setField("commission", e.target.value)}
+                    placeholder="0.00"
+                    className="h-8 text-xs font-mono"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-[11px] text-muted-foreground">Swap ($)</Label>
+                  <Input
+                    type="number"
+                    step="0.01"
+                    value={form.swap}
+                    onChange={(e) => setField("swap", e.target.value)}
+                    placeholder="0.00"
+                    className="h-8 text-xs font-mono"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-[11px] text-muted-foreground">Fees ($)</Label>
+                  <Input
+                    type="number"
+                    step="0.01"
+                    value={form.fees}
+                    onChange={(e) => setField("fees", e.target.value)}
+                    placeholder="0.00"
+                    className="h-8 text-xs font-mono"
+                  />
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Quick Notes */}
@@ -2771,7 +2906,7 @@ export function TradeFormView() {
                 type="button"
                 size="sm"
                 onClick={() => submit(false)}
-                disabled={saving || !form.instrumentSymbol || !hasEntry || !hasStop || !hasTarget || (stopDistance !== null && stopDistance <= 0)}
+                disabled={saving || !form.instrumentSymbol || !hasEntry || !hasStop || !effectiveHasTarget || (stopDistance !== null && stopDistance <= 0)}
                 className="gap-1.5"
               >
                 {saving && <Loader2 className="h-4 w-4 animate-spin" />}
@@ -2993,6 +3128,13 @@ export function TradeFormView() {
                     quickMetrics?.economicsStatus !== "estimated_default" &&
                     quickMetrics?.economicsStatus !== "unresolved"
                   }
+                  isEstimated={
+                    quickMetrics?.previewStatus === "estimated" ||
+                    quickMetrics?.fxRateSource === "benchmark"
+                  }
+                  confirmDiscrepancy={confirmOutcomeDiscrepancy}
+                  onConfirmDiscrepancyChange={setConfirmOutcomeDiscrepancy}
+                  currencyCode={accountCurrency}
                   isPartialExit={form.status === "partial"}
                 />
               </div>
@@ -4158,13 +4300,7 @@ export function TradeFormView() {
                   step="any"
                   inputMode="decimal"
                   value={form.plannedTargetPrice}
-                  onChange={(e) => {
-                    setField("plannedTargetPrice", e.target.value);
-                    // When following plan, keep exit price in sync with target
-                    if (form.followedPlan) {
-                      setField("actualExitPrice", e.target.value);
-                    }
-                  }}
+                  onChange={(e) => setField("plannedTargetPrice", e.target.value)}
                 />
               </div>
             </div>
@@ -4399,18 +4535,9 @@ export function TradeFormView() {
               </div>
 
               {/* Plan Adherence Inputs */}
-            {(form.status === "closed" || !form.followedPlan) && (
+            {(form.status === "closed" || form.status === "partial" || !form.followedPlan) && (
               <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-1">
-                {form.followedPlan ? (
-                  form.status === "closed" && (
-                    <div className="space-y-1">
-                      <label className="text-xs text-muted-foreground">Exit Price (= Planned Target)</label>
-                      <div className="text-sm font-medium tnum px-3 py-2 rounded-md border border-profit/30 bg-profit/5 text-profit">
-                        {form.plannedTargetPrice || "—"}
-                      </div>
-                    </div>
-                  )
-                ) : (
+                {!form.followedPlan && (
                   <>
                     <div className="space-y-1">
                       <label className="text-xs text-muted-foreground">Actual Entry</label>
@@ -4448,24 +4575,48 @@ export function TradeFormView() {
                         className="text-sm"
                       />
                     </div>
-                    {form.status === "closed" && (
-                      <div className="space-y-1">
-                        <label className="text-xs text-muted-foreground">Actual Exit Price</label>
-                        <Input
-                          type="number"
-                          step="any"
-                          inputMode="decimal"
-                          value={form.actualExitPrice}
-                          onChange={(e) => setField("actualExitPrice", e.target.value)}
-                          placeholder={form.plannedTargetPrice || "—"}
-                          className="text-sm"
-                        />
-                      </div>
-                    )}
                   </>
                 )}
+                {(form.status === "closed" || form.status === "partial") && (
+                  <div className="space-y-1 sm:col-span-2 lg:col-span-1">
+                    <div className="flex items-center justify-between gap-1">
+                      <label className="text-xs text-muted-foreground">
+                        {form.status === "partial" ? "Partial Exit Price *" : "Actual Exit Price *"}
+                      </label>
+                      <div className="flex items-center gap-1">
+                        {form.plannedStopPrice && (
+                          <button
+                            type="button"
+                            onClick={() => setField("actualExitPrice", form.plannedStopPrice)}
+                            className="text-[10px] px-1.5 py-0.5 rounded border border-rose-500/30 bg-rose-500/10 text-rose-600 dark:text-rose-400"
+                          >
+                            SL
+                          </button>
+                        )}
+                        {form.plannedTargetPrice && (
+                          <button
+                            type="button"
+                            onClick={() => setField("actualExitPrice", form.plannedTargetPrice)}
+                            className="text-[10px] px-1.5 py-0.5 rounded border border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+                          >
+                            TP
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    <Input
+                      type="number"
+                      step="any"
+                      inputMode="decimal"
+                      value={form.actualExitPrice}
+                      onChange={(e) => setField("actualExitPrice", e.target.value)}
+                      placeholder="Enter actual exit price"
+                      className="text-sm font-mono"
+                    />
+                  </div>
+                )}
               </div>
-              )}
+            )}
 
               {/* Plan Adherence Live Preview */}
               {form.status === "closed" && (
@@ -4870,7 +5021,7 @@ export function TradeFormView() {
               type="button"
               size="sm"
               onClick={() => submit(false)}
-              disabled={saving || !form.instrumentSymbol || !hasEntry || !hasStop || !hasTarget || (stopDistance !== null && stopDistance <= 0)}
+              disabled={saving || !form.instrumentSymbol || !hasEntry || !hasStop || !effectiveHasTarget || (stopDistance !== null && stopDistance <= 0)}
               className="bg-primary text-primary-foreground font-semibold text-xs sm:text-sm h-9 px-3"
             >
               {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin mr-1" /> : <Sparkles className="h-3.5 w-3.5 mr-1" />}

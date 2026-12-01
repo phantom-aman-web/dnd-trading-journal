@@ -76,11 +76,13 @@ export function CloseTradeModal({ tradeId, onClose }: CloseTradeModalProps) {
   const [notes, setNotes] = useState("");
   const [selectedOutcome, setSelectedOutcome] = useState<TradeOutcomeSelection>("win");
   const [outcomeTouched, setOutcomeTouched] = useState(false);
+  const [confirmDiscrepancy, setConfirmDiscrepancy] = useState(false);
 
   useEffect(() => {
     if (!tradeId) {
       setTrade(null);
       setOutcomeTouched(false);
+      setConfirmDiscrepancy(false);
       return;
     }
     setLoading(true);
@@ -189,9 +191,12 @@ export function CloseTradeModal({ tradeId, onClose }: CloseTradeModalProps) {
       hasRealizedPnl: Boolean(exitPrice && parseFloat(exitPrice) > 0),
       realizedNetPnlCents: summary.estimatedPnlCents,
       economicsTrusted: !summary.isUnverifiedEconomics,
+      isEstimated: summary.fxRateSource === "benchmark",
+      confirmDiscrepancy,
+      currencyCode: summary.accountCurrency,
       isPartialExit: !summary.isFullClose,
     });
-  }, [summary, selectedOutcome, exitPrice]);
+  }, [summary, selectedOutcome, exitPrice, confirmDiscrepancy]);
 
   async function handleSubmit() {
     if (!trade || !summary || saving) return;
@@ -247,6 +252,7 @@ export function CloseTradeModal({ tradeId, onClose }: CloseTradeModalProps) {
         executions: allExecutions,
         status: summary.isFullClose ? "closed" : "partial",
         outcome: selectedOutcome,
+        confirmOutcomeDiscrepancy: confirmDiscrepancy,
         feesCents: toCents(fees || "0"),
         commissionCents: toCents(commission || "0"),
         swapCents: toCents(swap || "0"),
@@ -469,12 +475,17 @@ export function CloseTradeModal({ tradeId, onClose }: CloseTradeModalProps) {
                     value={selectedOutcome}
                     onChange={(val) => {
                       setOutcomeTouched(true);
+                      setConfirmDiscrepancy(false);
                       setSelectedOutcome(val);
                     }}
                     lifecycle={summary.isFullClose ? "closed" : "partial"}
                     hasRealizedPnl={Boolean(exitPrice && parseFloat(exitPrice) > 0)}
                     realizedNetPnlCents={summary.estimatedPnlCents}
                     economicsTrusted={!summary.isUnverifiedEconomics}
+                    isEstimated={summary.fxRateSource === "benchmark"}
+                    confirmDiscrepancy={confirmDiscrepancy}
+                    onConfirmDiscrepancyChange={setConfirmDiscrepancy}
+                    currencyCode={summary.accountCurrency}
                     isPartialExit={!summary.isFullClose}
                     compact
                   />

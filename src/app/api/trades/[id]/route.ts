@@ -160,6 +160,7 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
     body.slippageCents !== undefined ||
     body.direction !== undefined ||
     body.outcome !== undefined ||
+    body.confirmOutcomeDiscrepancy !== undefined ||
     body.status !== undefined;
 
   if (hasFinancialChange) {
@@ -258,6 +259,11 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
         : hasExitInFills
           ? undefined
           : existingOutcome;
+    const isEstimatedResult =
+      !economicsTrusted ||
+      (fxResolution.rateSource === "benchmark" && !fxResolution.isLiveBrokerFeed) ||
+      fxResolution.rateSource === "unavailable";
+    const confirmDiscrepancy = Boolean(body.confirmOutcomeDiscrepancy);
     const outcomeResolution = resolveTradeStatusAndOutcome({
       requestedStatus: body.status ?? trade.status,
       requestedOutcome,
@@ -266,6 +272,9 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
       engineOutcome: engineResult.outcome,
       netPnlCents: recomputedNetPnlCents,
       economicsTrusted,
+      isEstimated: isEstimatedResult,
+      confirmDiscrepancy,
+      currencyCode: accountCurrency,
       isDraft: body.isDraft ?? trade.isDraft,
     });
     if (!outcomeResolution.ok) {
@@ -275,6 +284,14 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
       selectedOutcome: outcomeResolution.selectedOutcome,
       source: "outcome" in body ? "user" : "auto",
       recordedAt: new Date().toISOString(),
+      ...(outcomeResolution.hasDiscrepancy && confirmDiscrepancy && economicsTrusted && !isEstimatedResult
+        ? {
+            discrepancyConfirmed: true,
+            calculatedOutcome: outcomeResolution.calculatedOutcome ?? null,
+            authoritativeNetPnlCents: recomputedNetPnlCents,
+          }
+        : {}),
+      ...(isEstimatedResult ? { isEstimatedResult: true } : {}),
     };
 
     let existingSetupObj: Record<string, unknown> = {};

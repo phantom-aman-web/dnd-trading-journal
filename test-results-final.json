@@ -1,14 +1,14 @@
 {
-  "timestamp": "2026-12-01T10:10:52.209Z",
+  "timestamp": "2026-12-01T15:12:45.492Z",
   "mode": "full",
   "totalSuites": 58,
   "ranSuites": 58,
   "passedSuites": 58,
   "failedSuites": 0,
   "blockedSuites": 0,
-  "totalPass": 524,
+  "totalPass": 536,
   "totalFail": 0,
-  "totalExpect": 3280,
+  "totalExpect": 3346,
   "suites": [
     {
       "file": "src/lib/accounts-currency.test.ts",
@@ -18,7 +18,7 @@
       "passCount": 7,
       "failCount": 0,
       "expectCount": 46,
-      "durationMs": 73
+      "durationMs": 145
     },
     {
       "file": "src/lib/analytics-honesty.test.ts",
@@ -28,7 +28,7 @@
       "passCount": 6,
       "failCount": 0,
       "expectCount": 24,
-      "durationMs": 64
+      "durationMs": 227
     },
     {
       "file": "src/lib/backup-safety.test.ts",
@@ -38,7 +38,7 @@
       "passCount": 10,
       "failCount": 0,
       "expectCount": 39,
-      "durationMs": 78
+      "durationMs": 194
     },
     {
       "file": "src/lib/behavioral-engine.test.ts",
@@ -48,7 +48,7 @@
       "passCount": 6,
       "failCount": 0,
       "expectCount": 26,
-      "durationMs": 69
+      "durationMs": 144
     },
     {
       "file": "src/lib/broker-csv-mappings.test.ts",
@@ -58,7 +58,7 @@
       "passCount": 35,
       "failCount": 0,
       "expectCount": 146,
-      "durationMs": 97
+      "durationMs": 196
     },
     {
       "file": "src/lib/checklist-adherence.test.ts",
@@ -68,7 +68,7 @@
       "passCount": 15,
       "failCount": 0,
       "expectCount": 79,
-      "durationMs": 70
+      "durationMs": 192
     },
     {
       "file": "src/lib/confirm-dialog.test.ts",
@@ -78,7 +78,7 @@
       "passCount": 2,
       "failCount": 0,
       "expectCount": 4,
-      "durationMs": 58
+      "durationMs": 166
     },
     {
       "file": "src/lib/duration-analytics.test.ts",
@@ -88,7 +88,7 @@
       "passCount": 5,
       "failCount": 0,
       "expectCount": 29,
-      "durationMs": 99
+      "durationMs": 175
     },
     {
       "file": "src/lib/filter-presets.test.ts",
@@ -98,7 +98,7 @@
       "passCount": 4,
       "failCount": 0,
       "expectCount": 16,
-      "durationMs": 77
+      "durationMs": 168
     },
     {
       "file": "src/lib/financial-engine.test.ts",
@@ -108,7 +108,7 @@
       "passCount": 63,
       "failCount": 0,
       "expectCount": 155,
-      "durationMs": 107
+      "durationMs": 226
     },
     {
       "file": "src/lib/financial-oracle.test.ts",
@@ -118,7 +118,7 @@
       "passCount": 13,
       "failCount": 0,
       "expectCount": 640,
-      "durationMs": 225
+      "durationMs": 500
     },
     {
       "file": "src/lib/global-search-domains.test.ts",
@@ -128,7 +128,7 @@
       "passCount": 9,
       "failCount": 0,
       "expectCount": 28,
-      "durationMs": 57
+      "durationMs": 171
     },
     {
       "file": "src/lib/import-and-sync.test.ts",
@@ -138,7 +138,7 @@
       "passCount": 7,
       "failCount": 0,
       "expectCount": 36,
-      "durationMs": 276
+      "durationMs": 752
     },
     {
       "file": "src/lib/instrument-catalog.test.ts",
@@ -148,7 +148,7 @@
       "passCount": 10,
       "failCount": 0,
       "expectCount": 87,
-      "durationMs": 73
+      "durationMs": 157
     },
     {
       "file": "src/lib/offline-sync.test.ts",
@@ -158,7 +158,7 @@
       "passCount": 6,
       "failCount": 0,
       "expectCount": 17,
-      "durationMs": 108
+      "durationMs": 160
     },
     {
       "file": "src/lib/onboarding-and-walkthrough.test.ts",
@@ -168,7 +168,7 @@
       "passCount": 3,
       "failCount": 0,
       "expectCount": 23,
-      "durationMs": 134
+      "durationMs": 373
     },
     {
       "file": "src/lib/optimistic-mutations.test.ts",
@@ -178,7 +178,7 @@
       "passCount": 8,
       "failCount": 0,
       "expectCount": 38,
-      "durationMs": 64
+      "durationMs": 197
     },
     {
       "file": "src/lib/optimistic.test.ts",
@@ -188,7 +188,7 @@
       "passCount": 8,
       "failCount": 0,
       "expectCount": 28,
-      "durationMs": 64
+      "durationMs": 206
     },
     {
       "file": "src/lib/phase1-4-acceptance-deep.test.ts",
@@ -198,7 +198,7 @@
       "passCount": 11,
       "failCount": 0,
       "expectCount": 51,
-      "durationMs": 74
+      "durationMs": 264
     },
     {
       "file": "src/lib/phase1-hardening.test.ts",
@@ -208,7 +208,7 @@
       "passCount": 12,
       "failCount": 0,
       "expectCount": 57,
-      "durationMs": 80
+      "durationMs": 292
     },
     {
       "file": "src/lib/phase2-workflow.test.ts",
@@ -218,7 +218,7 @@
       "passCount": 17,
       "failCount": 0,
       "expectCount": 90,
-      "durationMs": 73
+      "durationMs": 239
     },
     {
       "file": "src/lib/phase3-analytics.test.ts",
@@ -228,7 +228,7 @@
       "passCount": 11,
       "failCount": 0,
       "expectCount": 158,
-      "durationMs": 70
+      "durationMs": 247
     },
     {
       "file": "src/lib/phase4-secondary-workflows.test.ts",
@@ -238,7 +238,7 @@
       "passCount": 12,
       "failCount": 0,
       "expectCount": 51,
-      "durationMs": 99
+      "durationMs": 238
     },
     {
       "file": "src/lib/phase5-workspace-widgets.test.ts",
@@ -248,7 +248,7 @@
       "passCount": 10,
       "failCount": 0,
       "expectCount": 128,
-      "durationMs": 92
+      "durationMs": 219
     },
     {
       "file": "src/lib/population.test.ts",
@@ -258,7 +258,7 @@
       "passCount": 12,
       "failCount": 0,
       "expectCount": 49,
-      "durationMs": 83
+      "durationMs": 191
     },
     {
       "file": "src/lib/prop-firm-engine.test.ts",
@@ -268,7 +268,7 @@
       "passCount": 10,
       "failCount": 0,
       "expectCount": 46,
-      "durationMs": 87
+      "durationMs": 229
     },
     {
       "file": "src/lib/prop-lifecycle.test.ts",
@@ -278,7 +278,7 @@
       "passCount": 27,
       "failCount": 0,
       "expectCount": 146,
-      "durationMs": 101
+      "durationMs": 299
     },
     {
       "file": "src/lib/prop-phase-isolation.test.ts",
@@ -288,7 +288,7 @@
       "passCount": 6,
       "failCount": 0,
       "expectCount": 40,
-      "durationMs": 83
+      "durationMs": 264
     },
     {
       "file": "src/lib/prop-simulator.test.ts",
@@ -298,7 +298,7 @@
       "passCount": 11,
       "failCount": 0,
       "expectCount": 41,
-      "durationMs": 155
+      "durationMs": 407
     },
     {
       "file": "src/lib/refresh-stability.test.ts",
@@ -308,7 +308,7 @@
       "passCount": 3,
       "failCount": 0,
       "expectCount": 27,
-      "durationMs": 61
+      "durationMs": 201
     },
     {
       "file": "src/lib/report-builder-formatting.test.ts",
@@ -318,7 +318,7 @@
       "passCount": 3,
       "failCount": 0,
       "expectCount": 22,
-      "durationMs": 58
+      "durationMs": 166
     },
     {
       "file": "src/lib/strategy-comparison.test.ts",
@@ -328,7 +328,7 @@
       "passCount": 5,
       "failCount": 0,
       "expectCount": 22,
-      "durationMs": 53
+      "durationMs": 177
     },
     {
       "file": "src/lib/strategy-custom-fields.test.ts",
@@ -338,7 +338,7 @@
       "passCount": 2,
       "failCount": 0,
       "expectCount": 24,
-      "durationMs": 61
+      "durationMs": 226
     },
     {
       "file": "src/lib/strategy-management.test.ts",
@@ -348,7 +348,7 @@
       "passCount": 8,
       "failCount": 0,
       "expectCount": 55,
-      "durationMs": 77
+      "durationMs": 202
     },
     {
       "file": "src/lib/terminal-theme.test.ts",
@@ -358,7 +358,7 @@
       "passCount": 2,
       "failCount": 0,
       "expectCount": 23,
-      "durationMs": 75
+      "durationMs": 209
     },
     {
       "file": "src/lib/test-db-guard.test.ts",
@@ -368,7 +368,7 @@
       "passCount": 8,
       "failCount": 0,
       "expectCount": 28,
-      "durationMs": 78
+      "durationMs": 236
     },
     {
       "file": "src/lib/trade-form-risk.test.ts",
@@ -378,17 +378,17 @@
       "passCount": 4,
       "failCount": 0,
       "expectCount": 19,
-      "durationMs": 67
+      "durationMs": 208
     },
     {
       "file": "src/lib/trade-outcome.test.ts",
       "category": "offline",
       "status": "PASS",
       "ran": true,
-      "passCount": 5,
+      "passCount": 17,
       "failCount": 0,
-      "expectCount": 38,
-      "durationMs": 83
+      "expectCount": 104,
+      "durationMs": 215
     },
     {
       "file": "src/lib/trades-filtering.test.ts",
@@ -398,7 +398,7 @@
       "passCount": 6,
       "failCount": 0,
       "expectCount": 13,
-      "durationMs": 63
+      "durationMs": 201
     },
     {
       "file": "src/lib/trades-log-tabs.test.ts",
@@ -408,7 +408,7 @@
       "passCount": 2,
       "failCount": 0,
       "expectCount": 9,
-      "durationMs": 77
+      "durationMs": 171
     },
     {
       "file": "src/lib/trades-pagination-search.test.ts",
@@ -418,7 +418,7 @@
       "passCount": 5,
       "failCount": 0,
       "expectCount": 26,
-      "durationMs": 61
+      "durationMs": 204
     },
     {
       "file": "src/lib/watchlist-outcomes.test.ts",
@@ -428,7 +428,7 @@
       "passCount": 2,
       "failCount": 0,
       "expectCount": 12,
-      "durationMs": 79
+      "durationMs": 198
     },
     {
       "file": "src/lib/xlsx-importer.test.ts",
@@ -438,7 +438,7 @@
       "passCount": 3,
       "failCount": 0,
       "expectCount": 24,
-      "durationMs": 240
+      "durationMs": 734
     },
     {
       "file": "src/lib/telegram/advanced-templates.test.ts",
@@ -448,7 +448,7 @@
       "passCount": 4,
       "failCount": 0,
       "expectCount": 43,
-      "durationMs": 84
+      "durationMs": 238
     },
     {
       "file": "src/lib/telegram/encryption.test.ts",
@@ -458,7 +458,7 @@
       "passCount": 7,
       "failCount": 0,
       "expectCount": 16,
-      "durationMs": 511
+      "durationMs": 1229
     },
     {
       "file": "src/lib/telegram/formatter.test.ts",
@@ -468,7 +468,7 @@
       "passCount": 8,
       "failCount": 0,
       "expectCount": 43,
-      "durationMs": 70
+      "durationMs": 200
     },
     {
       "file": "src/lib/telegram/multi-image-publishing.test.ts",
@@ -478,7 +478,7 @@
       "passCount": 3,
       "failCount": 0,
       "expectCount": 18,
-      "durationMs": 371
+      "durationMs": 598
     },
     {
       "file": "src/lib/telegram/telegram-integration.test.ts",
@@ -488,7 +488,7 @@
       "passCount": 22,
       "failCount": 0,
       "expectCount": 87,
-      "durationMs": 375
+      "durationMs": 977
     },
     {
       "file": "src/lib/telegram/worker-auth.test.ts",
@@ -498,7 +498,7 @@
       "passCount": 6,
       "failCount": 0,
       "expectCount": 22,
-      "durationMs": 385
+      "durationMs": 910
     },
     {
       "file": "src/lib/economic-calendar-json.test.ts",
@@ -508,7 +508,7 @@
       "passCount": 4,
       "failCount": 0,
       "expectCount": 54,
-      "durationMs": 730
+      "durationMs": 2020
     },
     {
       "file": "src/lib/economic-calendar-weekly-bulk.test.ts",
@@ -518,7 +518,7 @@
       "passCount": 12,
       "failCount": 0,
       "expectCount": 57,
-      "durationMs": 505
+      "durationMs": 1149
     },
     {
       "file": "src/lib/multi-user-isolation.test.ts",
@@ -528,7 +528,7 @@
       "passCount": 2,
       "failCount": 0,
       "expectCount": 13,
-      "durationMs": 297
+      "durationMs": 798
     },
     {
       "file": "src/lib/trade-idempotency.test.ts",
@@ -538,7 +538,7 @@
       "passCount": 8,
       "failCount": 0,
       "expectCount": 30,
-      "durationMs": 730
+      "durationMs": 1304
     },
     {
       "file": "src/lib/user-data-deletion.test.ts",
@@ -548,7 +548,7 @@
       "passCount": 3,
       "failCount": 0,
       "expectCount": 75,
-      "durationMs": 1341
+      "durationMs": 3055
     },
     {
       "file": "src/lib/telegram/custom-composer.test.ts",
@@ -558,7 +558,7 @@
       "passCount": 7,
       "failCount": 0,
       "expectCount": 43,
-      "durationMs": 768
+      "durationMs": 2221
     },
     {
       "file": "src/lib/telegram/news-alert-scheduler.test.ts",
@@ -568,7 +568,7 @@
       "passCount": 3,
       "failCount": 0,
       "expectCount": 21,
-      "durationMs": 875
+      "durationMs": 2010
     },
     {
       "file": "src/lib/telegram/realworld-multi-image.test.ts",
@@ -578,7 +578,7 @@
       "passCount": 4,
       "failCount": 0,
       "expectCount": 37,
-      "durationMs": 1082
+      "durationMs": 3003
     },
     {
       "file": "src/lib/telegram/webhook.test.ts",
@@ -588,7 +588,7 @@
       "passCount": 17,
       "failCount": 0,
       "expectCount": 61,
-      "durationMs": 1558
+      "durationMs": 3332
     }
   ]
 }

@@ -95,6 +95,7 @@ const TradeCreateSchema = z.object({
   behaviorFlags: z.array(z.string()).default([]),
   status: z.string().default("open"),
   outcome: z.enum(["pending", "win", "loss", "breakeven", "partial"]).optional().nullable(),
+  confirmOutcomeDiscrepancy: z.boolean().default(false),
   isDraft: z.boolean().default(false),
   partialExits: z.array(PartialExitSchema).default([]),
   mediaIds: z.array(z.string()).default([]),
@@ -481,6 +482,11 @@ export async function POST(req: NextRequest) {
     }),
   };
 
+  const isEstimatedResult =
+    !economicsTrusted ||
+    (fxResolution.rateSource === "benchmark" && !fxResolution.isLiveBrokerFeed) ||
+    fxResolution.rateSource === "unavailable";
+
   const outcomeResolution = resolveTradeStatusAndOutcome({
     requestedStatus: data.status,
     requestedOutcome: data.outcome ?? null,
@@ -489,6 +495,9 @@ export async function POST(req: NextRequest) {
     engineOutcome: engineResult.outcome,
     netPnlCents: calc.netPnlCents,
     economicsTrusted,
+    isEstimated: isEstimatedResult,
+    confirmDiscrepancy: data.confirmOutcomeDiscrepancy,
+    currencyCode: accountCurrency,
     isDraft: data.isDraft,
   });
   if (!outcomeResolution.ok) {
@@ -501,6 +510,14 @@ export async function POST(req: NextRequest) {
     selectedOutcome: outcomeResolution.selectedOutcome,
     source: data.outcome ? "user" : "auto",
     recordedAt: new Date().toISOString(),
+    ...(outcomeResolution.hasDiscrepancy && data.confirmOutcomeDiscrepancy && economicsTrusted && !isEstimatedResult
+      ? {
+          discrepancyConfirmed: true,
+          calculatedOutcome: outcomeResolution.calculatedOutcome ?? null,
+          authoritativeNetPnlCents: calc.netPnlCents,
+        }
+      : {}),
+    ...(isEstimatedResult ? { isEstimatedResult: true } : {}),
   };
 
   // ── CHECKLIST ANTI-CHEAT (Fix #1) ────────────────────────────────
