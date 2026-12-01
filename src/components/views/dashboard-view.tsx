@@ -41,6 +41,7 @@ import { CustomizeDashboardDialog } from "@/components/dashboard/customize-dashb
 import { FavoriteTradesWidget } from "@/components/dashboard/favorite-trades-widget";
 import { useNav } from "@/lib/nav-store";
 import { formatSignedCents, formatR, formatPct, formatProfitFactor } from "@/lib/money";
+import { getTradeDisplayLifecycleAndOutcome, getTradeFinancialDisplay } from "@/lib/trade-outcome";
 import { PrivacyMask } from "@/components/common/privacy-mask";
 import { usePrivacyStore } from "@/lib/privacy-store";
 import { cn } from "@/lib/utils";
@@ -155,7 +156,9 @@ interface TradeRow {
   instrumentSymbol: string;
   direction: "long" | "short";
   status: string;
+  isDraft?: boolean | null;
   setupGrade: string | null;
+  setupJson?: string | null;
   netPnlCents: number;
   actualR: string | null;
   entryTime: string | null;
@@ -1053,9 +1056,19 @@ function Th({ children, className }: { children: React.ReactNode; className?: st
 
 function TradeRowDesktop({ trade, onOpen }: { trade: TradeRow; onOpen: () => void }) {
   const pnl = formatSignedCents(trade.netPnlCents);
+  const finDisplay = getTradeFinancialDisplay(trade);
+  const displayStatus = getTradeDisplayLifecycleAndOutcome(trade);
   const adherence = tradeAdherencePct(trade);
   const setupName = trade.strategy?.name ?? "—";
   const isLong = trade.direction === "long";
+
+  const pnlCellContent = finDisplay.pnlAvailable
+    ? <PrivacyMask value={pnl.text} />
+    : finDisplay.isQualitativeOnly
+      ? `${displayStatus.outcomeLabel} · N/A`
+      : finDisplay.isUnverified
+        ? "Unverified"
+        : displayStatus.lifecycleLabel;
 
   return (
     <tr
@@ -1095,10 +1108,16 @@ function TradeRowDesktop({ trade, onOpen }: { trade: TradeRow; onOpen: () => voi
       <td
         className={cn(
           "px-4 py-2.5 text-right font-semibold tnum whitespace-nowrap",
-          pnl.sign > 0 ? "text-profit" : pnl.sign < 0 ? "text-loss" : "text-muted-foreground",
+          finDisplay.pnlAvailable
+            ? (pnl.sign > 0 ? "text-profit" : pnl.sign < 0 ? "text-loss" : "text-muted-foreground")
+            : displayStatus.outcomeKey === "win"
+              ? "text-profit"
+              : displayStatus.outcomeKey === "loss"
+                ? "text-loss"
+                : "text-muted-foreground",
         )}
       >
-        <PrivacyMask value={pnl.text} />
+        {pnlCellContent}
       </td>
       <td className="px-4 py-2.5 text-right tnum">
         <span
@@ -1116,9 +1135,19 @@ function TradeRowDesktop({ trade, onOpen }: { trade: TradeRow; onOpen: () => voi
 
 function TradeRowMobile({ trade, onOpen }: { trade: TradeRow; onOpen: () => void }) {
   const pnl = formatSignedCents(trade.netPnlCents);
+  const finDisplay = getTradeFinancialDisplay(trade);
+  const displayStatus = getTradeDisplayLifecycleAndOutcome(trade);
   const adherence = tradeAdherencePct(trade);
   const isLong = trade.direction === "long";
   const setupName = trade.strategy?.name ?? "—";
+
+  const pnlText = finDisplay.pnlAvailable
+    ? <PrivacyMask value={pnl.text} />
+    : finDisplay.isQualitativeOnly
+      ? `${displayStatus.outcomeLabel} · N/A`
+      : finDisplay.isUnverified
+        ? "Unverified"
+        : displayStatus.lifecycleLabel;
 
   return (
     <li onClick={onOpen} className="p-3 hover:bg-muted/50 active:bg-background cursor-pointer">
@@ -1146,10 +1175,16 @@ function TradeRowMobile({ trade, onOpen }: { trade: TradeRow; onOpen: () => void
           <div
             className={cn(
               "text-sm font-semibold tnum",
-              pnl.sign > 0 ? "text-profit" : pnl.sign < 0 ? "text-loss" : "text-muted-foreground",
+              finDisplay.pnlAvailable
+                ? (pnl.sign > 0 ? "text-profit" : pnl.sign < 0 ? "text-loss" : "text-muted-foreground")
+                : displayStatus.outcomeKey === "win"
+                  ? "text-profit"
+                  : displayStatus.outcomeKey === "loss"
+                    ? "text-loss"
+                    : "text-muted-foreground",
             )}
           >
-            <PrivacyMask value={pnl.text} />
+            {pnlText}
           </div>
           <div
             className={cn(

@@ -130,10 +130,10 @@ export async function GET(req: NextRequest) {
     if (accountId && accountId !== "all") priorWhere.accountId = accountId;
     const priorTrades = await db.trade.findMany({
       where: priorWhere,
-      select: { netPnlCents: true, tagsJson: true, notes: true },
+      select: { netPnlCents: true, tagsJson: true, notes: true, setupJson: true },
     });
     priorRealizedPnlCents = priorTrades
-      .filter((t) => !isSyntheticSampleTrade(t))
+      .filter((t) => !isSyntheticSampleTrade(t) && !hasUnverifiedEconomics(t))
       .reduce((sum, t) => sum + (t.netPnlCents || 0), 0);
   }
 

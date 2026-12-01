@@ -11,6 +11,7 @@ import {
   resolveQuoteToAccountConversion,
   shouldTrustEconomicsForFinalizedMetrics,
   buildTradeProvenanceRecord,
+  buildInitialRiskSnapshot,
   derivePersistedTradeStatus,
 } from "@/lib/instrument-bridge";
 import { resolveInstrumentForServer } from "@/lib/instrument-resolver";
@@ -26,6 +27,7 @@ import { audit } from "@/lib/audit";
 import { persistAndQueueTradeTelegramPost, type TradeSaveTelegramResult } from "@/lib/telegram/delivery-engine";
 import { triggerChallengeRuleAlertsForAccount } from "@/lib/prop-simulator-engine";
 import {
+  computePositionExposure,
   resolveTradeStatusAndOutcome,
   type OutcomeSelectionMetadata,
 } from "@/lib/trade-outcome";
@@ -74,6 +76,11 @@ const TradeCreateSchema = z.object({
   plannedStopPrice: z.string().optional().nullable(),
   plannedTargetPrice: z.string().optional().nullable(),
   plannedRiskPct: z.string().optional().nullable(),
+  plannedQuantity: z.string().optional().nullable(),
+  initialStopPrice: z.string().optional().nullable(),
+  actualStopPrice: z.string().optional().nullable(),
+  trailingStopPrice: z.string().optional().nullable(),
+  positionSize: z.string().optional().nullable(),
   executions: z.array(ExecutionSchema).default([]),
   feesCents: z.number().int().default(0),
   commissionCents: z.number().int().default(0),
@@ -95,7 +102,12 @@ const TradeCreateSchema = z.object({
   behaviorFlags: z.array(z.string()).default([]),
   status: z.string().default("open"),
   outcome: z.enum(["pending", "win", "loss", "breakeven", "partial"]).optional().nullable(),
-  confirmOutcomeDiscrepancy: z.boolean().default(false),
+  resultMode: z.enum(["executions", "manual_pnl", "qualitative_only"]).optional().nullable(),
+  manualNetPnlCents: z.number().int().optional().nullable(),
+  manualGrossPnlCents: z.number().int().optional().nullable(),
+  manualPnlCurrency: z.string().optional().nullable(),
+  manualPnlKind: z.enum(["net", "gross"]).optional().nullable(),
+  manualCostsIncluded: z.boolean().optional().nullable(),
   isDraft: z.boolean().default(false),
   partialExits: z.array(PartialExitSchema).default([]),
   mediaIds: z.array(z.string()).default([]),
@@ -198,20 +210,24 @@ export async function GET(req: NextRequest) {
   if (q.setupGrade) where.setupGrade = q.setupGrade;
   if (q.tag) where.tagsJson = { contains: `"${q.tag}"` };
 
-  // Outcome filtering
+  // Outcome filtering (supports Level 4 Qualitative-Only + Pending across Open/Planned/Partially Closed)
   if (q.outcome && q.outcome !== "all") {
-    if (q.outcome === "win") {
-      where.netPnlCents = { gt: 0 };
+    if (q.outcome === "win" || q.outcome === "loss" || q.outcome === "breakeven") {
       where.status = { notIn: ["open", "planned", "partial", "partial_win", "partial_loss", "partial_breakeven", "cancelled"] };
       where.isDraft = false;
-    } else if (q.outcome === "loss") {
-      where.netPnlCents = { lt: 0 };
-      where.status = { notIn: ["open", "planned", "partial", "partial_win", "partial_loss", "partial_breakeven", "cancelled"] };
-      where.isDraft = false;
-    } else if (q.outcome === "breakeven") {
-      where.netPnlCents = 0;
-      where.status = { notIn: ["open", "planned", "partial", "partial_win", "partial_loss", "partial_breakeven", "cancelled"] };
-      where.isDraft = false;
+      const numericClause =
+        q.outcome === "win"
+          ? { netPnlCents: { gt: 0 } }
+          : q.outcome === "loss"
+            ? { netPnlCents: { lt: 0 } }
+            : { netPnlCents: 0, NOT: { setupJson: { contains: '"qualitative_only"' } } };
+      const qualitativeClause = {
+        AND: [
+          { setupJson: { contains: '"qualitative_only"' } },
+          { setupJson: { contains: `"selectedOutcome":"${q.outcome}"` } },
+        ],
+      };
+      where.AND = [...(where.AND || []), { OR: [numericClause, qualitativeClause] }];
     } else if (q.outcome === "partial") {
       where.status = { in: ["partial", "partial_win", "partial_loss", "partial_breakeven"] };
       where.isDraft = false;
@@ -220,6 +236,7 @@ export async function GET(req: NextRequest) {
         ...(where.OR || []),
         { status: "open" },
         { status: "planned" },
+        { status: { in: ["partial", "partial_win", "partial_loss", "partial_breakeven"] } },
         { isDraft: true },
       ];
     }
@@ -416,10 +433,23 @@ export async function POST(req: NextRequest) {
     if (!strat) return bad("Strategy not found or not owned by user");
   }
 
+  // Validate fill quantity accounting cleanly
+  const exposure = computePositionExposure(
+    data.executions,
+    data.plannedQuantity ?? data.positionSize ?? null,
+  );
+  if (exposure.hasExitExecutions && !exposure.hasEntryExecutions) {
+    if (claimedIdempotencyKey) await releaseIdempotencyKey(user.id, claimedIdempotencyKey);
+    return bad("Exit execution requires at least one entry execution.");
+  }
+  if (exposure.isOverClosed) {
+    if (claimedIdempotencyKey) await releaseIdempotencyKey(user.id, claimedIdempotencyKey);
+    return bad(
+      `Total exit quantity (${exposure.closedQuantity}) exceeds entered position quantity (${exposure.initialQuantity}).`,
+    );
+  }
+
   // ── SERVER-SIDE FINANCIAL CALCULATION (Authoritative Engine) ───
-  // The FinancialEngine is the SINGLE authoritative source for all financial
-  // calculations (spec §1). The legacy calculateTradeMetrics is retained only
-  // for backward compatibility with code paths that haven't migrated yet.
   const accountCurrency = account.currency ?? "USD";
   const instrumentEconomics = toInstrumentEconomics(instrument, accountCurrency);
   const fxResolution = resolveQuoteToAccountConversion(
@@ -428,6 +458,12 @@ export async function POST(req: NextRequest) {
     data.conversionRate,
     data.conversionDirection,
   );
+  const plannedQtyForCalc = data.plannedQuantity ?? data.positionSize ?? null;
+  // Actual Initial Stop is strictly distinct from Planned Stop-Loss (never substituted).
+  const explicitInitialStop =
+    (data.initialStopPrice && data.initialStopPrice.trim()) ||
+    (data.actualStopPrice && data.actualStopPrice.trim()) ||
+    null;
   const engineResult = calculateTradeMetrics({
     instrument: instrumentEconomics,
     accountCurrency,
@@ -435,6 +471,9 @@ export async function POST(req: NextRequest) {
     plannedEntryPrice: data.plannedEntryPrice ?? null,
     plannedStopPrice: data.plannedStopPrice ?? null,
     plannedTargetPrice: data.plannedTargetPrice ?? null,
+    plannedQuantity: plannedQtyForCalc,
+    actualStopPrice: explicitInitialStop,
+    requireActualStopForR: true,
     fills: data.executions.map((e) => ({
       kind: e.kind,
       price: e.price,
@@ -449,30 +488,164 @@ export async function POST(req: NextRequest) {
   });
   const hasExitFill = data.executions.some((e) => e.kind === "exit");
   if (hasExitFill && engineResult.pnlAvailability === "UNAVAILABLE") {
+    if (claimedIdempotencyKey) await releaseIdempotencyKey(user.id, claimedIdempotencyKey);
     return bad(
       `Currency conversion rate required to convert ${instrumentEconomics.quoteCurrency} P&L into account currency ${accountCurrency}.`,
     );
   }
-  const economicsTrusted = shouldTrustEconomicsForFinalizedMetrics(resolved.economicsStatus);
+
+  // Level 3: User-Entered Realized Monetary P&L (for completed historical trades without full exit fills)
+  const totalCostsCents =
+    data.feesCents + data.commissionCents + data.swapCents + data.slippageCents;
+  const hasManualPnl =
+    !hasExitFill &&
+    data.resultMode === "manual_pnl" &&
+    (data.manualNetPnlCents != null || data.manualGrossPnlCents != null);
+
+  let manualConvertedGrossCents = 0;
+  let manualConvertedNetCents = 0;
+  let manualFxResolution = fxResolution;
+  let manualRawInputCents: number | null = null;
+  let manualSourceCurr = accountCurrency;
+  let manualKind: "net" | "gross" = "net";
+  let manualCostsIncluded = true;
+
+  if (hasManualPnl) {
+    manualSourceCurr = (data.manualPnlCurrency || accountCurrency).trim().toUpperCase();
+    manualKind = data.manualPnlKind ?? (data.manualNetPnlCents != null ? "net" : "gross");
+    manualCostsIncluded =
+      data.manualCostsIncluded !== undefined && data.manualCostsIncluded !== null
+        ? data.manualCostsIncluded
+        : manualKind === "net";
+    manualRawInputCents =
+      manualKind === "net"
+        ? (data.manualNetPnlCents ?? data.manualGrossPnlCents ?? 0)
+        : (data.manualGrossPnlCents ?? data.manualNetPnlCents ?? 0);
+
+    manualFxResolution = resolveQuoteToAccountConversion(
+      manualSourceCurr,
+      accountCurrency,
+      data.conversionRate,
+      data.conversionDirection,
+    );
+    if (manualFxResolution.rateSource === "unavailable" || manualFxResolution.conversionRate == null) {
+      if (claimedIdempotencyKey) await releaseIdempotencyKey(user.id, claimedIdempotencyKey);
+      return bad(
+        `Currency conversion rate required to convert manual P&L from ${manualSourceCurr} into account currency ${accountCurrency}.`,
+      );
+    }
+
+    const rate = manualFxResolution.conversionRate;
+    const rawInAccountCents =
+      manualSourceCurr === accountCurrency
+        ? manualRawInputCents
+        : Math.round(manualRawInputCents * rate);
+
+    if (manualCostsIncluded) {
+      manualConvertedNetCents = rawInAccountCents;
+      manualConvertedGrossCents = rawInAccountCents + totalCostsCents;
+    } else {
+      manualConvertedGrossCents = rawInAccountCents;
+      manualConvertedNetCents = rawInAccountCents - totalCostsCents;
+    }
+  }
+
+  const isQualitativeClosed =
+    !data.isDraft &&
+    data.status === "closed" &&
+    !hasExitFill &&
+    !hasManualPnl &&
+    data.resultMode !== "executions";
+
+  const economicsTrusted = hasManualPnl
+    ? manualFxResolution.rateSource !== "unavailable"
+    : isQualitativeClosed
+      ? false
+      : shouldTrustEconomicsForFinalizedMetrics(resolved.economicsStatus);
+
+  const effectiveFxForProvenance = hasManualPnl ? manualFxResolution : fxResolution;
   const economicsProvenance = buildTradeProvenanceRecord({
     economicsStatus: resolved.economicsStatus ?? "estimated_default",
     instrumentSource: resolved.source,
     quoteCurrency: instrumentEconomics.quoteCurrency,
     pointValueCents: instrumentEconomics.pointValueCents,
-    fxResolution,
+    fxResolution: effectiveFxForProvenance,
+    hasUserEnteredPnl: hasManualPnl,
+    isQualitativeOnly: isQualitativeClosed,
+    manualPnlKind: manualKind,
+    manualPnlIncludedCosts: manualCostsIncluded,
+    manualPnlSourceCurrency: manualSourceCurr,
+    manualRawProfitCents: manualRawInputCents,
   });
-  // Use engine result in account currency when economics are verified/user-configured;
-  // for estimated/unresolved instruments, preserve execution records while withholding unverified finalized P&L/R/balance impact.
+
   const isCancelled = data.status === "cancelled";
+  // Actual Initial Risk strictly requires actual entry + qty + explicit initial stop (never Planned Risk).
+  const initialRiskCentsForTrade = engineResult.convertedActualInitialRiskCents ?? null;
+  const initialRiskSnapshot =
+    !isCancelled &&
+    !data.isDraft &&
+    !isQualitativeClosed &&
+    data.status !== "planned" &&
+    exposure.hasEntryExecutions &&
+    economicsTrusted &&
+    fxResolution.rateSource !== "unavailable"
+      ? buildInitialRiskSnapshot({
+          initialStopPrice: explicitInitialStop,
+          actualEntryPrice: engineResult.entryPriceAvg,
+          actualQuantity: engineResult.entryQuantity,
+          initialRiskNativeCents: engineResult.actualInitialRiskNativeCents,
+          initialRiskAccountCents: engineResult.convertedActualInitialRiskCents,
+          accountCurrency,
+          fxResolution,
+        })
+      : null;
+
+  let manualActualR: string | null = null;
+  if (
+    hasManualPnl &&
+    economicsTrusted &&
+    initialRiskCentsForTrade != null &&
+    initialRiskCentsForTrade > 0
+  ) {
+    manualActualR = (manualConvertedNetCents / initialRiskCentsForTrade).toFixed(4).replace(/\.?0+$/, "");
+  }
+
+  const finalGrossCents = isCancelled
+    ? 0
+    : hasManualPnl
+      ? manualConvertedGrossCents
+      : economicsTrusted
+        ? (engineResult.convertedGrossPnlCents ?? 0)
+        : 0;
+  const finalNetCents = isCancelled
+    ? 0
+    : hasManualPnl
+      ? manualConvertedNetCents
+      : economicsTrusted
+        ? (engineResult.convertedNetPnlCents ?? 0)
+        : 0;
+  const finalActualR = isCancelled
+    ? null
+    : hasManualPnl
+      ? manualActualR
+      : economicsTrusted
+        ? engineResult.actualR
+        : null;
+
   const calc = {
     entryPriceAvg: engineResult.entryPriceAvg,
     exitPriceAvg: engineResult.exitPriceAvg,
-    totalQuantity: engineResult.entryQuantity,
-    grossPnlCents: !isCancelled && economicsTrusted ? (engineResult.convertedGrossPnlCents ?? 0) : 0,
-    netPnlCents: !isCancelled && economicsTrusted ? (engineResult.convertedNetPnlCents ?? 0) : 0,
-    actualR: !isCancelled && economicsTrusted ? engineResult.actualR : null,
+    totalQuantity:
+      engineResult.entryQuantity && engineResult.entryQuantity !== "0"
+        ? engineResult.entryQuantity
+        : (plannedQtyForCalc ?? null),
+    grossPnlCents: finalGrossCents,
+    netPnlCents: finalNetCents,
+    actualR: finalActualR,
     plannedRR: engineResult.plannedRR,
-    riskAmountCents: !isCancelled && economicsTrusted ? (engineResult.convertedRiskAmountCents ?? engineResult.plannedRiskAmountCents) : null,
+    riskAmountCents: !isCancelled && economicsTrusted
+      ? (engineResult.convertedRiskAmountCents ?? engineResult.plannedRiskAmountCents)
+      : null,
     rewardAmountCents: !isCancelled && economicsTrusted ? engineResult.plannedRewardAmountCents : null,
     status: derivePersistedTradeStatus({
       requestedStatus: data.status,
@@ -483,20 +656,36 @@ export async function POST(req: NextRequest) {
   };
 
   const isEstimatedResult =
-    !economicsTrusted ||
-    (fxResolution.rateSource === "benchmark" && !fxResolution.isLiveBrokerFeed) ||
-    fxResolution.rateSource === "unavailable";
+    !isQualitativeClosed &&
+    (!economicsTrusted ||
+      (effectiveFxForProvenance.rateSource === "benchmark" && !effectiveFxForProvenance.isLiveBrokerFeed) ||
+      effectiveFxForProvenance.rateSource === "unavailable");
+
+  const provenanceLabel =
+    economicsProvenance.financialProvenanceLevel === "user_entered"
+      ? "User-Entered Realized P&L"
+      : economicsProvenance.financialProvenanceLevel === "calculated_verified"
+        ? "Verified Execution Calculation"
+        : economicsProvenance.financialProvenanceLevel === "qualitative_only"
+          ? "Qualitative Only (P&L Unavailable)"
+          : "Estimated Economics / Benchmark FX";
 
   const outcomeResolution = resolveTradeStatusAndOutcome({
     requestedStatus: data.status,
     requestedOutcome: data.outcome ?? null,
     hasExitFill,
+    hasManualPnl,
+    resultMode: isQualitativeClosed
+      ? "qualitative_only"
+      : hasManualPnl
+        ? "manual_pnl"
+        : "executions",
     engineStatus: engineResult.status,
     engineOutcome: engineResult.outcome,
     netPnlCents: calc.netPnlCents,
     economicsTrusted,
     isEstimated: isEstimatedResult,
-    confirmDiscrepancy: data.confirmOutcomeDiscrepancy,
+    provenanceLabel,
     currencyCode: accountCurrency,
     isDraft: data.isDraft,
   });
@@ -504,19 +693,24 @@ export async function POST(req: NextRequest) {
     if (claimedIdempotencyKey) {
       await releaseIdempotencyKey(user.id, claimedIdempotencyKey);
     }
-    return bad(outcomeResolution.error ?? "Selected trade outcome conflicts with lifecycle or realized P&L.");
+    return new Response(
+      JSON.stringify({
+        error: outcomeResolution.error ?? "Selected trade outcome conflicts with lifecycle or realized P&L.",
+        discrepancy: outcomeResolution.discrepancy ?? null,
+      }),
+      { status: 400, headers: { "Content-Type": "application/json" } },
+    );
   }
   const outcomeSelectionMeta: OutcomeSelectionMetadata = {
     selectedOutcome: outcomeResolution.selectedOutcome,
     source: data.outcome ? "user" : "auto",
     recordedAt: new Date().toISOString(),
-    ...(outcomeResolution.hasDiscrepancy && data.confirmOutcomeDiscrepancy && economicsTrusted && !isEstimatedResult
-      ? {
-          discrepancyConfirmed: true,
-          calculatedOutcome: outcomeResolution.calculatedOutcome ?? null,
-          authoritativeNetPnlCents: calc.netPnlCents,
-        }
-      : {}),
+    resultMode: isQualitativeClosed
+      ? "qualitative_only"
+      : hasManualPnl
+        ? "manual_pnl"
+        : "executions",
+    ...(outcomeResolution.isQualitativeOnly ? { isQualitativeOnly: true } : {}),
     ...(isEstimatedResult ? { isEstimatedResult: true } : {}),
   };
 
@@ -678,6 +872,11 @@ export async function POST(req: NextRequest) {
           ...(idempotencyKey ? { _idempotencyKey: idempotencyKey } : {}),
           _economicsProvenance: economicsProvenance,
           _outcomeSelection: outcomeSelectionMeta,
+          ...(initialRiskSnapshot ? { _initialRiskSnapshot: initialRiskSnapshot } : {}),
+          ...(data.plannedQuantity ? { plannedQuantity: data.plannedQuantity } : {}),
+          ...(data.trailingStopPrice || data.actualStopPrice
+            ? { activeStopPrice: data.trailingStopPrice || data.actualStopPrice }
+            : {}),
           ...(activeSv ? {
             strategySnapshot: {
               versionId: activeSv.id,

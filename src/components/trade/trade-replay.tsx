@@ -24,6 +24,7 @@ import { formatPrice, formatSignedCents, formatR } from "@/lib/money";
 import { getInstrumentQuoteCurrency, resolveInstrument } from "@/lib/instrument-catalog";
 import {
   assessInstrumentEconomics,
+  parseInitialRiskSnapshot,
   parseTradeProvenance,
   resolveQuoteToAccountConversion,
 } from "@/lib/instrument-bridge";
@@ -61,7 +62,7 @@ interface ReplayStepState {
   activeRemainingQty: number;
   avgEntryPrice: number;
   realizedPnlCents: number;
-  realizedR: number;
+  realizedR: number | null;
   phaseLabel: string;
 }
 
@@ -116,7 +117,8 @@ export function TradeReplay({ trade }: TradeReplayProps) {
 
   const pointValueCents = provenance.economics?.pointValueCents ?? instrument.pointValueCents ?? 100;
   const directionSign = trade.direction === "long" ? 1 : -1;
-  const riskCents = trade.plannedRiskAmountCents || 0;
+  const initialRiskSnapshot = useMemo(() => parseInitialRiskSnapshot(trade.setupJson), [trade.setupJson]);
+  const riskCents = initialRiskSnapshot?.initialRiskAccountCents ?? 0;
 
   // Compute cumulative state at each fill index using Decimal.js ROUND_HALF_EVEN + FX resolution
   const replayTimeline = useMemo<ReplayStepState[]>(() => {
@@ -159,7 +161,7 @@ export function TradeReplay({ trade }: TradeReplayProps) {
         : 0;
       const currentR = riskCents > 0 && fxResolution.conversionRate != null
         ? realizedCents / riskCents
-        : 0;
+        : null;
 
       let phase = "Building Position";
       if (fill.kind === "exit") {
@@ -387,14 +389,14 @@ export function TradeReplay({ trade }: TradeReplayProps) {
                 <span
                   className={cn(
                     "font-mono font-medium",
-                    activeState.realizedR > 0
+                    activeState.realizedR != null && activeState.realizedR > 0
                       ? "text-profit"
-                      : activeState.realizedR < 0
+                      : activeState.realizedR != null && activeState.realizedR < 0
                         ? "text-loss"
-                        : "text-foreground",
+                        : "text-muted-foreground",
                   )}
                 >
-                  {formatR(String(activeState.realizedR))}
+                  {activeState.realizedR != null ? formatR(String(activeState.realizedR)) : "Unavailable"}
                 </span>
               </div>
               {replayTrustStatus !== "verified" && (
@@ -452,7 +454,7 @@ export function TradeReplay({ trade }: TradeReplayProps) {
                 </span>
               </div>
               <div className="font-mono text-[11px] text-muted-foreground mt-0.5">
-                Risk Buffer: <span className="text-foreground">{trade.plannedRiskAmountCents ? formatSignedCents(trade.plannedRiskAmountCents).text : "—"}</span>
+                Planned Risk: <span className="text-foreground">{trade.plannedRiskAmountCents ? formatSignedCents(trade.plannedRiskAmountCents).text : "—"}</span>
               </div>
             </div>
 
@@ -477,8 +479,8 @@ export function TradeReplay({ trade }: TradeReplayProps) {
                 </span>
               </div>
               <div className="font-mono text-[11px] text-muted-foreground mt-0.5">
-                Return R: <span className={cn("font-semibold", activeState.realizedR > 0 ? "text-profit" : activeState.realizedR < 0 ? "text-loss" : "text-foreground")}>
-                  {formatR(String(activeState.realizedR))}
+                Return R: <span className={cn("font-semibold", activeState.realizedR != null && activeState.realizedR > 0 ? "text-profit" : activeState.realizedR != null && activeState.realizedR < 0 ? "text-loss" : "text-muted-foreground")}>
+                  {activeState.realizedR != null ? formatR(String(activeState.realizedR)) : "Unavailable"}
                 </span>
               </div>
             </div>

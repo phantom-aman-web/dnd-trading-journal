@@ -55,7 +55,11 @@ import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import { formatSignedCents, formatR } from "@/lib/money";
 import { hasUnverifiedEconomics } from "@/lib/instrument-bridge";
-import { getTradeDisplayLifecycleAndOutcome, type TradeOutcomeSelection } from "@/lib/trade-outcome";
+import {
+  getTradeDisplayLifecycleAndOutcome,
+  getTradeFinancialDisplay,
+  type TradeOutcomeSelection,
+} from "@/lib/trade-outcome";
 import { dToNumber } from "@/lib/decimal";
 import { CloseTradeModal } from "@/components/trade/close-trade-modal";
 import { ExecuteTradeModal } from "@/components/trade/execute-trade-modal";
@@ -883,7 +887,7 @@ export function TradesLogView() {
                             <SelectItem value="win">Win</SelectItem>
                             <SelectItem value="loss">Loss</SelectItem>
                             <SelectItem value="breakeven">Breakeven</SelectItem>
-                            <SelectItem value="partial">Partial</SelectItem>
+                            <SelectItem value="partial">Partially Closed</SelectItem>
                             <SelectItem value="pending">Pending</SelectItem>
                           </SelectContent>
                         </Select>
@@ -1040,7 +1044,7 @@ export function TradesLogView() {
                   <SelectItem value="win">Win</SelectItem>
                   <SelectItem value="loss">Loss</SelectItem>
                   <SelectItem value="breakeven">Breakeven</SelectItem>
-                  <SelectItem value="partial">Partial</SelectItem>
+                  <SelectItem value="partial">Partially Closed</SelectItem>
                   <SelectItem value="pending">Pending</SelectItem>
                 </SelectContent>
               </Select>
@@ -1174,13 +1178,25 @@ export function TradesLogView() {
                 }
 
                 const t = entry.data;
-                const unverified = hasUnverifiedEconomics(t);
-                const pnl = unverified
-                  ? { text: "Unverified", sign: 0 as const, className: "text-amber-600 dark:text-amber-400" }
+                const finDisplay = getTradeFinancialDisplay(t);
+                const pnl = !finDisplay.pnlAvailable
+                  ? {
+                      text: finDisplay.isQualitativeOnly
+                        ? "Unavailable"
+                        : finDisplay.isUnverified
+                          ? "Unverified"
+                          : finDisplay.provenanceLevel === "pending"
+                            ? "—"
+                            : "Unavailable",
+                      sign: 0 as const,
+                      className: finDisplay.isUnverified || finDisplay.isQualitativeOnly
+                        ? "text-amber-600 dark:text-amber-400"
+                        : "text-muted-foreground",
+                    }
                   : maskSignedCents(formatSignedCents(t.netPnlCents), isPrivate);
                 const st = statusLabel(t);
                 const setup = setupName(t);
-                const rNum = t.actualR ? dToNumber(t.actualR) : null;
+                const rNum = finDisplay.actualRAvailable && t.actualR ? dToNumber(t.actualR) : null;
                 const isFav = isFavorite(t.id);
                 const dateStr = t.entryTime
                   ? new Date(t.entryTime).toLocaleDateString("en-US", {
@@ -1410,14 +1426,26 @@ export function TradesLogView() {
                     }
 
                     const t = entry.data;
-                    const unverified = hasUnverifiedEconomics(t);
-                    const pnl = unverified
-                      ? { text: "Unverified", sign: 0 as const, className: "text-amber-600 dark:text-amber-400" }
+                    const finDisplay = getTradeFinancialDisplay(t);
+                    const pnl = !finDisplay.pnlAvailable
+                      ? {
+                          text: finDisplay.isQualitativeOnly
+                            ? "Unavailable"
+                            : finDisplay.isUnverified
+                              ? "Unverified"
+                              : finDisplay.provenanceLevel === "pending"
+                                ? "—"
+                                : "Unavailable",
+                          sign: 0 as const,
+                          className: finDisplay.isUnverified || finDisplay.isQualitativeOnly
+                            ? "text-amber-600 dark:text-amber-400"
+                            : "text-muted-foreground",
+                        }
                       : maskSignedCents(formatSignedCents(t.netPnlCents), isPrivate);
                     const st = statusLabel(t);
                     const setup = setupName(t);
                     const adherence = adherencePct(t.planAdherenceJson);
-                    const rNum = t.actualR ? dToNumber(t.actualR) : null;
+                    const rNum = finDisplay.actualRAvailable && t.actualR ? dToNumber(t.actualR) : null;
                     const isFav = isFavorite(t.id);
                     return (
                       <tr
@@ -1507,7 +1535,11 @@ export function TradesLogView() {
                                   : "text-muted-foreground",
                           )}
                         >
-                          {isPrivate ? "••••••" : formatR(t.actualR)}
+                          {!finDisplay.actualRAvailable
+                            ? "—"
+                            : isPrivate
+                              ? "••••••"
+                              : formatR(t.actualR)}
                         </td>
                         <td className="px-4 py-3 text-right tabular-nums text-muted-foreground hidden lg:table-cell">
                           {adherence == null ? (
@@ -1555,7 +1587,7 @@ export function TradesLogView() {
                                 </Button>
                               </>
                             )}
-                            {t.status === "open" && !t.isDraft && (
+                            {(st.label === "Open" || st.label === "Partially Closed") && !t.isDraft && (
                               <Button
                                 variant="outline"
                                 size="sm"
@@ -1566,7 +1598,7 @@ export function TradesLogView() {
                                 }}
                               >
                                 <Lock className="h-3 w-3" />
-                                Close
+                                {st.label === "Partially Closed" ? "Close Rem." : "Close"}
                               </Button>
                             )}
                             {!t.isDraft && (

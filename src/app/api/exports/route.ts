@@ -5,7 +5,7 @@ import { ok, toApiError } from "@/lib/api";
 import { audit } from "@/lib/audit";
 import { isSyntheticSampleTrade } from "@/lib/prop-firm-engine";
 import { hasUnverifiedEconomics, parseTradeProvenance } from "@/lib/instrument-bridge";
-import { getTradeDisplayLifecycleAndOutcome } from "@/lib/trade-outcome";
+import { getTradeDisplayLifecycleAndOutcome, getTradeFinancialDisplay } from "@/lib/trade-outcome";
 import { evaluateTradeAdherence } from "@/lib/checklist-adherence";
 import { extractChecklist } from "@/lib/checklist-evaluation";
 
@@ -40,13 +40,14 @@ export async function GET(req: NextRequest) {
         "id","entryTime","exitTime","instrument","direction","session","lifecycle","outcome","status",
         "setupGrade","requiredAdherencePct","confluenceScorePct","entryPrice","exitPrice","stop","target","qty",
         "netPnlCents","actualR","feesCents","commissionCents","swapCents",
-        "economicsStatus","isUnverifiedEconomics","isDemoSample",
+        "provenanceLevel","pnlAvailable","economicsStatus","isUnverifiedEconomics","isDemoSample",
       ];
       const lines = [headers.join(",")];
       for (const t of trades) {
         const prov = parseTradeProvenance(t);
         const unverified = hasUnverifiedEconomics(t);
         const displayStatus = getTradeDisplayLifecycleAndOutcome(t);
+        const finDisplay = getTradeFinancialDisplay(t);
         const adh = evaluateTradeAdherence(
           extractChecklist(t.strategyVersion?.rulesJson),
           t.checklistEvaluations?.[0]?.rawAnswersJson,
@@ -69,11 +70,13 @@ export async function GET(req: NextRequest) {
           t.plannedStopPrice ?? "",
           t.plannedTargetPrice ?? "",
           t.positionSize ?? "",
-          unverified ? "" : t.netPnlCents,
-          unverified ? "" : (t.actualR ?? ""),
+          finDisplay.pnlAvailable ? t.netPnlCents : "",
+          finDisplay.actualRAvailable ? (t.actualR ?? "") : "",
           t.feesCents,
           t.commissionCents,
           t.swapCents,
+          finDisplay.provenanceLevel,
+          finDisplay.pnlAvailable ? "true" : "false",
           prov.economics?.economicsStatus ?? "unknown",
           unverified ? "true" : "false",
           isSyntheticSampleTrade(t) ? "true" : "false",
@@ -93,6 +96,7 @@ export async function GET(req: NextRequest) {
       const prov = parseTradeProvenance(t);
       const unverified = hasUnverifiedEconomics(t);
       const displayStatus = getTradeDisplayLifecycleAndOutcome(t);
+      const finDisplay = getTradeFinancialDisplay(t);
       const adh = evaluateTradeAdherence(
         extractChecklist(t.strategyVersion?.rulesJson),
         t.checklistEvaluations?.[0]?.rawAnswersJson,
@@ -101,6 +105,9 @@ export async function GET(req: NextRequest) {
         ...t,
         lifecycle: displayStatus.lifecycleKey,
         outcome: displayStatus.outcomeKey,
+        pnlAvailable: finDisplay.pnlAvailable,
+        actualRAvailable: finDisplay.actualRAvailable,
+        provenanceLevel: finDisplay.provenanceLevel,
         requiredAdherencePct: adh.requiredAdherencePct,
         confluenceScorePct: adh.confluenceScorePct,
         economicsStatus: prov.economics?.economicsStatus ?? null,

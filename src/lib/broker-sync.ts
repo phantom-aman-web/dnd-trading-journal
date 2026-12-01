@@ -14,6 +14,7 @@ import {
   resolveQuoteToAccountConversion,
   shouldTrustEconomicsForFinalizedMetrics,
   buildTradeProvenanceRecord,
+  buildInitialRiskSnapshot,
   derivePersistedTradeStatus,
   resolveBrokerReportedPnl,
 } from "@/lib/instrument-bridge";
@@ -87,6 +88,7 @@ export interface BrokerRawTrade {
   closePrice?: string | null;
   closeTime?: Date | string | null;
   stopLoss?: string | null;
+  initialStopLoss?: string | null;
   takeProfit?: string | null;
   commissionCents?: number;
   swapCents?: number;
@@ -279,6 +281,8 @@ export async function executeBrokerSync(
         plannedEntryPrice: entryPrice,
         plannedStopPrice: bTrade.stopLoss || null,
         plannedTargetPrice: bTrade.takeProfit || null,
+        actualStopPrice: bTrade.initialStopLoss || null,
+        requireActualStopForR: true,
         fills: [
           { kind: "entry", price: entryPrice, quantity },
           ...(exitPrice ? [{ kind: "exit" as const, price: exitPrice, quantity }] : []),
@@ -317,6 +321,18 @@ export async function executeBrokerSync(
         brokerPnlResolved,
       });
 
+      const brokerInitialSnapshot = economicsTrusted
+        ? buildInitialRiskSnapshot({
+            initialStopPrice: bTrade.initialStopLoss ?? null,
+            actualEntryPrice: calc.entryPriceAvg,
+            actualQuantity: calc.entryQuantity,
+            initialRiskNativeCents: calc.actualInitialRiskNativeCents,
+            initialRiskAccountCents: calc.convertedActualInitialRiskCents,
+            accountCurrency,
+            fxResolution: brokerPnlResult ? brokerPnlResult.fxResolution : fxResolution,
+          })
+        : null;
+
       await db.trade.create({
         data: {
           userId,
@@ -350,6 +366,7 @@ export async function executeBrokerSync(
           notes: ticketRef,
           setupJson: JSON.stringify({
             _economicsProvenance: economicsProvenance,
+            ...(brokerInitialSnapshot ? { _initialRiskSnapshot: brokerInitialSnapshot } : {}),
             ...(brokerPnlResult?.provenance ? { _brokerPnlProvenance: brokerPnlResult.provenance } : {}),
           }),
           executions: {

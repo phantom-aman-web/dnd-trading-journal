@@ -108,6 +108,14 @@ export interface FinancialCalcInput {
   plannedEntryPrice: string | null;
   plannedStopPrice: string | null;
   plannedTargetPrice: string | null;
+  plannedQuantity?: string | null;
+  /** Explicit initial protective stop active when position opened (never inferred from plannedStopPrice). */
+  actualStopPrice?: string | null;
+  /**
+   * When true, Actual R is strictly computed only from Actual Initial Risk (actual entry +
+   * actual qty + explicit initial stop). Missing initial stop yields actualR = null ("unavailable").
+   */
+  requireActualStopForR?: boolean;
   fills: ExecutionFill[];
   feesCents: number;
   commissionCents: number;
@@ -150,7 +158,9 @@ export interface FinancialCalcResult {
   plannedRR: string | null; // targetDistance / stopDistance
   // §11 Risk
   riskPerUnitCents: number | null; // stopDistance × pointValueCents
-  plannedRiskAmountCents: number | null; // riskPerUnit × entryQuantity (planned qty = entry qty)
+  plannedRiskAmountCents: number | null; // riskPerUnit × (plannedQuantity || entryQuantity)
+  actualInitialRiskNativeCents: number | null; // |actualEntry - initialStop| × entryQty × pointValue (strictly requires actualStopPrice)
+  convertedActualInitialRiskCents: number | null; // actual initial risk in account currency
   // Reward
   rewardPerUnitCents: number | null;
   plannedRewardAmountCents: number | null;
@@ -165,7 +175,8 @@ export interface FinancialCalcResult {
   convertedRiskAmountCents: number | null;
   pnlAvailability: "AVAILABLE" | "UNAVAILABLE";
   // §14 Actual R
-  actualR: string | null; // netPnl / plannedRisk
+  actualR: string | null; // netPnl / initialRisk
+  actualRBasis: "actual_initial_risk" | "planned_risk_qualified" | "unavailable";
   // §20 Outcome
   status: TradeStatus;
   outcome: TradeOutcome;
@@ -309,10 +320,33 @@ export function calculateTradeMetrics(
       ? mulPricePointValueToCents(stopDistance, instrument.pointValueCents)
       : null;
 
-  // §11 Planned risk = riskPerUnit × entryQuantity (the planned qty = what was entered)
+  // §11 Planned risk = riskPerUnit × plannedQuantity (falls back to entryQuantity when plannedQuantity omitted)
+  const plannedQtyForRisk =
+    input.plannedQuantity && !isZeroDecimal(input.plannedQuantity)
+      ? input.plannedQuantity
+      : entryQty;
   const plannedRiskAmountCents =
-    riskPerUnitCents != null && !isZeroDecimal(entryQty)
-      ? mulCentsQty(riskPerUnitCents, entryQty)
+    riskPerUnitCents != null && !isZeroDecimal(plannedQtyForRisk)
+      ? mulCentsQty(riskPerUnitCents, plannedQtyForRisk)
+      : null;
+
+  // Actual initial risk STRICTLY requires an actual entry execution AND an explicit initial protective stop.
+  // Never silently substitute plannedStopPrice and label it Actual Initial Risk.
+  const hasExplicitActualStop =
+    typeof input.actualStopPrice === "string" &&
+    input.actualStopPrice.trim() !== "" &&
+    !isZeroDecimal(input.actualStopPrice);
+  const actualStopDistance =
+    hasExplicitActualStop && entryPriceAvg
+      ? absDistance(entryPriceAvg, input.actualStopPrice!.trim())
+      : null;
+  const actualRiskPerUnitCents =
+    actualStopDistance != null
+      ? mulPricePointValueToCents(actualStopDistance, instrument.pointValueCents)
+      : null;
+  const actualInitialRiskNativeCents =
+    actualRiskPerUnitCents != null && !isZeroDecimal(entryQty)
+      ? mulCentsQty(actualRiskPerUnitCents, entryQty)
       : null;
 
   // Reward per unit = targetDistance × pointValueCents
@@ -322,8 +356,8 @@ export function calculateTradeMetrics(
       : null;
 
   const plannedRewardAmountCents =
-    rewardPerUnitCents != null && !isZeroDecimal(entryQty)
-      ? mulCentsQty(rewardPerUnitCents, entryQty)
+    rewardPerUnitCents != null && !isZeroDecimal(plannedQtyForRisk)
+      ? mulCentsQty(rewardPerUnitCents, plannedQtyForRisk)
       : null;
 
   // §10, §17-18 Gross P&L — sum of per-exit calculations against avg entry
@@ -368,6 +402,7 @@ export function calculateTradeMetrics(
   let convertedGrossPnlCents: number | null;
   let convertedNetPnlCents: number | null;
   let convertedRiskAmountCents: number | null;
+  let convertedActualInitialRiskCents: number | null;
   let pnlAvailability: "AVAILABLE" | "UNAVAILABLE";
 
   if (!conversionRequired) {
@@ -375,6 +410,7 @@ export function calculateTradeMetrics(
     convertedGrossPnlCents = grossPnlNativeCents;
     convertedNetPnlCents = netPnlNativeCents;
     convertedRiskAmountCents = plannedRiskAmountCents;
+    convertedActualInitialRiskCents = actualInitialRiskNativeCents;
     pnlAvailability = "AVAILABLE";
   } else if (
     input.conversionRate != null &&
@@ -396,23 +432,46 @@ export function calculateTradeMetrics(
       plannedRiskAmountCents != null
         ? applyConversion(plannedRiskAmountCents, rate, dir)
         : null;
+    convertedActualInitialRiskCents =
+      actualInitialRiskNativeCents != null
+        ? applyConversion(actualInitialRiskNativeCents, rate, dir)
+        : null;
     pnlAvailability = "AVAILABLE";
   } else {
     convertedGrossPnlCents = null;
     convertedNetPnlCents = null;
     convertedRiskAmountCents = null;
+    convertedActualInitialRiskCents = null;
     pnlAvailability = "UNAVAILABLE";
   }
 
-  // §14 Actual R = netPnl / plannedRisk (both in account currency)
+  // §14 Actual R = netPnl / initialRisk
+  // Strictly uses Actual Initial Risk when available; falls back to Planned Risk ONLY when caller
+  // does not enforce requireActualStopForR and explicitly identifies basis as "planned_risk_qualified".
+  let actualRBasis: "actual_initial_risk" | "planned_risk_qualified" | "unavailable" = "unavailable";
+  let effectiveInitialRiskForR: number | null = null;
+  if (!isZeroDecimal(matchedQty) && convertedNetPnlCents != null) {
+    if (convertedActualInitialRiskCents != null && convertedActualInitialRiskCents > 0) {
+      effectiveInitialRiskForR = convertedActualInitialRiskCents;
+      actualRBasis = "actual_initial_risk";
+    } else if (
+      input.requireActualStopForR !== true &&
+      convertedRiskAmountCents != null &&
+      convertedRiskAmountCents > 0
+    ) {
+      effectiveInitialRiskForR = convertedRiskAmountCents;
+      actualRBasis = "planned_risk_qualified";
+    }
+  }
   let actualR: string | null = null;
   if (
+    !isZeroDecimal(matchedQty) &&
     convertedNetPnlCents != null &&
-    convertedRiskAmountCents != null &&
-    convertedRiskAmountCents > 0
+    effectiveInitialRiskForR != null &&
+    effectiveInitialRiskForR > 0
   ) {
     const n = BigInt(convertedNetPnlCents);
-    const d = BigInt(convertedRiskAmountCents);
+    const d = BigInt(effectiveInitialRiskForR);
     // ratio = n / d, scaled to 6 decimal places using canonical banker's rounding
     const scaled = bankersRound(n * BigInt(10) ** 6n, d);
     const sign = scaled < 0n ? "-" : "";
@@ -446,6 +505,8 @@ export function calculateTradeMetrics(
     plannedRR,
     riskPerUnitCents,
     plannedRiskAmountCents,
+    actualInitialRiskNativeCents,
+    convertedActualInitialRiskCents,
     rewardPerUnitCents,
     plannedRewardAmountCents,
     grossPnlNativeCents,
@@ -457,6 +518,7 @@ export function calculateTradeMetrics(
     convertedRiskAmountCents,
     pnlAvailability,
     actualR,
+    actualRBasis,
     status,
     outcome,
   };
@@ -1360,7 +1422,7 @@ export function buildDebugView(
     swapCents: input.swapCents,
     totalCostsCents: result.totalCostsCents,
     netPnlCents: result.netPnlNativeCents,
-    initialRiskCents: result.convertedRiskAmountCents,
+    initialRiskCents: result.convertedActualInitialRiskCents ?? null,
     actualR: result.actualR,
     nativeCurrency: result.nativeCurrency,
     conversionRequired: instrument.quoteCurrency !== input.accountCurrency,

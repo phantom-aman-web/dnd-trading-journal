@@ -30,8 +30,10 @@ import { useNav } from "@/lib/nav-store";
 import { calculatePlanAdherence, calculatePositionSize, calculateTradeMetrics, type ExecutionFill } from "@/lib/financial-engine";
 import {
   assessInstrumentEconomics,
+  parseInitialRiskSnapshot,
   resolveQuoteToAccountConversion,
   toInstrumentEconomics,
+  type InitialRiskSnapshot,
 } from "@/lib/instrument-bridge";
 import { convertCurrency, getInstrumentQuoteCurrency } from "@/lib/instrument-catalog";
 import { formatSignedCents } from "@/lib/money";
@@ -130,12 +132,15 @@ import type { FormatterTradeInput } from "@/lib/telegram/formatter";
 import { TradeOutcomeSelector } from "@/components/trade/trade-outcome-selector";
 import {
   checkOutcomeConflict,
+  computePositionExposure,
   formatOutcomeLabel,
   getTradeDisplayLifecycleAndOutcome,
   inferOutcomeFromPnlCents,
   parseStoredOutcomeMetadata,
   type TradeOutcomeSelection,
+  type TradeResultEntryMode,
 } from "@/lib/trade-outcome";
+import { parseTradeProvenance } from "@/lib/instrument-bridge";
 
 /* ------------------------------------------------------------------ */
 /* Constants                                                           */
@@ -282,6 +287,10 @@ function uid(): string {
   return Math.random().toString(36).slice(2, 10);
 }
 
+function isClosedResultMode(status: string, mode: TradeResultEntryMode): TradeResultEntryMode {
+  return status === "closed" ? mode : "executions";
+}
+
 /* ------------------------------------------------------------------ */
 /* Component                                                           */
 /* ------------------------------------------------------------------ */
@@ -416,9 +425,16 @@ export function TradeFormView() {
     // Plan adherence: did the trader follow the plan?
     followedPlan: true,
     actualEntryPrice: "",
+    initialStopPrice: "",
     actualStopPrice: "",
+    lockedInitialRiskSnapshot: null as InitialRiskSnapshot | null,
     actualTargetPrice: "",
     actualLotSize: "",
+    resultMode: "executions" as TradeResultEntryMode,
+    manualPnlAmount: "",
+    manualPnlCurrency: "",
+    manualPnlKind: "net" as "net" | "gross",
+    actualExitFills: [] as Array<{ id: string; price: string; quantity: string; timestamp?: string }>,
     fees: "",
     commission: "",
     swap: "",
@@ -493,34 +509,121 @@ export function TradeFormView() {
     }));
   }
 
-  const [confirmOutcomeDiscrepancy, setConfirmOutcomeDiscrepancy] = useState(false);
-
-  // Instant real-time financial metrics preview for Quick Entry
+  // Instant real-time financial metrics preview (strictly separating Planned Risk vs Realized P&L)
   const toOptionalCents = (val: string | number | null | undefined): number => {
     const n = typeof val === "number" ? val : parseFloat(String(val ?? ""));
     return Number.isFinite(n) && n !== 0 ? Math.round(n * 100) : 0;
   };
 
   const quickMetrics = useMemo(() => {
-    if (!form.plannedEntryPrice || !form.instrumentSymbol) return null;
-    const isClosedOrPartial = form.status === "closed" || form.status === "partial";
-    const exitP = isClosedOrPartial ? form.actualExitPrice : form.plannedTargetPrice;
-    if (isClosedOrPartial && !exitP) return null;
+    if (!form.instrumentSymbol) return null;
+    const isPlannedSetup = form.status === "planned";
+    const isPartialTrade = form.status === "partial";
+    const isClosedTrade = form.status === "closed";
+    const effQuickEntry = form.actualEntryPrice || form.plannedEntryPrice;
+    const effQuickQty = form.actualLotSize || form.lotSize || "1";
+    const validExitLegs = (Array.isArray(form.actualExitFills) ? form.actualExitFills : []).filter(
+      (x: any) => x.price !== "" && x.quantity !== "" && Number(x.price) > 0 && Number(x.quantity) > 0,
+    );
+
     const instr = resolveInstrument(form.instrumentSymbol);
     const assessment = assessInstrumentEconomics(instr);
     const quickAccountCurrency =
       accounts.find((a: any) => a.id === form.accountId)?.currency ?? "USD";
-    const effQuickEntry = form.followedPlan ? form.plannedEntryPrice : (form.actualEntryPrice || form.plannedEntryPrice);
-    const effQuickQty = form.followedPlan ? (form.lotSize || "1") : (form.actualLotSize || form.lotSize || "1");
-    const fills: ExecutionFill[] = [
-      { kind: "entry", price: effQuickEntry, quantity: effQuickQty },
-    ];
-    if (form.status === "closed" && exitP) {
-      fills.push({ kind: "exit", price: exitP, quantity: effQuickQty });
-    } else if (form.status === "partial" && exitP) {
-      const entryQtyNum = parseFloat(effQuickQty || "1") || 1;
-      fills.push({ kind: "exit", price: exitP, quantity: String(entryQtyNum * 0.5) });
+
+    const feesCents = toOptionalCents(form.fees);
+    const commissionCents = toOptionalCents(form.commission);
+    const swapCents = toOptionalCents(form.swap);
+    const slippageCents = toOptionalCents(form.slippage);
+    const totalCostsCents = feesCents + commissionCents + swapCents + slippageCents;
+
+    // Level 3: Manual P&L preview
+    if (isClosedTrade && form.resultMode === "manual_pnl") {
+      const manualNum = parseFloat(String(form.manualPnlAmount ?? "").trim());
+      const manualCurr = (form.manualPnlCurrency || quickAccountCurrency).trim().toUpperCase();
+      const fxManual = resolveQuoteToAccountConversion(manualCurr, quickAccountCurrency);
+      if (!Number.isFinite(manualNum)) {
+        return {
+          previewStatus: "unavailable" as const,
+          accountCurrency: quickAccountCurrency,
+          fxRateSource: fxManual.rateSource,
+          fxRateEffectiveDate: fxManual.rateEffectiveDate,
+          economicsStatus: "user_entered" as const,
+          hasRealizedPnl: false,
+          metrics: null,
+        };
+      }
+      if (fxManual.rateSource === "unavailable" || fxManual.conversionRate == null) {
+        return {
+          previewStatus: "unavailable" as const,
+          accountCurrency: quickAccountCurrency,
+          fxRateSource: fxManual.rateSource,
+          fxRateEffectiveDate: fxManual.rateEffectiveDate,
+          economicsStatus: "unresolved" as const,
+          hasRealizedPnl: false,
+          metrics: null,
+        };
+      }
+      const rawCents = Math.round(manualNum * 100);
+      const acctRaw =
+        manualCurr === quickAccountCurrency
+          ? rawCents
+          : Math.round(rawCents * fxManual.conversionRate);
+      const netAcctCents =
+        form.manualPnlKind === "gross" ? acctRaw - totalCostsCents : acctRaw;
+      const isEstFx = fxManual.rateSource === "benchmark" && !fxManual.isLiveBrokerFeed;
+      return {
+        previewStatus: isEstFx ? ("estimated" as const) : ("verified" as const),
+        accountCurrency: quickAccountCurrency,
+        fxRateSource: fxManual.rateSource,
+        fxRateEffectiveDate: fxManual.rateEffectiveDate,
+        economicsStatus: "user_entered" as const,
+        hasRealizedPnl: true,
+        metrics: {
+          convertedNetPnlCents: netAcctCents,
+          netPnlNativeCents: netAcctCents,
+          actualR: null,
+        } as any,
+      };
     }
+
+    // Level 4: Qualitative Only (never fabricates realized P&L)
+    if (isClosedTrade && form.resultMode === "qualitative_only") {
+      return {
+        previewStatus: "qualitative_only" as const,
+        accountCurrency: quickAccountCurrency,
+        fxRateSource: "identity" as const,
+        fxRateEffectiveDate: null,
+        economicsStatus: "qualitative_only" as const,
+        hasRealizedPnl: false,
+        metrics: null,
+      };
+    }
+
+    // For Planned Setups or Open/Closed Execution trades: require entry price to compute preview
+    if (!effQuickEntry) return null;
+
+    const fills: ExecutionFill[] = isPlannedSetup
+      ? []
+      : [{ kind: "entry", price: effQuickEntry, quantity: effQuickQty }];
+
+    if (!isPlannedSetup && (isClosedTrade || isPartialTrade)) {
+      if (validExitLegs.length > 0) {
+        for (const leg of validExitLegs) {
+          fills.push({ kind: "exit", price: String(leg.price), quantity: String(leg.quantity) });
+        }
+      } else if (form.actualExitPrice) {
+        const entryQtyNum = parseFloat(effQuickQty || "1") || 1;
+        const exitQty = isPartialTrade ? String(Math.max(0.01, entryQtyNum * 0.5)) : effQuickQty;
+        fills.push({ kind: "exit", price: form.actualExitPrice, quantity: exitQty });
+      }
+    }
+
+    const hasExitInFills = fills.some((f) => f.kind === "exit");
+    if ((isClosedTrade || isPartialTrade) && !hasExitInFills) {
+      return null;
+    }
+
     try {
       const economics = toInstrumentEconomics(instr, quickAccountCurrency);
       const fx = resolveQuoteToAccountConversion(
@@ -534,9 +637,14 @@ export function TradeFormView() {
           fxRateSource: fx.rateSource,
           fxRateEffectiveDate: fx.rateEffectiveDate,
           economicsStatus: assessment.status,
+          hasRealizedPnl: false,
           metrics: null,
         };
       }
+      const effectiveInitialStopForCalc =
+        form.lockedInitialRiskSnapshot?.initialStopPrice ||
+        form.initialStopPrice ||
+        null;
       const metrics = calculateTradeMetrics({
         direction: form.direction,
         instrument: economics,
@@ -544,11 +652,14 @@ export function TradeFormView() {
         plannedEntryPrice: form.plannedEntryPrice || null,
         plannedStopPrice: form.plannedStopPrice || null,
         plannedTargetPrice: form.plannedTargetPrice || null,
+        plannedQuantity: form.lotSize || effQuickQty,
+        actualStopPrice: effectiveInitialStopForCalc,
+        requireActualStopForR: true,
         fills,
-        feesCents: toOptionalCents(form.fees),
-        commissionCents: toOptionalCents(form.commission),
-        swapCents: toOptionalCents(form.swap),
-        slippageCents: toOptionalCents(form.slippage),
+        feesCents,
+        commissionCents,
+        swapCents,
+        slippageCents,
         conversionRate: fx.conversionRate,
         conversionDirection: fx.conversionDirection,
       });
@@ -562,6 +673,7 @@ export function TradeFormView() {
         fxRateSource: fx.rateSource,
         fxRateEffectiveDate: fx.rateEffectiveDate,
         economicsStatus: assessment.status,
+        hasRealizedPnl: hasExitInFills,
         metrics,
       };
     } catch {
@@ -573,8 +685,11 @@ export function TradeFormView() {
     form.plannedEntryPrice,
     form.actualEntryPrice,
     form.actualExitPrice,
+    form.actualExitFills,
     form.actualLotSize,
-    form.followedPlan,
+    form.initialStopPrice,
+    form.actualStopPrice,
+    form.lockedInitialRiskSnapshot,
     form.plannedTargetPrice,
     form.instrumentSymbol,
     form.status,
@@ -585,6 +700,10 @@ export function TradeFormView() {
     form.commission,
     form.swap,
     form.slippage,
+    form.resultMode,
+    form.manualPnlAmount,
+    form.manualPnlCurrency,
+    form.manualPnlKind,
   ]);
   // Per-upload File + XHR refs, keyed by each placeholder's tempId. Keeping
   // these in a ref Map (not React state) means progress ticks don't trigger
@@ -741,8 +860,45 @@ export function TradeFormView() {
 
     const lifecycleDisplay = getTradeDisplayLifecycleAndOutcome(existing);
     const storedOutcomeMeta = parseStoredOutcomeMetadata(existing.setupJson);
+    const prov = parseTradeProvenance(existing);
+    const existingExecs = Array.isArray(existing.executions) ? existing.executions : [];
+    const exitLegs = existingExecs
+      .filter((e: any) => e.kind === "exit")
+      .map((e: any, idx: number) => ({
+        id: e.id || `exit_${idx}`,
+        price: String(e.price ?? ""),
+        quantity: String(e.quantity ?? ""),
+        timestamp: e.timestamp ? String(e.timestamp) : undefined,
+      }));
+    const storedPlanAdherence = safeJsonParse(existing.planAdherenceJson, {});
+    const entryExecs = existingExecs.filter((e: any) => e.kind === "entry");
+    const restoredEntryQtyNum = entryExecs.reduce(
+      (sum: number, e: any) => sum + (parseFloat(String(e.quantity ?? "0")) || 0),
+      0,
+    );
+    const restoredEntryQty =
+      restoredEntryQtyNum > 0
+        ? String(Number(restoredEntryQtyNum.toFixed(4)))
+        : "";
+    const restoredPlannedQty =
+      (typeof setup?.plannedQuantity === "string" && setup.plannedQuantity.trim() !== ""
+        ? setup.plannedQuantity
+        : null) ??
+      existing.positionSize ??
+      "1";
+    const restoredActualQty =
+      storedPlanAdherence.actualLotSize ||
+      setup?._initialRiskSnapshot?.actualQuantity ||
+      restoredEntryQty ||
+      "";
+    const restoredMode: TradeResultEntryMode =
+      storedOutcomeMeta?.resultMode ??
+      (prov.economics?.economicsStatus === "qualitative_only"
+        ? "qualitative_only"
+        : prov.economics?.economicsStatus === "user_entered"
+          ? "manual_pnl"
+          : "executions");
     outcomeManualRef.current = true;
-    setConfirmOutcomeDiscrepancy(Boolean(storedOutcomeMeta?.discrepancyConfirmed));
 
     setForm((f: any) => ({
       ...f,
@@ -751,6 +907,13 @@ export function TradeFormView() {
       direction: existing.direction,
       status: lifecycleDisplay.lifecycleKey,
       outcome: lifecycleDisplay.outcomeKey === "cancelled" ? "pending" : lifecycleDisplay.outcomeKey,
+      resultMode: restoredMode,
+      manualPnlAmount:
+        restoredMode === "manual_pnl" && existing.netPnlCents != null
+          ? (existing.netPnlCents / 100).toFixed(2)
+          : "",
+      manualPnlCurrency: prov.economics?.manualPnlSourceCurrency ?? "",
+      manualPnlKind: prov.economics?.manualPnlKind ?? "net",
       tradeDate: entryTime ? entryTime.toISOString().slice(0, 10) : f.tradeDate,
       tradeTime: entryTime ? entryTime.toTimeString().slice(0, 5) : f.tradeTime,
       session: existing.session ?? "ny_am",
@@ -763,9 +926,20 @@ export function TradeFormView() {
       plannedEntryPrice: existing.plannedEntryPrice ?? "",
       plannedStopPrice: existing.plannedStopPrice ?? "",
       plannedTargetPrice: existing.plannedTargetPrice ?? "",
-      lotSize: existing.positionSize ?? "1",
-      // Restore actual exit price & costs from existing trade data.
+      lotSize: restoredPlannedQty,
+      // Restore actual entry, initial stop snapshot, trailing/active stop, exit fills, and costs independently from planned levels.
+      actualEntryPrice:
+        existing.entryPriceAvg ??
+        storedPlanAdherence.actualEntryPrice ??
+        "",
+      initialStopPrice: parseInitialRiskSnapshot(existing.setupJson)?.initialStopPrice ?? "",
+      actualStopPrice:
+        setup?.activeStopPrice ??
+        storedPlanAdherence.actualStopPrice ??
+        "",
+      lockedInitialRiskSnapshot: parseInitialRiskSnapshot(existing.setupJson),
       actualExitPrice: existing.exitPriceAvg ?? "",
+      actualExitFills: exitLegs.length > 1 ? exitLegs : [],
       fees: existing.feesCents ? (existing.feesCents / 100).toFixed(2) : "",
       commission: existing.commissionCents ? (existing.commissionCents / 100).toFixed(2) : "",
       swap: existing.swapCents ? (existing.swapCents / 100).toFixed(2) : "",
@@ -808,11 +982,12 @@ export function TradeFormView() {
       psychBefore: safeJsonParse(existing.psychBeforeJson, f.psychBefore),
       psychAfter: safeJsonParse(existing.psychAfterJson, f.psychAfter),
       // Load plan adherence from the stored JSON blob
-      followedPlan: safeJsonParse(existing.planAdherenceJson, {}).followedPlan !== false,
-      actualEntryPrice: safeJsonParse(existing.planAdherenceJson, {}).actualEntryPrice ?? "",
-      actualStopPrice: safeJsonParse(existing.planAdherenceJson, {}).actualStopPrice ?? "",
-      actualTargetPrice: safeJsonParse(existing.planAdherenceJson, {}).actualTargetPrice ?? "",
-      actualLotSize: safeJsonParse(existing.planAdherenceJson, {}).actualLotSize ?? "",
+      followedPlan:
+        storedPlanAdherence.followedPlan !== false &&
+        !setup?.activeStopPrice &&
+        !(restoredActualQty && restoredActualQty !== restoredPlannedQty),
+      actualTargetPrice: storedPlanAdherence.actualTargetPrice ?? "",
+      actualLotSize: restoredActualQty,
       setup,
       thesis,
       uploadedMedia: [],
@@ -1120,25 +1295,8 @@ export function TradeFormView() {
     }
     if (path === "outcome") {
       outcomeManualRef.current = true;
-      setConfirmOutcomeDiscrepancy(false);
     } else if (path === "status") {
       outcomeManualRef.current = false;
-      setConfirmOutcomeDiscrepancy(false);
-    } else if (
-      path === "actualExitPrice" ||
-      path === "plannedEntryPrice" ||
-      path === "actualEntryPrice" ||
-      path === "direction" ||
-      path === "instrumentSymbol" ||
-      path === "accountId" ||
-      path === "lotSize" ||
-      path === "actualLotSize" ||
-      path === "commission" ||
-      path === "swap" ||
-      path === "fees" ||
-      path === "slippage"
-    ) {
-      setConfirmOutcomeDiscrepancy(false);
     }
     setForm((f: any) => {
       const next = { ...f };
@@ -1150,23 +1308,26 @@ export function TradeFormView() {
       }
       cur[parts[parts.length - 1]] = value;
       if (path === "status") {
-        if (value === "open" || value === "planned" || value === "draft" || value === "cancelled") {
+        if (value === "open" || value === "planned" || value === "partial" || value === "draft" || value === "cancelled") {
           next.outcome = "pending";
-        } else if (value === "partial") {
-          next.outcome = "partial";
         } else if (value === "closed") {
-          const curPnl = quickMetrics?.metrics?.convertedNetPnlCents ?? quickMetrics?.metrics?.netPnlNativeCents;
-          next.outcome = curPnl != null ? inferOutcomeFromPnlCents(curPnl) : "win";
+          const curPnl =
+            quickMetrics?.hasRealizedPnl
+              ? (quickMetrics?.metrics?.convertedNetPnlCents ?? quickMetrics?.metrics?.netPnlNativeCents)
+              : null;
+          next.outcome = curPnl != null ? inferOutcomeFromPnlCents(curPnl) : (next.outcome === "pending" || next.outcome === "partial" ? "win" : next.outcome);
         }
       }
       return next;
     });
   }
 
-  // Keep inferred outcome updated on closed trades when exit/entry prices change and user hasn't manually overridden outcome
+  // Keep inferred outcome updated on closed execution/manual trades when exit/entry prices change and user hasn't manually overridden outcome
   useEffect(() => {
     if (outcomeManualRef.current) return;
     if (form.status !== "closed") return;
+    if (form.resultMode === "qualitative_only") return;
+    if (!quickMetrics?.hasRealizedPnl) return;
     const curPnl = quickMetrics?.metrics?.convertedNetPnlCents ?? quickMetrics?.metrics?.netPnlNativeCents;
     if (curPnl != null) {
       const inferred = inferOutcomeFromPnlCents(curPnl);
@@ -1174,7 +1335,7 @@ export function TradeFormView() {
         setForm((f: any) => ({ ...f, outcome: inferred }));
       }
     }
-  }, [form.status, quickMetrics, form.outcome]);
+  }, [form.status, form.resultMode, quickMetrics, form.outcome]);
 
   function toggleArrayField(path: string, value: string) {
     setForm((f: any) => {
@@ -1457,10 +1618,10 @@ export function TradeFormView() {
   const accountCurrency = account?.currency ?? "USD";
   const balanceCents = account?.currentBalanceCents ?? account?.startingBalanceCents ?? 0;
 
-  const effEntry = form.followedPlan ? form.plannedEntryPrice : (form.actualEntryPrice || form.plannedEntryPrice);
-  const effStop = form.followedPlan ? form.plannedStopPrice : (form.actualStopPrice || form.plannedStopPrice);
+  const effEntry = form.actualEntryPrice || form.plannedEntryPrice;
+  const effStop = form.actualStopPrice || form.plannedStopPrice;
   const effTarget = form.followedPlan ? form.plannedTargetPrice : (form.actualTargetPrice || form.plannedTargetPrice);
-  const effLot = form.followedPlan ? form.lotSize : (form.actualLotSize || form.lotSize);
+  const effLot = form.actualLotSize || form.lotSize;
 
   const entryNum = Number(effEntry);
   const stopNum = Number(effStop);
@@ -1469,21 +1630,103 @@ export function TradeFormView() {
   const hasLot = Number.isFinite(lotNum) && lotNum > 0;
   const riskPctNum = Number(form.riskPct);
 
+  const plannedEntryNum = Number(form.plannedEntryPrice);
+  const plannedStopNum = Number(form.plannedStopPrice);
+  const hasPlannedEntry = Number.isFinite(plannedEntryNum) && plannedEntryNum > 0 && form.plannedEntryPrice !== "";
+  const hasPlannedStop = Number.isFinite(plannedStopNum) && plannedStopNum > 0 && form.plannedStopPrice !== "";
+
   const hasEntry = Number.isFinite(entryNum) && entryNum > 0 && effEntry !== "";
   const hasStop = Number.isFinite(stopNum) && stopNum > 0 && effStop !== "";
   const hasTarget = Number.isFinite(targetNum) && targetNum > 0 && effTarget !== "";
   const actualExitNum = Number(form.actualExitPrice);
   const hasActualExit = Number.isFinite(actualExitNum) && actualExitNum > 0 && form.actualExitPrice !== "";
+  const validActualExitLegs = (Array.isArray(form.actualExitFills) ? form.actualExitFills : []).filter(
+    (x: any) => x.price !== "" && x.quantity !== "" && Number(x.price) > 0 && Number(x.quantity) > 0,
+  );
+  const hasAnyActualExit = hasActualExit || validActualExitLegs.length > 0;
+  const isQualitativeMode = form.status === "closed" && form.resultMode === "qualitative_only";
+  const isManualPnlMode = form.status === "closed" && form.resultMode === "manual_pnl";
+  const hasManualPnlInput =
+    form.manualPnlAmount !== "" && Number.isFinite(Number(form.manualPnlAmount));
   const effectiveHasTarget =
-    hasTarget || ((form.status === "closed" || form.status === "partial") && hasActualExit);
+    hasTarget ||
+    form.status === "planned" ||
+    form.status === "open" ||
+    form.status === "cancelled" ||
+    isQualitativeMode ||
+    isManualPnlMode ||
+    ((form.status === "closed" || form.status === "partial") && hasAnyActualExit);
 
-  // Stop distance (always positive).
-  const stopDistance = hasEntry && hasStop ? Math.abs(entryNum - stopNum) : null;
+  const liveExposure = useMemo(() => {
+    const qty = effLot || "1";
+    const fills: Array<{ kind: string; price?: string; quantity?: string }> = [];
+    if (form.status !== "planned" && form.status !== "cancelled" && hasEntry) {
+      fills.push({ kind: "entry", price: effEntry, quantity: qty });
+      if (validActualExitLegs.length > 0) {
+        for (const leg of validActualExitLegs) {
+          fills.push({ kind: "exit", price: leg.price, quantity: leg.quantity });
+        }
+      } else if (hasActualExit && (form.status === "closed" || form.status === "partial")) {
+        const exitQty =
+          form.status === "partial"
+            ? String(Math.max(0.01, (parseFloat(qty) || 1) * 0.5))
+            : qty;
+        fills.push({ kind: "exit", price: form.actualExitPrice, quantity: exitQty });
+      }
+    }
+    return computePositionExposure(fills, qty);
+  }, [form.status, form.actualExitPrice, validActualExitLegs, hasEntry, effEntry, effLot, hasActualExit]);
 
-  // Risk per unit / reward per unit (per 1 lot).
-  const riskPerUnit = hasEntry && hasStop ? Math.abs(entryNum - stopNum) : null;
-  const rewardPerUnit =
-    hasEntry && hasTarget ? Math.abs(targetNum - entryNum) : null;
+  const plannedTargetNum = Number(form.plannedTargetPrice);
+  const hasPlannedTarget =
+    Number.isFinite(plannedTargetNum) && plannedTargetNum > 0 && form.plannedTargetPrice !== "";
+  const plannedLotNum = Number(form.lotSize);
+  const hasPlannedLot = Number.isFinite(plannedLotNum) && plannedLotNum > 0;
+  const hasPlannedPlanPair = hasPlannedEntry && hasPlannedStop;
+  const plannedStopDistance = hasPlannedPlanPair ? Math.abs(plannedEntryNum - plannedStopNum) : null;
+
+  // Planned sizing / risk preview uses Planned levels & Planned size (falling back to entry only before planned levels exist).
+  const stopDistance = hasPlannedPlanPair
+    ? plannedStopDistance
+    : hasEntry && hasStop
+      ? Math.abs(entryNum - stopNum)
+      : null;
+  const riskLotNum = hasPlannedPlanPair && hasPlannedLot ? plannedLotNum : lotNum;
+  const hasRiskLot = hasPlannedPlanPair ? hasPlannedLot : hasLot;
+
+  const initialStopNum = Number(form.initialStopPrice);
+  const hasInvalidPlannedStop = hasPlannedPlanPair && Math.abs(plannedEntryNum - plannedStopNum) <= 0;
+  const hasInvalidInitialStop =
+    !form.lockedInitialRiskSnapshot &&
+    form.initialStopPrice !== "" &&
+    Number.isFinite(initialStopNum) &&
+    hasEntry &&
+    Math.abs(entryNum - initialStopNum) <= 0;
+  const hasInvalidStopDistance = hasInvalidPlannedStop || hasInvalidInitialStop;
+
+  const canSubmitForm = (() => {
+    if (!form.instrumentSymbol) return false;
+    if (form.status === "cancelled") return true;
+    if (form.status === "planned") {
+      return hasPlannedEntry && hasPlannedStop && Math.abs(plannedEntryNum - plannedStopNum) > 0;
+    }
+    if (form.status === "closed") {
+      if (isQualitativeMode) return form.outcome === "win" || form.outcome === "loss" || form.outcome === "breakeven";
+      if (isManualPnlMode) return hasManualPnlInput;
+      return hasEntry && hasAnyActualExit && hasLot && !liveExposure.isOverClosed;
+    }
+    if (form.status === "partial") {
+      return hasEntry && hasAnyActualExit && hasLot && !liveExposure.isOverClosed;
+    }
+    // open
+    return hasEntry && hasLot && !liveExposure.isOverClosed;
+  })();
+
+  // Risk per unit / reward per unit (per 1 planned lot).
+  const riskPerUnit = stopDistance;
+  const rewardPerUnit = hasPlannedPlanPair
+    ? (hasPlannedTarget ? Math.abs(plannedTargetNum - plannedEntryNum) : null)
+    : (hasEntry && hasTarget ? Math.abs(targetNum - entryNum) : null);
 
   // Planned R:R = reward / risk (1.0 = breakeven, 2.0 = 2R for 1R).
   const plannedRR =
@@ -1519,10 +1762,19 @@ export function TradeFormView() {
     : 0;
   const pointValueCents = selectedInstrument?.pointValueCents ?? 0;
   const instrumentRiskCents =
-    stopDistance != null && hasLot && pointValueCents > 0
-      ? Math.round(stopDistance * lotNum * pointValueCents)
+    stopDistance != null && hasRiskLot && pointValueCents > 0
+      ? Math.round(stopDistance * riskLotNum * pointValueCents)
       : 0;
   const instrumentRiskDollars = instrumentRiskCents / 100;
+  const plannedRiskPreviewCents =
+    quickMetrics?.metrics?.convertedRiskAmountCents ??
+    quickMetrics?.metrics?.plannedRiskAmountCents ??
+    (instrumentRiskCents > 0 ? instrumentRiskCents : null);
+  const actualInitialRiskPreviewCents =
+    form.lockedInitialRiskSnapshot?.initialRiskAccountCents ??
+    quickMetrics?.metrics?.convertedActualInitialRiskCents ??
+    quickMetrics?.metrics?.actualInitialRiskNativeCents ??
+    null;
   // Planned profit = stopDistance × qty × pointValueCents × plannedRR
   const plannedProfitCents =
     instrumentRiskCents > 0 && plannedRR != null
@@ -1604,17 +1856,19 @@ export function TradeFormView() {
 
   /* ---------- Plan Adherence Preview ---------- */
   const planAdherencePreview = useMemo(() => {
-    const actEntry = form.followedPlan ? form.plannedEntryPrice : (form.actualEntryPrice || form.plannedEntryPrice);
-    const actExit = form.followedPlan ? form.plannedTargetPrice : form.actualExitPrice;
+    const actEntry = form.actualEntryPrice || form.plannedEntryPrice;
+    const actExit = form.actualExitPrice || "";
     const actQty = form.followedPlan ? form.lotSize : (form.actualLotSize || form.lotSize);
     
-    // Naive actualR calculation for preview
+    // Preview actualR strictly from actual entry + explicit/locked initial stop (never Planned Stop).
+    const previewInitialStop =
+      form.lockedInitialRiskSnapshot?.initialStopPrice || form.initialStopPrice || null;
     let actualR: any = null;
-    if (actEntry && actExit && form.plannedEntryPrice && form.plannedStopPrice) {
-       const riskDist = Math.abs(Number(form.plannedEntryPrice) - Number(form.plannedStopPrice));
+    if (actEntry && actExit && previewInitialStop) {
+       const riskDist = Math.abs(Number(actEntry) - Number(previewInitialStop));
        if (riskDist > 0) {
-         const pnlDist = form.direction === "long" 
-           ? Number(actExit) - Number(actEntry) 
+         const pnlDist = form.direction === "long"
+           ? Number(actExit) - Number(actEntry)
            : Number(actEntry) - Number(actExit);
          actualR = pnlDist / riskDist;
        }
@@ -1850,53 +2104,59 @@ export function TradeFormView() {
       );
       return;
     }
-    if (!hasEntry || !hasStop || !effectiveHasTarget) {
-      toast.error("Entry, stop-loss, and target (or exit price) are required.");
+    if (!asDraft && !canSubmitForm) {
+      const msg =
+        form.status === "planned"
+          ? "Planned Setup requires Instrument, Planned Entry, and Planned Stop-Loss."
+          : form.status === "closed" && isQualitativeMode
+            ? "Select Win, Loss, or Breakeven for this completed trade."
+            : form.status === "closed" && isManualPnlMode
+              ? "Enter a valid realized P&L amount."
+              : liveExposure.isOverClosed
+                ? "Exit quantity exceeds entered position quantity."
+                : form.status === "closed" || form.status === "partial"
+                  ? "Actual Entry, Quantity, and Actual Exit Price are required (or choose Qualitative Only / Manual P&L)."
+                  : "Actual Entry Price and Quantity are required for an Open trade.";
+      toast.error(msg);
       setActiveStep("risk");
-      setTimeout(
-        () => document.getElementById("field-entry")?.scrollIntoView({ behavior: "smooth", block: "center" }),
-        80,
-      );
       return;
     }
 
     const isEconomicsTrustedForPreview =
       quickMetrics?.previewStatus !== "unavailable" &&
+      quickMetrics?.previewStatus !== "qualitative_only" &&
       quickMetrics?.economicsStatus !== "estimated_default" &&
       quickMetrics?.economicsStatus !== "unresolved";
     const isEstimatedPreview =
       quickMetrics?.previewStatus === "estimated" ||
       quickMetrics?.fxRateSource === "benchmark";
 
-    if ((form.status === "closed" || form.status === "partial") && !asDraft) {
-      const exitPrice = form.actualExitPrice;
-      if (!exitPrice && isEconomicsTrustedForPreview) {
-        toast.error(
-          form.status === "partial"
-            ? "Actual partial exit price is required to record exit P&L."
-            : "Actual exit price is required for closed trades to calculate P&L.",
-        );
-        setActiveStep("risk");
-        return;
-      }
-    }
-
-    const effectiveLifecycle = asDraft ? "draft" : form.status;
+    const effectiveLifecycle = asDraft
+      ? "draft"
+      : liveExposure.isPartiallyClosed && (form.status === "open" || form.status === "partial")
+        ? "partial"
+        : liveExposure.isFullyClosed && (form.status === "partial")
+          ? "closed"
+          : form.status;
     const quickRealizedCents =
-      quickMetrics?.metrics?.convertedNetPnlCents ?? quickMetrics?.metrics?.netPnlNativeCents ?? null;
+      quickMetrics?.hasRealizedPnl
+        ? (quickMetrics?.metrics?.convertedNetPnlCents ?? quickMetrics?.metrics?.netPnlNativeCents ?? null)
+        : null;
     const outcomeCheck = checkOutcomeConflict({
       lifecycle: effectiveLifecycle,
       selectedOutcome: asDraft ? "pending" : form.outcome,
       hasRealizedPnl:
         !asDraft &&
-        (form.status === "closed" || form.status === "partial") &&
+        effectiveLifecycle === "closed" &&
+        !isQualitativeMode &&
         quickRealizedCents != null,
       realizedNetPnlCents: quickRealizedCents,
       economicsTrusted: isEconomicsTrustedForPreview,
       isEstimated: isEstimatedPreview,
-      confirmDiscrepancy: confirmOutcomeDiscrepancy,
+      isQualitativeOnly: isQualitativeMode,
+      provenanceLabel: isManualPnlMode ? "User-Entered Realized P&L" : "Verified Execution Calculation",
       currencyCode: accountCurrency,
-      isPartialExit: !asDraft && form.status === "partial",
+      isPartialExit: !asDraft && effectiveLifecycle === "partial",
     });
     if (!asDraft && !outcomeCheck.valid && outcomeCheck.error) {
       toast.error(outcomeCheck.error);
@@ -1915,8 +2175,9 @@ export function TradeFormView() {
       idempotencyKeyRef.current = `trade_${uid()}_${Date.now()}`;
     }
 
-    const isPlanned = form.status === "planned" && !asDraft;
-    const isPartial = form.status === "partial" && !asDraft;
+    const isPlanned = effectiveLifecycle === "planned" && !asDraft;
+    const isCancelledSubmit = effectiveLifecycle === "cancelled" && !asDraft;
+    const isPartial = effectiveLifecycle === "partial" && !asDraft;
     const tempId = !editingId ? generateTempId("trade") : null;
     const prevTradeDetail = editingId ? qc.getQueryData(["trade", editingId]) : null;
     const prevTradesCaches = qc.getQueriesData({ queryKey: ["trades"] });
@@ -1925,32 +2186,38 @@ export function TradeFormView() {
 
     try {
       const entryDateTime = new Date(`${form.tradeDate}T${form.tradeTime || "09:00"}`);
-      const entryPrice = form.followedPlan
-        ? form.plannedEntryPrice
-        : (form.actualEntryPrice || form.plannedEntryPrice);
-      const entryQty = form.followedPlan
-        ? (form.lotSize || "1")
-        : (form.actualLotSize || form.lotSize || "1");
+      const entryPrice = form.actualEntryPrice || form.plannedEntryPrice;
+      const entryQty = form.actualLotSize || form.lotSize || "1";
 
-      const executions: any[] = [
-        {
+      const executions: any[] = [];
+      if (!isPlanned && !isCancelledSubmit && !asDraft && !isQualitativeMode && entryPrice) {
+        executions.push({
           kind: "entry",
           price: String(entryPrice),
           quantity: String(entryQty),
           timestamp: entryDateTime.toISOString(),
-        },
-      ];
+        });
+      }
 
       let exitDateTime: Date | null = null;
-      if ((form.status === "closed" || isPartial) && !isPlanned && !asDraft) {
-        const exitPrice = form.actualExitPrice || "";
-        if (exitPrice) {
+      if (!isPlanned && !isCancelledSubmit && !asDraft && !isQualitativeMode && !isManualPnlMode) {
+        if (validActualExitLegs.length > 0 && (effectiveLifecycle === "closed" || isPartial || form.status === "open")) {
+          exitDateTime = new Date(`${form.tradeDate}T${form.tradeTime || "16:00"}`);
+          for (const leg of validActualExitLegs) {
+            executions.push({
+              kind: "exit",
+              price: String(leg.price),
+              quantity: String(leg.quantity),
+              timestamp: leg.timestamp || exitDateTime.toISOString(),
+            });
+          }
+        } else if ((effectiveLifecycle === "closed" || isPartial) && form.actualExitPrice) {
           exitDateTime = new Date(`${form.tradeDate}T${form.tradeTime || "16:00"}`);
           const exitQtyNum = parseFloat(String(entryQty)) || 1;
           const exitQuantity = isPartial ? String(Math.max(0.01, exitQtyNum * 0.5)) : String(entryQty);
           executions.push({
             kind: "exit",
-            price: String(exitPrice),
+            price: String(form.actualExitPrice),
             quantity: exitQuantity,
             timestamp: exitDateTime.toISOString(),
           });
@@ -1962,6 +2229,9 @@ export function TradeFormView() {
         Boolean(telegramPost.messageText.trim()) ||
         telegramPost.selectedMediaIds.length > 0 ||
         Boolean(telegramPost.templateId);
+
+      const manualAmountNum = parseFloat(String(form.manualPnlAmount ?? "").trim());
+      const manualAmountCents = Number.isFinite(manualAmountNum) ? Math.round(manualAmountNum * 100) : null;
 
       const payload: any = {
         publishToTelegram: asDraft ? false : publishToTelegram,
@@ -1980,9 +2250,25 @@ export function TradeFormView() {
         instrumentSymbol: normalizeSymbol(form.instrumentSymbol),
         market: selectedInstrument.market ?? "custom",
         direction: form.direction,
-        status: asDraft ? "open" : form.status,
-        outcome: asDraft ? "pending" : form.outcome,
-        confirmOutcomeDiscrepancy: asDraft ? false : confirmOutcomeDiscrepancy,
+        status: asDraft ? "open" : effectiveLifecycle,
+        outcome: asDraft ? "pending" : (isPartial ? "pending" : form.outcome),
+        resultMode: isClosedResultMode(form.status, form.resultMode),
+        ...(isManualPnlMode && manualAmountCents != null
+          ? {
+              ...(form.manualPnlKind === "gross"
+                ? { manualGrossPnlCents: manualAmountCents }
+                : { manualNetPnlCents: manualAmountCents }),
+              manualPnlCurrency: (form.manualPnlCurrency || accountCurrency).trim().toUpperCase(),
+              manualPnlKind: form.manualPnlKind,
+              manualCostsIncluded: form.manualPnlKind !== "gross",
+            }
+          : {}),
+        plannedQuantity: form.lotSize || null,
+        initialStopPrice: form.lockedInitialRiskSnapshot
+          ? undefined
+          : (form.initialStopPrice || null),
+        actualStopPrice: form.actualStopPrice || form.initialStopPrice || null,
+        trailingStopPrice: form.actualStopPrice || null,
         session: form.session,
         newsEvent: form.newsEvent ?? "none",
         strategyId: form.strategyId || null,
@@ -2005,7 +2291,7 @@ export function TradeFormView() {
         plannedRiskPct: Number.isFinite(riskPctNum) && riskPctNum > 0
           ? (riskPctNum / 100).toFixed(8).replace(/\.?0+$/, "")
           : null,
-        positionSize: form.followedPlan ? form.lotSize : (form.actualLotSize || form.lotSize),
+        positionSize: isPlanned ? form.lotSize : (form.actualLotSize || form.lotSize),
         executions: isPlanned ? [] : executions,
         feesCents: toOptionalCents(form.fees),
         commissionCents: toOptionalCents(form.commission),
@@ -2076,9 +2362,10 @@ export function TradeFormView() {
         setupJson: JSON.stringify({
           ...(payload.setup || {}),
           _outcomeSelection: {
-            selectedOutcome: asDraft ? "pending" : form.outcome,
+            selectedOutcome: asDraft ? "pending" : (isPartial ? "pending" : form.outcome),
             source: "user",
-            ...(confirmOutcomeDiscrepancy ? { discrepancyConfirmed: true } : {}),
+            resultMode: isClosedResultMode(form.status, form.resultMode),
+            ...(isQualitativeMode ? { isQualitativeOnly: true } : {}),
             ...(isEstimatedPreview ? { isEstimatedResult: true } : {}),
           },
         }),
@@ -2463,16 +2750,45 @@ export function TradeFormView() {
       {/* QUICK ENTRY VIEW */}
       {entryMode === "quick" && !editingId ? (
         <Card className="p-4 md:p-6 space-y-5 bg-background border border-border rounded-xl">
-          <div className="flex items-center justify-between pb-3 border-b border-border">
-            <div className="flex items-center gap-2">
+          {/* Header + Live Financial Summary */}
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-border">
+            <div className="flex items-center gap-2 flex-wrap">
               <Badge variant="outline" className="text-xs uppercase font-mono tracking-wider">Quick Log</Badge>
+              <span className="text-[11px] text-muted-foreground">
+                {form.status === "planned"
+                  ? "Workflow 1 · Planned Setup (Not Executed)"
+                  : form.status === "open" || form.status === "partial"
+                    ? liveExposure.isPartiallyClosed || form.status === "partial"
+                      ? "Workflow 2 · Partially Closed (Outcome Pending)"
+                      : "Workflow 2 · Open Position (Outcome Pending)"
+                    : form.status === "cancelled"
+                      ? "Cancelled Setup"
+                      : "Workflow 3 · Completed Historical Trade"}
+              </span>
             </div>
-            {quickMetrics && (
+            {form.status === "planned" && (
+              <div className="flex items-center gap-2 text-xs font-mono">
+                <span className="text-muted-foreground">Planned R:R:</span>
+                <span className="font-semibold">{plannedRR != null ? `${plannedRR.toFixed(2)}R` : "—"}</span>
+                <span className="text-muted-foreground">· Realized P&amp;L: Unavailable</span>
+              </div>
+            )}
+            {form.status === "closed" && isQualitativeMode && (
+              <div className="flex items-center gap-2 text-xs font-mono">
+                <span className="text-muted-foreground">Realized P&amp;L:</span>
+                <span className="font-semibold text-amber-600 dark:text-amber-400">
+                  Unavailable (Qualitative Only · User Recorded)
+                </span>
+              </div>
+            )}
+            {form.status !== "planned" && !(form.status === "closed" && isQualitativeMode) && quickMetrics && (
               <div className="flex items-center gap-2 text-sm font-mono">
                 <span className="text-xs text-muted-foreground">
-                  {quickMetrics.previewStatus === "estimated"
-                    ? "Est. P&L (Estimated):"
-                    : "Est. P&L:"}
+                  {form.status === "partial" || liveExposure.isPartiallyClosed
+                    ? "Partial Realized P&L:"
+                    : quickMetrics.previewStatus === "estimated"
+                      ? "Est. Net P&L (Estimated):"
+                      : "Realized Net P&L:"}
                 </span>
                 {quickMetrics.previewStatus === "unavailable" || !quickMetrics.metrics ? (
                   <span className="text-xs font-medium text-amber-600 dark:text-amber-400">
@@ -2513,12 +2829,75 @@ export function TradeFormView() {
             )}
           </div>
 
+          {/* Workflow Selector (Part 2: 3 Distinct Trade-Recording Workflows) */}
+          <div className="space-y-2">
+            <Label className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+              1. Recording Workflow *
+            </Label>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              {[
+                {
+                  key: "planned",
+                  title: "Planned Setup",
+                  desc: "Pre-entry idea · no market fills",
+                  active: form.status === "planned",
+                  onSelect: () => {
+                    setField("status", "planned");
+                    setField("actualExitFills", []);
+                    setField("actualExitPrice", "");
+                  },
+                },
+                {
+                  key: "open",
+                  title: "Open Trade",
+                  desc: "Active or partially closed position",
+                  active: form.status === "open" || form.status === "partial",
+                  onSelect: () => setField("status", liveExposure.isPartiallyClosed ? "partial" : "open"),
+                },
+                {
+                  key: "closed",
+                  title: "Completed Trade",
+                  desc: "Historical or fully closed trade",
+                  active: form.status === "closed",
+                  onSelect: () => setField("status", "closed"),
+                },
+              ].map((wf) => (
+                <button
+                  key={wf.key}
+                  type="button"
+                  onClick={wf.onSelect}
+                  className={cn(
+                    "p-2.5 rounded-lg border text-left transition-all cursor-pointer",
+                    wf.active
+                      ? "border-primary bg-primary/10 shadow-xs"
+                      : "border-border bg-muted/20 hover:bg-muted/40",
+                  )}
+                >
+                  <div className="text-xs font-semibold text-foreground">{wf.title}</div>
+                  <div className="text-[11px] text-muted-foreground">{wf.desc}</div>
+                </button>
+              ))}
+            </div>
+            <div className="flex items-center justify-end">
+              <button
+                type="button"
+                onClick={() => setField("status", form.status === "cancelled" ? "planned" : "cancelled")}
+                className={cn(
+                  "text-[11px] underline cursor-pointer",
+                  form.status === "cancelled" ? "text-foreground font-semibold" : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                {form.status === "cancelled" ? "Cancelled Setup (click to switch back)" : "Mark as Cancelled Setup"}
+              </button>
+            </div>
+          </div>
+
+          {/* Section A: Trade Details */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            {/* Account */}
-            <div className="space-y-1.5">
+            <div className="space-y-1.5 min-w-0">
               <Label className="text-xs font-medium">Trading Account *</Label>
               <Select value={form.accountId} onValueChange={(v) => setField("accountId", v)}>
-                <SelectTrigger className="h-9">
+                <SelectTrigger className="h-9 w-full min-w-0 [&>span]:truncate overflow-hidden">
                   <SelectValue placeholder="Select Account" />
                 </SelectTrigger>
                 <SelectContent>
@@ -2531,11 +2910,10 @@ export function TradeFormView() {
               </Select>
             </div>
 
-            {/* Instrument with Quick Pick pills */}
-            <div className="space-y-1.5 sm:col-span-2">
-              <div className="flex items-center justify-between">
-                <Label className="text-xs font-medium">Instrument *</Label>
-                <div className="flex items-center gap-1">
+            <div className="space-y-1.5 sm:col-span-2 min-w-0">
+              <div className="flex flex-wrap items-center justify-between gap-1.5">
+                <Label className="text-xs font-medium shrink-0">Instrument *</Label>
+                <div className="flex flex-wrap items-center gap-1">
                   {["XAUUSD", "EURUSD", "NAS100", "NQ", "BTCUSD"].map((sym) => (
                     <button
                       key={sym}
@@ -2561,7 +2939,6 @@ export function TradeFormView() {
               />
             </div>
 
-            {/* Direction */}
             <div className="space-y-1.5">
               <Label className="text-xs font-medium">Direction *</Label>
               <div className="grid grid-cols-2 gap-2">
@@ -2594,31 +2971,13 @@ export function TradeFormView() {
               </div>
             </div>
 
-            {/* Trade Status */}
-            <div className="space-y-1.5">
-              <Label className="text-xs font-medium">Status *</Label>
-              <Select value={form.status} onValueChange={(v) => setField("status", v)}>
-                <SelectTrigger className="h-9">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="closed">Closed</SelectItem>
-                  <SelectItem value="partial">Partial Exit</SelectItem>
-                  <SelectItem value="open">Open (Active)</SelectItem>
-                  <SelectItem value="planned">Planned (Pending)</SelectItem>
-                  <SelectItem value="cancelled">Cancelled</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-
-            {/* Strategy (Optional) */}
             <div className="space-y-1.5">
               <Label className="text-xs font-medium">Strategy / Setup</Label>
               <Select
                 value={form.strategyId || "none"}
                 onValueChange={(v) => setField("strategyId", v === "none" ? "" : v)}
               >
-                <SelectTrigger className="h-9">
+                <SelectTrigger className="h-9 w-full min-w-0 [&>span]:truncate overflow-hidden">
                   <SelectValue placeholder="Optional" />
                 </SelectTrigger>
                 <SelectContent>
@@ -2632,197 +2991,521 @@ export function TradeFormView() {
               </Select>
             </div>
 
-            {/* Explicit Trade Outcome */}
-            <div className="space-y-1.5 sm:col-span-2 lg:col-span-3">
-              <Label className="text-xs font-medium">Trade Outcome *</Label>
-              <TradeOutcomeSelector
-                value={form.outcome}
-                onChange={(val) => setField("outcome", val)}
-                lifecycle={form.status}
-                hasRealizedPnl={
-                  (form.status === "closed" || form.status === "partial") &&
-                  (quickMetrics?.metrics?.convertedNetPnlCents ?? quickMetrics?.metrics?.netPnlNativeCents) != null
-                }
-                realizedNetPnlCents={
-                  quickMetrics?.metrics?.convertedNetPnlCents ??
-                  quickMetrics?.metrics?.netPnlNativeCents ??
-                  null
-                }
-                economicsTrusted={
-                  quickMetrics?.previewStatus !== "unavailable" &&
-                  quickMetrics?.economicsStatus !== "estimated_default" &&
-                  quickMetrics?.economicsStatus !== "unresolved"
-                }
-                isEstimated={
-                  quickMetrics?.previewStatus === "estimated" ||
-                  quickMetrics?.fxRateSource === "benchmark"
-                }
-                confirmDiscrepancy={confirmOutcomeDiscrepancy}
-                onConfirmDiscrepancyChange={setConfirmOutcomeDiscrepancy}
-                currencyCode={accountCurrency}
-                isPartialExit={form.status === "partial"}
-                compact
-              />
-            </div>
-
-            {/* Entry Price */}
-            <div className="space-y-1.5">
-              <Label className="text-xs font-medium">Entry Price *</Label>
-              <Input
-                type="number"
-                step="any"
-                value={form.plannedEntryPrice}
-                onChange={(e) => setField("plannedEntryPrice", e.target.value)}
-                placeholder="e.g. 2400.50"
-                className="h-9 font-mono"
-              />
-            </div>
-
-            {/* Position Size (Quantity / Lot) */}
-            <div className="space-y-1.5">
-              <Label className="text-xs font-medium">Quantity / Lot *</Label>
-              <Input
-                type="number"
-                step="any"
-                value={form.lotSize}
-                onChange={(e) => setField("lotSize", e.target.value)}
-                placeholder="e.g. 1.0"
-                className="h-9 font-mono"
-              />
-            </div>
-
-            {/* Stop-Loss */}
-            <div className="space-y-1.5">
-              <Label className="text-xs font-medium">Stop-Loss (SL)</Label>
-              <Input
-                type="number"
-                step="any"
-                value={form.plannedStopPrice}
-                onChange={(e) => setField("plannedStopPrice", e.target.value)}
-                placeholder="e.g. 2390.00"
-                className="h-9 font-mono"
-              />
-            </div>
-
-            {/* Take-Profit / Target */}
-            <div className="space-y-1.5">
-              <Label className="text-xs font-medium">Take-Profit (TP)</Label>
-              <Input
-                type="number"
-                step="any"
-                value={form.plannedTargetPrice}
-                onChange={(e) => setField("plannedTargetPrice", e.target.value)}
-                placeholder="e.g. 2420.00"
-                className="h-9 font-mono"
-              />
-            </div>
-
-            {/* If Closed or Partial: Exit Price (decoupled from TP) */}
-            {(form.status === "closed" || form.status === "partial") && (
+            <div className="grid grid-cols-2 gap-2">
               <div className="space-y-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <Label className="text-xs font-medium">
-                    {form.status === "partial" ? "Partial Exit Price *" : "Exit Price *"}
-                  </Label>
-                  <div className="flex items-center gap-1">
-                    {form.plannedStopPrice && (
-                      <button
-                        type="button"
-                        onClick={() => setField("actualExitPrice", form.plannedStopPrice)}
-                        className="text-[10px] px-1.5 py-0.5 rounded border border-rose-500/30 bg-rose-500/10 text-rose-600 dark:text-rose-400 hover:bg-rose-500/20"
-                      >
-                        At SL
-                      </button>
-                    )}
-                    {form.plannedEntryPrice && (
-                      <button
-                        type="button"
-                        onClick={() => setField("actualExitPrice", form.plannedEntryPrice)}
-                        className="text-[10px] px-1.5 py-0.5 rounded border border-border bg-muted text-muted-foreground hover:bg-muted/80"
-                      >
-                        At BE
-                      </button>
-                    )}
-                    {form.plannedTargetPrice && (
-                      <button
-                        type="button"
-                        onClick={() => setField("actualExitPrice", form.plannedTargetPrice)}
-                        className="text-[10px] px-1.5 py-0.5 rounded border border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/20"
-                      >
-                        At TP
-                      </button>
-                    )}
-                  </div>
+                <Label className="text-xs font-medium">Date</Label>
+                <Input
+                  type="date"
+                  value={form.tradeDate}
+                  onChange={(e) => setField("tradeDate", e.target.value)}
+                  className="h-9"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label className="text-xs font-medium">Time</Label>
+                <Input
+                  type="time"
+                  value={form.tradeTime}
+                  onChange={(e) => setField("tradeTime", e.target.value)}
+                  className="h-9"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Section B: Trade Plan (Explicitly Separated from Executions) */}
+          <div className="rounded-lg border border-border bg-muted/15 p-3.5 space-y-3">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div>
+                <div className="text-xs font-semibold uppercase tracking-wide text-foreground">
+                  Trade Plan <span className="font-normal text-muted-foreground">(Planned Before Entry)</span>
                 </div>
+                <p className="text-[11px] text-muted-foreground">
+                  Planned levels calculate planned risk/R:R only — never treated as actual fills or Win/Loss.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {plannedRiskPreviewCents != null && (
+                  <Badge variant="outline" className="font-mono text-[11px]">
+                    Planned Risk {fmtMoney(plannedRiskPreviewCents / 100, accountCurrency)}
+                  </Badge>
+                )}
+                {plannedRR != null && (
+                  <Badge variant="outline" className="font-mono text-[11px]">
+                    Planned R:R {plannedRR.toFixed(2)}R
+                  </Badge>
+                )}
+              </div>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div className="space-y-1">
+                <Label className="text-xs font-medium">
+                  Planned Entry {form.status === "planned" ? "*" : ""}
+                </Label>
                 <Input
                   type="number"
                   step="any"
-                  value={form.actualExitPrice}
-                  onChange={(e) => setField("actualExitPrice", e.target.value)}
-                  placeholder="Enter actual exit price"
+                  value={form.plannedEntryPrice}
+                  onChange={(e) => setField("plannedEntryPrice", e.target.value)}
+                  placeholder="e.g. 1.10000"
                   className="h-9 font-mono"
                 />
               </div>
-            )}
-
-            {/* Date & Time */}
-            <div className="space-y-1.5">
-              <Label className="text-xs font-medium">Trade Date</Label>
-              <Input
-                type="date"
-                value={form.tradeDate}
-                onChange={(e) => setField("tradeDate", e.target.value)}
-                className="h-9"
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label className="text-xs font-medium">Trade Time</Label>
-              <Input
-                type="time"
-                value={form.tradeTime}
-                onChange={(e) => setField("tradeTime", e.target.value)}
-                className="h-9"
-              />
-            </div>
-
-            {/* Optional Costs (Commission / Swap / Fees) */}
-            {(form.status === "closed" || form.status === "partial") && (
-              <div className="sm:col-span-2 lg:col-span-3 grid grid-cols-3 gap-2 pt-1">
-                <div className="space-y-1">
-                  <Label className="text-[11px] text-muted-foreground">Commission ($)</Label>
-                  <Input
-                    type="number"
-                    step="0.01"
-                    value={form.commission}
-                    onChange={(e) => setField("commission", e.target.value)}
-                    placeholder="0.00"
-                    className="h-8 text-xs font-mono"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <Label className="text-[11px] text-muted-foreground">Swap ($)</Label>
-                  <Input
-                    type="number"
-                    step="0.01"
-                    value={form.swap}
-                    onChange={(e) => setField("swap", e.target.value)}
-                    placeholder="0.00"
-                    className="h-8 text-xs font-mono"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <Label className="text-[11px] text-muted-foreground">Fees ($)</Label>
-                  <Input
-                    type="number"
-                    step="0.01"
-                    value={form.fees}
-                    onChange={(e) => setField("fees", e.target.value)}
-                    placeholder="0.00"
-                    className="h-8 text-xs font-mono"
-                  />
-                </div>
+              <div className="space-y-1">
+                <Label className="text-xs font-medium">
+                  Planned SL {form.status === "planned" ? "*" : ""}
+                </Label>
+                <Input
+                  type="number"
+                  step="any"
+                  value={form.plannedStopPrice}
+                  onChange={(e) => setField("plannedStopPrice", e.target.value)}
+                  placeholder="e.g. 1.09500"
+                  className="h-9 font-mono"
+                />
               </div>
-            )}
+              <div className="space-y-1">
+                <Label className="text-xs font-medium">Planned TP</Label>
+                <Input
+                  type="number"
+                  step="any"
+                  value={form.plannedTargetPrice}
+                  onChange={(e) => setField("plannedTargetPrice", e.target.value)}
+                  placeholder="e.g. 1.11000"
+                  className="h-9 font-mono"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs font-medium">Planned Size</Label>
+                <Input
+                  type="number"
+                  step="any"
+                  value={form.lotSize}
+                  onChange={(e) => setField("lotSize", e.target.value)}
+                  placeholder="e.g. 1.0"
+                  className="h-9 font-mono"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Section C: Actual Execution & Financial Result (Open / Completed Workflows) */}
+          {form.status !== "planned" && form.status !== "cancelled" && (
+            <div className="rounded-lg border border-border bg-card p-3.5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="text-xs font-semibold uppercase tracking-wide text-foreground">
+                    Actual Execution &amp; Settlement <span className="font-normal text-muted-foreground">(Market Activity)</span>
+                  </div>
+                  <p className="text-[11px] text-muted-foreground">
+                    {form.status === "closed"
+                      ? "Record actual fills, enter realized monetary P&L directly, or classify qualitatively without inventing dollars."
+                      : "Enter actual entry fill and any partial exit fills already completed."}
+                  </p>
+                </div>
+
+                {form.status !== "closed" && (
+                  <Badge variant="outline" className="font-mono text-[11px]">
+                    Actual Initial Risk{" "}
+                    {actualInitialRiskPreviewCents != null
+                      ? fmtMoney(actualInitialRiskPreviewCents / 100, accountCurrency)
+                      : "Unavailable"}
+                  </Badge>
+                )}
+                {form.status === "closed" && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge variant="outline" className="font-mono text-[11px]">
+                      Actual Initial Risk{" "}
+                      {actualInitialRiskPreviewCents != null
+                        ? fmtMoney(actualInitialRiskPreviewCents / 100, accountCurrency)
+                        : "Unavailable"}
+                    </Badge>
+                    <div className="flex items-center bg-muted/60 p-0.5 rounded-md border border-border">
+                      {[
+                        { k: "executions" as const, label: "Execution Fills" },
+                        { k: "manual_pnl" as const, label: "Manual P&L" },
+                        { k: "qualitative_only" as const, label: "Qualitative Only" },
+                      ].map((rm) => (
+                        <button
+                          key={rm.k}
+                          type="button"
+                          onClick={() => setField("resultMode", rm.k)}
+                          className={cn(
+                            "px-2.5 py-1 text-[11px] font-medium rounded transition-colors cursor-pointer",
+                            form.resultMode === rm.k
+                              ? "bg-background text-foreground shadow-xs"
+                              : "text-muted-foreground hover:text-foreground",
+                          )}
+                        >
+                          {rm.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {form.status === "closed" && isQualitativeMode ? (
+                <div className="rounded-md border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-700 dark:text-amber-300 space-y-1">
+                  <div className="font-semibold">Qualitative Historical Result (Level 4)</div>
+                  <p className="text-[11px]">
+                    Records Lifecycle = <strong>Closed</strong> and Outcome = <strong>{formatOutcomeLabel(form.outcome)} (User Recorded)</strong> while keeping Realized P&amp;L and Actual R <strong>Unavailable</strong> (never $0.00 and never inferred from Planned TP).
+                  </p>
+                </div>
+              ) : form.status === "closed" && isManualPnlMode ? (
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div className="space-y-1">
+                    <Label className="text-xs font-medium">Realized P&amp;L Amount *</Label>
+                    <Input
+                      type="number"
+                      step="0.01"
+                      value={form.manualPnlAmount}
+                      onChange={(e) => setField("manualPnlAmount", e.target.value)}
+                      placeholder="e.g. -500.00 or 750.00"
+                      className="h-9 font-mono"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-xs font-medium">Currency</Label>
+                    <Input
+                      value={form.manualPnlCurrency}
+                      onChange={(e) => setField("manualPnlCurrency", e.target.value.toUpperCase())}
+                      placeholder={accountCurrency}
+                      className="h-9 font-mono uppercase"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-xs font-medium">Amount Type</Label>
+                    <Select
+                      value={form.manualPnlKind}
+                      onValueChange={(v) => setField("manualPnlKind", v)}
+                    >
+                      <SelectTrigger className="h-9">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="net">Net P&amp;L (costs included)</SelectItem>
+                        <SelectItem value="gross">Gross P&amp;L (deduct costs)</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between gap-1">
+                        <Label className="text-xs font-medium">Actual Entry *</Label>
+                        {form.plannedEntryPrice && (
+                          <button
+                            type="button"
+                            onClick={() => setField("actualEntryPrice", form.plannedEntryPrice)}
+                            className="text-[10px] px-1.5 py-0.5 rounded border border-border bg-muted text-muted-foreground hover:text-foreground cursor-pointer"
+                          >
+                            = Plan
+                          </button>
+                        )}
+                      </div>
+                      <Input
+                        type="number"
+                        step="any"
+                        value={form.actualEntryPrice}
+                        onChange={(e) => setField("actualEntryPrice", e.target.value)}
+                        placeholder={form.plannedEntryPrice || "e.g. 1.10000"}
+                        className="h-9 font-mono"
+                      />
+                    </div>
+
+                    <div className="space-y-1">
+                      <Label className="text-xs font-medium">Executed Qty *</Label>
+                      <Input
+                        type="number"
+                        step="any"
+                        value={form.actualLotSize || form.lotSize}
+                        onChange={(e) => setField("actualLotSize", e.target.value)}
+                        placeholder={form.lotSize || "1.0"}
+                        className="h-9 font-mono"
+                      />
+                    </div>
+
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between gap-1">
+                        <Label className="text-xs font-medium">
+                          {form.lockedInitialRiskSnapshot ? "Active / Trailed SL" : "Initial Protective Stop"}
+                        </Label>
+                        {!form.lockedInitialRiskSnapshot && form.plannedStopPrice && (
+                          <button
+                            type="button"
+                            onClick={() => setField("initialStopPrice", form.plannedStopPrice)}
+                            className="text-[10px] px-1.5 py-0.5 rounded border border-border bg-muted text-muted-foreground hover:text-foreground cursor-pointer"
+                          >
+                            = Plan
+                          </button>
+                        )}
+                      </div>
+                      {form.lockedInitialRiskSnapshot ? (
+                        <>
+                          <Input
+                            type="number"
+                            step="any"
+                            value={form.actualStopPrice}
+                            onChange={(e) => setField("actualStopPrice", e.target.value)}
+                            placeholder={`Current SL (Initial locked: ${form.lockedInitialRiskSnapshot.initialStopPrice})`}
+                            className="h-9 font-mono"
+                          />
+                          <p className="text-[10px] text-muted-foreground">
+                            Initial Stop locked at {form.lockedInitialRiskSnapshot.initialStopPrice} (immutable initial risk{" "}
+                            {formatSignedCents(
+                              -form.lockedInitialRiskSnapshot.initialRiskAccountCents,
+                              form.lockedInitialRiskSnapshot.accountCurrency,
+                            ).text}
+                            )
+                          </p>
+                        </>
+                      ) : (
+                        <Input
+                          type="number"
+                          step="any"
+                          value={form.initialStopPrice || form.actualStopPrice}
+                          onChange={(e) => {
+                            setField("initialStopPrice", e.target.value);
+                            setField("actualStopPrice", e.target.value);
+                          }}
+                          placeholder="Optional — needed for Actual Risk & R"
+                          className="h-9 font-mono"
+                        />
+                      )}
+                    </div>
+
+                    {(form.status === "closed" || form.status === "partial") && validActualExitLegs.length === 0 && (
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between gap-1">
+                          <Label className="text-xs font-medium">
+                            {form.status === "partial" ? "Partial Exit Price *" : "Actual Exit Price *"}
+                          </Label>
+                          <div className="flex items-center gap-1">
+                            {(form.actualStopPrice || form.initialStopPrice || form.plannedStopPrice) && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setField(
+                                    "actualExitPrice",
+                                    form.actualStopPrice || form.initialStopPrice || form.plannedStopPrice,
+                                  )
+                                }
+                                className="text-[10px] px-1.5 py-0.5 rounded border border-rose-500/30 bg-rose-500/10 text-rose-600 dark:text-rose-400 cursor-pointer"
+                              >
+                                At SL
+                              </button>
+                            )}
+                            {(form.actualEntryPrice || form.plannedEntryPrice) && (
+                              <button
+                                type="button"
+                                onClick={() => setField("actualExitPrice", form.actualEntryPrice || form.plannedEntryPrice)}
+                                className="text-[10px] px-1.5 py-0.5 rounded border border-border bg-muted text-muted-foreground cursor-pointer"
+                              >
+                                At BE
+                              </button>
+                            )}
+                            {form.plannedTargetPrice && (
+                              <button
+                                type="button"
+                                onClick={() => setField("actualExitPrice", form.plannedTargetPrice)}
+                                className="text-[10px] px-1.5 py-0.5 rounded border border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 cursor-pointer"
+                              >
+                                At TP
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                        <Input
+                          type="number"
+                          step="any"
+                          value={form.actualExitPrice}
+                          onChange={(e) => setField("actualExitPrice", e.target.value)}
+                          placeholder="Actual exit fill price"
+                          className="h-9 font-mono"
+                        />
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Multi-leg Partial / Split Exits */}
+                  <div className="space-y-2 pt-1 border-t border-border/60">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-medium text-muted-foreground">
+                        {validActualExitLegs.length > 0
+                          ? `Exit Fills (${liveExposure.closedQuantity} closed / ${liveExposure.initialQuantity} initial · ${liveExposure.remainingQuantity} remaining)`
+                          : "Optional: Log split / partial exit fills"}
+                      </span>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="h-7 text-[11px] px-2"
+                        onClick={() => {
+                          const nextLegs = [
+                            ...(form.actualExitFills || []),
+                            {
+                              id: uid(),
+                              price: form.actualExitPrice || "",
+                              quantity:
+                                (form.actualExitFills || []).length === 0 && form.status === "partial"
+                                  ? String(Math.max(0.01, (parseFloat(effLot || "1") || 1) * 0.5))
+                                  : "",
+                            },
+                          ];
+                          setField("actualExitFills", nextLegs);
+                        }}
+                      >
+                        <Plus className="h-3 w-3 mr-1" /> Add Exit Fill
+                      </Button>
+                    </div>
+                    {(form.actualExitFills || []).length > 0 && (
+                      <div className="space-y-1.5">
+                        {(form.actualExitFills || []).map((leg: any, idx: number) => (
+                          <div key={leg.id} className="grid grid-cols-[1fr_1fr_auto] gap-2 items-center">
+                            <Input
+                              type="number"
+                              step="any"
+                              placeholder={`Exit #${idx + 1} price`}
+                              value={leg.price}
+                              onChange={(e) => {
+                                const updated = form.actualExitFills.map((l: any) =>
+                                  l.id === leg.id ? { ...l, price: e.target.value } : l,
+                                );
+                                setField("actualExitFills", updated);
+                              }}
+                              className="h-8 text-xs font-mono"
+                            />
+                            <Input
+                              type="number"
+                              step="any"
+                              placeholder="Quantity exited"
+                              value={leg.quantity}
+                              onChange={(e) => {
+                                const updated = form.actualExitFills.map((l: any) =>
+                                  l.id === leg.id ? { ...l, quantity: e.target.value } : l,
+                                );
+                                setField("actualExitFills", updated);
+                              }}
+                              className="h-8 text-xs font-mono"
+                            />
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              className="h-8 w-8 text-muted-foreground hover:text-loss"
+                              onClick={() =>
+                                setField(
+                                  "actualExitFills",
+                                  form.actualExitFills.filter((l: any) => l.id !== leg.id),
+                                )
+                              }
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </Button>
+                          </div>
+                        ))}
+                        {liveExposure.isOverClosed && (
+                          <p className="text-[11px] text-rose-500">
+                            Total exit quantity ({liveExposure.closedQuantity}) exceeds initial quantity ({liveExposure.initialQuantity}).
+                          </p>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* Costs row */}
+              {!isQualitativeMode && (
+                <div className="grid grid-cols-3 gap-2 pt-1">
+                  <div className="space-y-1">
+                    <Label className="text-[11px] text-muted-foreground">Commission ($)</Label>
+                    <Input
+                      type="number"
+                      step="0.01"
+                      value={form.commission}
+                      onChange={(e) => setField("commission", e.target.value)}
+                      placeholder="0.00"
+                      className="h-8 text-xs font-mono"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-[11px] text-muted-foreground">Swap ($)</Label>
+                    <Input
+                      type="number"
+                      step="0.01"
+                      value={form.swap}
+                      onChange={(e) => setField("swap", e.target.value)}
+                      placeholder="0.00"
+                      className="h-8 text-xs font-mono"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-[11px] text-muted-foreground">Fees ($)</Label>
+                    <Input
+                      type="number"
+                      step="0.01"
+                      value={form.fees}
+                      onChange={(e) => setField("fees", e.target.value)}
+                      placeholder="0.00"
+                      className="h-8 text-xs font-mono"
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Section D: Trade Result / Outcome */}
+          <div className="space-y-1.5">
+            <Label className="text-xs font-medium">Trade Outcome *</Label>
+            <TradeOutcomeSelector
+              value={form.outcome}
+              onChange={(val) => setField("outcome", val)}
+              lifecycle={
+                liveExposure.isPartiallyClosed && (form.status === "open" || form.status === "partial")
+                  ? "partial"
+                  : form.status
+              }
+              hasRealizedPnl={
+                form.status === "closed" &&
+                !isQualitativeMode &&
+                Boolean(quickMetrics?.hasRealizedPnl) &&
+                (quickMetrics?.metrics?.convertedNetPnlCents ?? quickMetrics?.metrics?.netPnlNativeCents) != null
+              }
+              realizedNetPnlCents={
+                quickMetrics?.metrics?.convertedNetPnlCents ??
+                quickMetrics?.metrics?.netPnlNativeCents ??
+                null
+              }
+              economicsTrusted={
+                quickMetrics?.previewStatus !== "unavailable" &&
+                quickMetrics?.economicsStatus !== "estimated_default" &&
+                quickMetrics?.economicsStatus !== "unresolved"
+              }
+              isEstimated={
+                quickMetrics?.previewStatus === "estimated" ||
+                quickMetrics?.fxRateSource === "benchmark"
+              }
+              isQualitativeOnly={isQualitativeMode}
+              resultMode={form.resultMode}
+              currencyCode={accountCurrency}
+              isPartialExit={
+                form.status === "partial" ||
+                (form.status === "open" && liveExposure.isPartiallyClosed)
+              }
+              onApplyCalculatedOutcome={(calcOut) => setField("outcome", calcOut)}
+              onSwitchToQualitative={() => {
+                setField("resultMode", "qualitative_only");
+                setField("actualExitPrice", "");
+                setField("actualExitFills", []);
+                setField("manualPnlAmount", "");
+              }}
+              compact
+            />
           </div>
 
           {/* Quick Notes */}
@@ -2906,7 +3589,7 @@ export function TradeFormView() {
                 type="button"
                 size="sm"
                 onClick={() => submit(false)}
-                disabled={saving || !form.instrumentSymbol || !hasEntry || !hasStop || !effectiveHasTarget || (stopDistance !== null && stopDistance <= 0)}
+                disabled={saving || !canSubmitForm || (hasInvalidStopDistance && !isQualitativeMode && !isManualPnlMode)}
                 className="gap-1.5"
               >
                 {saving && <Loader2 className="h-4 w-4 animate-spin" />}
@@ -3115,7 +3798,9 @@ export function TradeFormView() {
                   onChange={(val) => setField("outcome", val)}
                   lifecycle={form.status}
                   hasRealizedPnl={
-                    (form.status === "closed" || form.status === "partial") &&
+                    form.status === "closed" &&
+                    !isQualitativeMode &&
+                    Boolean(quickMetrics?.hasRealizedPnl) &&
                     (quickMetrics?.metrics?.convertedNetPnlCents ?? quickMetrics?.metrics?.netPnlNativeCents) != null
                   }
                   realizedNetPnlCents={
@@ -3132,10 +3817,17 @@ export function TradeFormView() {
                     quickMetrics?.previewStatus === "estimated" ||
                     quickMetrics?.fxRateSource === "benchmark"
                   }
-                  confirmDiscrepancy={confirmOutcomeDiscrepancy}
-                  onConfirmDiscrepancyChange={setConfirmOutcomeDiscrepancy}
+                  isQualitativeOnly={isQualitativeMode}
+                  resultMode={form.resultMode}
                   currencyCode={accountCurrency}
                   isPartialExit={form.status === "partial"}
+                  onApplyCalculatedOutcome={(calcOut) => setField("outcome", calcOut)}
+                  onSwitchToQualitative={() => {
+                    setField("resultMode", "qualitative_only");
+                    setField("actualExitPrice", "");
+                    setField("actualExitFills", []);
+                    setField("manualPnlAmount", "");
+                  }}
                 />
               </div>
 
@@ -4322,7 +5014,21 @@ export function TradeFormView() {
                     variant="outline"
                     onClick={() => {
                       if (form.plannedEntryPrice && form.plannedStopPrice && riskAmountDollars != null && pointValueCents > 0) {
+                        const economicsAssess = assessInstrumentEconomics(selectedInstrument);
                         const quoteCurrency = getInstrumentQuoteCurrency(selectedInstrument);
+                        const fxResolution = resolveQuoteToAccountConversion(quoteCurrency, accountCurrency);
+                        if (
+                          economicsAssess.isEstimatedDefault ||
+                          economicsAssess.isUnresolved ||
+                          fxResolution.rateSource === "unavailable"
+                        ) {
+                          toast.warning(
+                            fxResolution.rateSource === "unavailable"
+                              ? `Sizing unavailable: FX conversion rate from ${quoteCurrency} to ${accountCurrency} is missing.`
+                              : "Sizing unavailable: configure verified instrument economics rather than unverified $1/pt defaults.",
+                          );
+                          return;
+                        }
                         const fx = convertCurrency(1, accountCurrency, quoteCurrency);
                         const economics = toInstrumentEconomics(selectedInstrument, accountCurrency);
                         const sizeRes = calculatePositionSize({
@@ -4535,9 +5241,9 @@ export function TradeFormView() {
               </div>
 
               {/* Plan Adherence Inputs */}
-            {(form.status === "closed" || form.status === "partial" || !form.followedPlan) && (
+            {(form.status === "closed" || form.status === "partial" || !form.followedPlan || Boolean(form.lockedInitialRiskSnapshot)) && (
               <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-1">
-                {!form.followedPlan && (
+                {(!form.followedPlan || Boolean(form.lockedInitialRiskSnapshot)) && (
                   <>
                     <div className="space-y-1">
                       <label className="text-xs text-muted-foreground">Actual Entry</label>
@@ -4552,14 +5258,25 @@ export function TradeFormView() {
                       />
                     </div>
                     <div className="space-y-1">
-                      <label className="text-xs text-muted-foreground">Actual Stop</label>
+                      <label className="text-xs text-muted-foreground">
+                        {form.lockedInitialRiskSnapshot ? "Active / Trailed SL" : "Initial Protective Stop"}
+                      </label>
                       <Input
                         type="number"
                         step="any"
                         inputMode="decimal"
-                        value={form.actualStopPrice}
-                        onChange={(e) => setField("actualStopPrice", e.target.value)}
-                        placeholder={form.plannedStopPrice || "—"}
+                        value={form.lockedInitialRiskSnapshot ? form.actualStopPrice : (form.initialStopPrice || form.actualStopPrice)}
+                        onChange={(e) => {
+                          if (!form.lockedInitialRiskSnapshot) {
+                            setField("initialStopPrice", e.target.value);
+                          }
+                          setField("actualStopPrice", e.target.value);
+                        }}
+                        placeholder={
+                          form.lockedInitialRiskSnapshot
+                            ? `Locked initial: ${form.lockedInitialRiskSnapshot.initialStopPrice}`
+                            : "Optional — needed for Actual Risk & R"
+                        }
                         className="text-sm"
                       />
                     </div>
@@ -5021,7 +5738,7 @@ export function TradeFormView() {
               type="button"
               size="sm"
               onClick={() => submit(false)}
-              disabled={saving || !form.instrumentSymbol || !hasEntry || !hasStop || !effectiveHasTarget || (stopDistance !== null && stopDistance <= 0)}
+              disabled={saving || !canSubmitForm || (hasInvalidStopDistance && !isQualitativeMode && !isManualPnlMode)}
               className="bg-primary text-primary-foreground font-semibold text-xs sm:text-sm h-9 px-3"
             >
               {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin mr-1" /> : <Sparkles className="h-3.5 w-3.5 mr-1" />}

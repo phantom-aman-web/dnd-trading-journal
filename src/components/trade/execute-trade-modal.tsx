@@ -43,6 +43,7 @@ export function ExecuteTradeModal({ tradeId, onClose }: ExecuteTradeModalProps) 
 
   const [actualEntry, setActualEntry] = useState("");
   const [actualQty, setActualQty] = useState("");
+  const [initialStop, setInitialStop] = useState("");
   const [execDate, setExecDate] = useState("");
   const [execTime, setExecTime] = useState("");
 
@@ -103,7 +104,9 @@ export function ExecuteTradeModal({ tradeId, onClose }: ExecuteTradeModalProps) 
         body: JSON.stringify({
           executions: [entryExecution],
           status: "open",
+          outcome: "pending",
           entryTime: execTimestamp,
+          ...(initialStop.trim() ? { initialStopPrice: initialStop.trim() } : {}),
         }),
       });
 
@@ -116,13 +119,18 @@ export function ExecuteTradeModal({ tradeId, onClose }: ExecuteTradeModalProps) 
 
       toast.success("Trade executed — now open.");
 
-      // Invalidate all relevant queries
-      qc.invalidateQueries({ queryKey: ["trades"] });
-      qc.invalidateQueries({ queryKey: ["dashboard"] });
-      qc.invalidateQueries({ queryKey: ["analytics"] });
-      qc.invalidateQueries({ queryKey: ["calendar"] });
-      qc.invalidateQueries({ queryKey: ["prop-challenges"] });
-      qc.invalidateQueries({ queryKey: ["trade", trade.id] });
+      // Synchronize all relevant caches synchronously
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ["trades"], refetchType: "all" }),
+        qc.invalidateQueries({ queryKey: ["trades-log"], refetchType: "all" }),
+        qc.invalidateQueries({ queryKey: ["dashboard"], refetchType: "all" }),
+        qc.invalidateQueries({ queryKey: ["dashboard-recent-trades"], refetchType: "all" }),
+        qc.invalidateQueries({ queryKey: ["accounts"], refetchType: "all" }),
+        qc.invalidateQueries({ queryKey: ["analytics"], refetchType: "all" }),
+        qc.invalidateQueries({ queryKey: ["calendar"], refetchType: "all" }),
+        qc.invalidateQueries({ queryKey: ["prop-challenges"], refetchType: "all" }),
+        qc.invalidateQueries({ queryKey: ["trade", trade.id], refetchType: "all" }),
+      ]);
 
       onClose();
     } catch {
@@ -216,6 +224,28 @@ export function ExecuteTradeModal({ tradeId, onClose }: ExecuteTradeModalProps) 
                     className="h-9 text-sm"
                   />
                 </div>
+              </div>
+              <div className="space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <Label className="text-xs font-semibold">Initial Protective Stop</Label>
+                  {trade.plannedStopPrice && (
+                    <button
+                      type="button"
+                      onClick={() => setInitialStop(String(trade.plannedStopPrice))}
+                      className="text-[10px] px-1.5 py-0.5 rounded border border-border bg-muted text-muted-foreground hover:text-foreground cursor-pointer"
+                    >
+                      Use Planned ({trade.plannedStopPrice})
+                    </button>
+                  )}
+                </div>
+                <Input
+                  type="number"
+                  step="any"
+                  value={initialStop}
+                  onChange={(e) => setInitialStop(e.target.value)}
+                  placeholder="Optional — leave blank if unknown (keeps Actual R unavailable)"
+                  className="h-9 text-sm font-mono"
+                />
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1">

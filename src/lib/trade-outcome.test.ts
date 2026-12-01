@@ -1,7 +1,9 @@
 import { describe, expect, it } from "bun:test";
 import {
   checkOutcomeConflict,
+  computePositionExposure,
   getTradeDisplayLifecycleAndOutcome,
+  getTradeFinancialDisplay,
   inferOutcomeFromPnlCents,
   normalizeOutcomeSelection,
   resolveTradeStatusAndOutcome,
@@ -10,19 +12,24 @@ import { calculateTradeMetrics } from "./financial-engine";
 import { resolveInstrument } from "./instrument-catalog";
 import {
   assessInstrumentEconomics,
+  buildInitialRiskSnapshot,
+  buildTradeProvenanceRecord,
+  estimateCloseExitPreview,
+  parseInitialRiskSnapshot,
   resolveQuoteToAccountConversion,
   shouldTrustEconomicsForFinalizedMetrics,
   toInstrumentEconomics,
 } from "./instrument-bridge";
 
 describe("Explicit Trade Outcome Selection & Lifecycle Separation", () => {
-  it("normalizes outcome aliases cleanly", () => {
+  it("normalizes outcome aliases cleanly (and maps legacy partial to pending)", () => {
     expect(normalizeOutcomeSelection("win")).toBe("win");
     expect(normalizeOutcomeSelection("WIN")).toBe("win");
     expect(normalizeOutcomeSelection("loss")).toBe("loss");
     expect(normalizeOutcomeSelection("be")).toBe("breakeven");
     expect(normalizeOutcomeSelection("breakeven")).toBe("breakeven");
-    expect(normalizeOutcomeSelection("partial")).toBe("partial");
+    expect(normalizeOutcomeSelection("partial")).toBe("pending");
+    expect(normalizeOutcomeSelection("pending")).toBe("pending");
     expect(normalizeOutcomeSelection("open")).toBe("pending");
     expect(normalizeOutcomeSelection(undefined)).toBeNull();
   });
@@ -94,7 +101,7 @@ describe("Explicit Trade Outcome Selection & Lifecycle Separation", () => {
     expect(validOpen.selectedOutcome).toBe("pending");
   });
 
-  it("resolves closed Win / Loss / Breakeven and Partial Exit without inventing fake dollars", () => {
+  it("resolves closed Win / Loss / Breakeven, Qualitative Only, and Partially Closed (Pending Outcome)", () => {
     const winRes = resolveTradeStatusAndOutcome({
       requestedStatus: "closed",
       requestedOutcome: "win",
@@ -104,14 +111,42 @@ describe("Explicit Trade Outcome Selection & Lifecycle Separation", () => {
       engineOutcome: "win",
       netPnlCents: 20000,
       economicsTrusted: true,
+      provenanceLevel: "calculated_verified",
+      provenanceLabel: "Verified Execution Calculation",
     });
     expect(winRes.ok).toBe(true);
     expect(winRes.persistedStatus).toBe("win");
     expect(winRes.selectedOutcome).toBe("win");
 
+    // Partial exit keeps Lifecycle = Partially Closed and Outcome = Pending
     const partialRes = resolveTradeStatusAndOutcome({
       requestedStatus: "partial",
-      requestedOutcome: "partial",
+      requestedOutcome: "pending",
+      isDraft: false,
+      hasExitFill: true,
+      engineStatus: "partial",
+      engineOutcome: "partial_win",
+      netPnlCents: 6000,
+      economicsTrusted: true,
+      provenanceLevel: "calculated_verified",
+      provenanceLabel: "Verified Execution Calculation",
+    });
+    expect(partialRes.ok).toBe(true);
+    expect(partialRes.persistedStatus).toBe("partial_win");
+    expect(partialRes.selectedOutcome).toBe("pending");
+    const partialFromEngineDisplay = getTradeDisplayLifecycleAndOutcome({
+      status: partialRes.persistedStatus,
+      netPnlCents: 6000,
+    });
+    expect(partialFromEngineDisplay.lifecycleKey).toBe("partial");
+    expect(partialFromEngineDisplay.lifecycleLabel).toBe("Partially Closed");
+    expect(partialFromEngineDisplay.outcomeKey).toBe("pending");
+    expect(partialFromEngineDisplay.outcomeLabel).toBe("Pending");
+
+    // Finalizing Partial directly as Win while open quantity remains must be blocked
+    const partialBlockedWin = resolveTradeStatusAndOutcome({
+      requestedStatus: "partial",
+      requestedOutcome: "win",
       isDraft: false,
       hasExitFill: true,
       engineStatus: "partial",
@@ -119,30 +154,26 @@ describe("Explicit Trade Outcome Selection & Lifecycle Separation", () => {
       netPnlCents: 6000,
       economicsTrusted: true,
     });
-    expect(partialRes.ok).toBe(true);
-    expect(partialRes.persistedStatus).toBe("partial_win");
-    expect(partialRes.selectedOutcome).toBe("partial");
-    const partialFromEngineDisplay = getTradeDisplayLifecycleAndOutcome({
-      status: partialRes.persistedStatus,
-      netPnlCents: 6000,
-    });
-    expect(partialFromEngineDisplay.lifecycleKey).toBe("partial");
-    expect(partialFromEngineDisplay.outcomeKey).toBe("partial");
+    expect(partialBlockedWin.ok).toBe(false);
 
     // Unverified closed economics keeps persisted status as "closed" while preserving qualitative selection
     const unverifiedClosed = resolveTradeStatusAndOutcome({
       requestedStatus: "closed",
       requestedOutcome: "win",
       isDraft: false,
-      hasExitFill: true,
+      hasExitFill: false,
+      isQualitativeOnly: true,
       engineStatus: "closed",
       engineOutcome: "win",
       netPnlCents: 0,
       economicsTrusted: false,
+      provenanceLevel: "qualitative_only",
+      provenanceLabel: "Qualitative Outcome Only",
     });
     expect(unverifiedClosed.ok).toBe(true);
     expect(unverifiedClosed.persistedStatus).toBe("closed");
     expect(unverifiedClosed.selectedOutcome).toBe("win");
+    expect(unverifiedClosed.isQualitativeOnly).toBe(true);
 
     // Historical trade stored with status="win" still maps to lifecycle="closed", outcome="win"
     const histDisplay = getTradeDisplayLifecycleAndOutcome({
@@ -154,17 +185,17 @@ describe("Explicit Trade Outcome Selection & Lifecycle Separation", () => {
     expect(histDisplay.outcomeKey).toBe("win");
     expect(histDisplay.outcomeLabel).toBe("Win");
 
-    // Partial preserves Partial badge without conflating closed status
+    // Partial preserves Partially Closed lifecycle and Pending outcome
     const partialDisplay = getTradeDisplayLifecycleAndOutcome({
       status: "partial",
       netPnlCents: 0,
       setupJson: JSON.stringify({
-        _outcomeSelection: { selectedOutcome: "partial", source: "user" },
+        _outcomeSelection: { selectedOutcome: "pending", source: "user" },
       }),
     });
     expect(partialDisplay.lifecycleKey).toBe("partial");
-    expect(partialDisplay.outcomeKey).toBe("partial");
-    expect(partialDisplay.outcomeLabel).toBe("Partial");
+    expect(partialDisplay.outcomeKey).toBe("pending");
+    expect(partialDisplay.outcomeLabel).toBe("Pending");
   });
 });
 
@@ -179,14 +210,13 @@ describe("Comprehensive Outcome Classification & Provenance Regression Suite (Ca
     exit?: string | null;
     qty?: string;
     requestedStatus: string;
-    requestedOutcome: "pending" | "win" | "loss" | "breakeven" | "partial";
+    requestedOutcome: "pending" | "win" | "loss" | "breakeven";
     feesCents?: number;
     commissionCents?: number;
     swapCents?: number;
     slippageCents?: number;
     explicitRate?: number | null;
     explicitDirection?: "IDENTITY" | "MULTIPLY" | "DIVIDE" | null;
-    confirmDiscrepancy?: boolean;
   }) {
     const def = resolveInstrument(params.symbol);
     const assessment = assessInstrumentEconomics(def);
@@ -234,8 +264,13 @@ describe("Comprehensive Outcome Classification & Provenance Regression Suite (Ca
       netPnlCents,
       economicsTrusted,
       isEstimated,
-      confirmDiscrepancy: params.confirmDiscrepancy,
       currencyCode: params.accountCurrency,
+      provenanceLevel: economicsTrusted
+        ? (isEstimated ? "estimated" : "calculated_verified")
+        : "estimated",
+      provenanceLabel: economicsTrusted
+        ? (isEstimated ? "Estimated Benchmark FX" : "Verified Execution Calculation")
+        : "Unverified Custom Symbol",
     });
     return { engine, fx, assessment, economicsTrusted, isEstimated, netPnlCents, resolution };
   }
@@ -438,7 +473,7 @@ describe("Comprehensive Outcome Classification & Provenance Regression Suite (Ca
     expect(display.outcomeLabel).toBe("Loss");
   });
 
-  it("10. Genuine trusted realized P&L conflict shows transparent discrepancy and supports explicit confirmation without altering P&L", () => {
+  it("10. Genuine trusted realized P&L conflict returns structured discrepancy without bypass", () => {
     const blocked = runFullFlow({
       symbol: "EURUSD",
       accountCurrency: "USD",
@@ -448,48 +483,19 @@ describe("Comprehensive Outcome Classification & Provenance Regression Suite (Ca
       exit: "1.1100", // +$1,000.00 authoritative Win
       requestedStatus: "closed",
       requestedOutcome: "loss",
-      confirmDiscrepancy: false,
     });
     expect(blocked.netPnlCents).toBe(100000);
     expect(blocked.resolution.ok).toBe(false);
     expect(blocked.resolution.hasDiscrepancy).toBe(true);
     expect(blocked.resolution.calculatedOutcome).toBe("win");
     expect(blocked.resolution.error).toContain("+$1000.00");
-
-    const confirmed = runFullFlow({
-      symbol: "EURUSD",
-      accountCurrency: "USD",
-      direction: "long",
-      entry: "1.1000",
-      stop: "1.0950",
-      exit: "1.1100",
-      requestedStatus: "closed",
-      requestedOutcome: "loss",
-      confirmDiscrepancy: true,
-    });
-    expect(confirmed.netPnlCents).toBe(100000); // P&L never silently altered!
-    expect(confirmed.resolution.ok).toBe(true);
-    expect(confirmed.resolution.hasDiscrepancy).toBe(true);
-    expect(confirmed.resolution.selectedOutcome).toBe("loss");
-
-    const display = getTradeDisplayLifecycleAndOutcome({
-      status: confirmed.resolution.persistedStatus,
-      netPnlCents: confirmed.netPnlCents,
-      setupJson: JSON.stringify({
-        _outcomeSelection: {
-          selectedOutcome: "loss",
-          source: "user",
-          discrepancyConfirmed: true,
-          calculatedOutcome: "win",
-          authoritativeNetPnlCents: 100000,
-        },
-      }),
-    });
-    expect(display.outcomeKey).toBe("loss");
-    expect(display.outcomeLabel).toBe("Loss");
+    expect(blocked.resolution.discrepancy?.selectedOutcome).toBe("loss");
+    expect(blocked.resolution.discrepancy?.calculatedOutcome).toBe("win");
+    expect(blocked.resolution.discrepancy?.verifiedNetPnlCents).toBe(100000);
+    expect(blocked.resolution.discrepancy?.provenanceLabel).toBe("Verified Execution Calculation");
   });
 
-  it("11. Open trade remains Pending and blocks premature Win/Loss/Partial", () => {
+  it("11. Open trade remains Pending and blocks premature Win/Loss", () => {
     const openPending = runFullFlow({
       symbol: "EURUSD",
       accountCurrency: "USD",
@@ -518,7 +524,7 @@ describe("Comprehensive Outcome Classification & Provenance Regression Suite (Ca
     expect(openLossBlocked.resolution.ok).toBe(false);
   });
 
-  it("12. Partial exit trade preserves Partial lifecycle and Partial outcome properly", () => {
+  it("12. Partial exit trade preserves Partially Closed lifecycle and Pending outcome properly", () => {
     const partialRes = runFullFlow({
       symbol: "EURUSD",
       accountCurrency: "USD",
@@ -528,18 +534,371 @@ describe("Comprehensive Outcome Classification & Provenance Regression Suite (Ca
       exit: "1.0975", // 0.5 lot exit at a loss -> partial_loss
       qty: "1",
       requestedStatus: "partial",
-      requestedOutcome: "partial",
+      requestedOutcome: "pending",
     });
     expect(partialRes.netPnlCents).toBe(-12500);
     expect(partialRes.resolution.ok).toBe(true);
     expect(partialRes.resolution.persistedStatus).toBe("partial_loss");
-    expect(partialRes.resolution.selectedOutcome).toBe("partial");
+    expect(partialRes.resolution.selectedOutcome).toBe("pending");
     const display = getTradeDisplayLifecycleAndOutcome({
       status: partialRes.resolution.persistedStatus,
       netPnlCents: partialRes.netPnlCents,
     });
     expect(display.lifecycleKey).toBe("partial");
-    expect(display.outcomeKey).toBe("partial");
-    expect(display.outcomeLabel).toBe("Partial");
+    expect(display.lifecycleLabel).toBe("Partially Closed");
+    expect(display.outcomeKey).toBe("pending");
+    expect(display.outcomeLabel).toBe("Pending");
+  });
+});
+
+describe("Scenarios A-J: Unified Domain Lifecycle, Qualitative Recording, Partial Exits & Financial Provenance", () => {
+  it("Scenario A: Planned setup computes planned risk/RR without creating executions or Win/Loss outcome", () => {
+    const def = resolveInstrument("EURUSD");
+    const economics = toInstrumentEconomics(def, "USD");
+    const metrics = calculateTradeMetrics({
+      direction: "long",
+      instrument: economics,
+      accountCurrency: "USD",
+      plannedEntryPrice: "1.1000",
+      plannedStopPrice: "1.0950",
+      plannedTargetPrice: "1.1150",
+      plannedQuantity: "2",
+      fills: [],
+    });
+    expect(metrics.status).toBe("draft");
+    expect(Number(metrics.plannedRR)).toBeCloseTo(3, 4);
+    expect(metrics.plannedRiskAmountCents).toBe(100000); // 50 pips * $10/pip * 2 lots = $1,000
+    expect(metrics.netPnlNativeCents).toBe(0);
+    expect(metrics.actualR).toBeNull();
+
+    const resolution = resolveTradeStatusAndOutcome({
+      requestedStatus: "planned",
+      requestedOutcome: "pending",
+      hasExitFill: false,
+      engineStatus: "open",
+      engineOutcome: "open",
+      netPnlCents: 0,
+      economicsTrusted: true,
+    });
+    expect(resolution.ok).toBe(true);
+    expect(resolution.persistedStatus).toBe("planned");
+    expect(resolution.selectedOutcome).toBe("pending");
+
+    const finDisplay = getTradeFinancialDisplay({ status: "planned", netPnlCents: 0 });
+    expect(finDisplay.pnlAvailable).toBe(false);
+    expect(finDisplay.actualRAvailable).toBe(false);
+  });
+
+  it("Scenario B: Historical completed Loss with planned TP & no exit fills saves as Closed + Loss with P&L Unavailable", () => {
+    const resolution = resolveTradeStatusAndOutcome({
+      requestedStatus: "closed",
+      requestedOutcome: "loss",
+      hasExitFill: false,
+      isQualitativeOnly: true,
+      engineStatus: "open",
+      engineOutcome: "open",
+      netPnlCents: 0,
+      economicsTrusted: false,
+      provenanceLevel: "qualitative_only",
+      provenanceLabel: "Qualitative Outcome Only",
+    });
+    expect(resolution.ok).toBe(true);
+    expect(resolution.persistedStatus).toBe("closed");
+    expect(resolution.selectedOutcome).toBe("loss");
+    expect(resolution.isQualitativeOnly).toBe(true);
+
+    const prov = buildTradeProvenanceRecord({
+      economicsStatus: "catalog_verified",
+      instrumentSource: "catalog",
+      quoteCurrency: "USD",
+      pointValueCents: 100000,
+      fxResolution: resolveQuoteToAccountConversion("USD", "USD"),
+      isQualitativeOnly: true,
+    });
+    expect(prov.financialProvenanceLevel).toBe("qualitative_only");
+
+    const setupJson = JSON.stringify({
+      _economicsProvenance: prov,
+      _outcomeSelection: { selectedOutcome: "loss", source: "user", isQualitativeOnly: true },
+    });
+    const display = getTradeDisplayLifecycleAndOutcome({
+      status: "closed",
+      netPnlCents: 0,
+      setupJson,
+    });
+    expect(display.lifecycleKey).toBe("closed");
+    expect(display.outcomeKey).toBe("loss");
+    expect(display.isQualitativeOnly).toBe(true);
+
+    const finDisplay = getTradeFinancialDisplay({
+      status: "closed",
+      netPnlCents: 0,
+      actualR: null,
+      setupJson,
+    });
+    expect(finDisplay.pnlAvailable).toBe(false);
+    expect(finDisplay.actualRAvailable).toBe(false);
+    expect(finDisplay.isQualitativeOnly).toBe(true);
+    expect(finDisplay.unavailableReason).toContain("Qualitative");
+  });
+
+  it("Scenario H & J: Partial exit (0.40 profit -> Pending) followed by remaining close (0.60 large loss -> Closed Loss)", () => {
+    const def = resolveInstrument("EURUSD");
+    const economics = toInstrumentEconomics(def, "USD");
+
+    const partialFills = [
+      { kind: "entry" as const, price: "1.1000", quantity: "1.00" },
+      { kind: "exit" as const, price: "1.1050", quantity: "0.40" }, // +$200.00 partial gain
+    ];
+    const partialExp = computePositionExposure(partialFills);
+    expect(partialExp.isPartiallyClosed).toBe(true);
+    expect(parseFloat(partialExp.remainingQuantity)).toBeCloseTo(0.6, 8);
+
+    const partialCalc = calculateTradeMetrics({
+      direction: "long",
+      instrument: economics,
+      accountCurrency: "USD",
+      plannedEntryPrice: "1.1000",
+      plannedStopPrice: "1.0950",
+      actualStopPrice: "1.0950",
+      plannedQuantity: "1.00",
+      fills: partialFills,
+    });
+    expect(partialCalc.status).toBe("partial");
+    expect(partialCalc.convertedNetPnlCents).toBe(20000);
+
+    const partialRes = resolveTradeStatusAndOutcome({
+      requestedStatus: "partial",
+      requestedOutcome: "pending",
+      hasExitFill: true,
+      engineStatus: partialCalc.status,
+      engineOutcome: partialCalc.outcome,
+      netPnlCents: partialCalc.convertedNetPnlCents ?? 0,
+      economicsTrusted: true,
+    });
+    expect(partialRes.ok).toBe(true);
+    expect(partialRes.selectedOutcome).toBe("pending");
+
+    // Second exit closes remaining 0.60 at SL (1.0950 -> -$300.00): net aggregate = -$100.00 -> Loss!
+    const fullFills = [
+      ...partialFills,
+      { kind: "exit" as const, price: "1.0950", quantity: "0.60" },
+    ];
+    const fullExp = computePositionExposure(fullFills);
+    expect(fullExp.isFullyClosed).toBe(true);
+    expect(parseFloat(fullExp.remainingQuantity)).toBe(0);
+
+    const fullCalc = calculateTradeMetrics({
+      direction: "long",
+      instrument: economics,
+      accountCurrency: "USD",
+      plannedEntryPrice: "1.1000",
+      plannedStopPrice: "1.0950",
+      actualStopPrice: "1.0950",
+      plannedQuantity: "1.00",
+      fills: fullFills,
+    });
+    expect(fullCalc.status).toBe("closed");
+    expect(fullCalc.convertedNetPnlCents).toBe(-10000); // +200 - 300 = -$100.00
+    expect(Number(fullCalc.actualR)).toBeCloseTo(-0.2, 4); // -$100 / $500 initial risk = -0.2R
+
+    const closeRes = resolveTradeStatusAndOutcome({
+      requestedStatus: "closed",
+      requestedOutcome: "loss",
+      hasExitFill: true,
+      engineStatus: fullCalc.status,
+      engineOutcome: fullCalc.outcome,
+      netPnlCents: fullCalc.convertedNetPnlCents ?? 0,
+      economicsTrusted: true,
+    });
+    expect(closeRes.ok).toBe(true);
+    expect(closeRes.persistedStatus).toBe("loss");
+
+    // Over-closing protection
+    const overExp = computePositionExposure([
+      { kind: "entry", price: "1.1000", quantity: "1.00" },
+      { kind: "exit", price: "1.1050", quantity: "0.60" },
+      { kind: "exit", price: "1.1020", quantity: "0.50" },
+    ]);
+    expect(overExp.isOverClosed).toBe(true);
+  });
+});
+
+describe("Initial Risk Provenance, Snapshot Immutability & Missing Initial Stop Safety", () => {
+  it("keeps Planned Risk separate from Actual Initial Risk when entry, stop, and quantity differ", () => {
+    const def = resolveInstrument("EURUSD");
+    const economics = toInstrumentEconomics(def, "USD");
+    const calc = calculateTradeMetrics({
+      direction: "long",
+      instrument: economics,
+      accountCurrency: "USD",
+      plannedEntryPrice: "1.1000",
+      plannedStopPrice: "1.0950", // Planned distance 0.0050 * 1.0 lot = $500 (50000 cents)
+      plannedTargetPrice: "1.1200",
+      plannedQuantity: "1.00",
+      actualStopPrice: "1.0940", // Actual entry 1.1020 - initial stop 1.0940 = 0.0080 * 2.0 lots = $1,600 (160000 cents)
+      requireActualStopForR: true,
+      fills: [
+        { kind: "entry", price: "1.1020", quantity: "2.00" },
+        { kind: "exit", price: "1.1040", quantity: "2.00" }, // +20 pips * 2 lots = +$400 (40000 cents)
+      ],
+    });
+    expect(calc.plannedRiskAmountCents).toBe(50000);
+    expect(calc.actualInitialRiskNativeCents).toBe(160000);
+    expect(calc.convertedActualInitialRiskCents).toBe(160000);
+    expect(calc.convertedNetPnlCents).toBe(40000);
+    expect(calc.actualRBasis).toBe("actual_initial_risk");
+    expect(Number(calc.actualR)).toBeCloseTo(0.25, 4); // +$400 / $1,600 = 0.25R (never +$400 / $500 = 0.8R)
+  });
+
+  it("never substitutes plannedStopPrice as Actual Initial Risk when actualStopPrice is missing", () => {
+    const def = resolveInstrument("EURUSD");
+    const economics = toInstrumentEconomics(def, "USD");
+
+    const strictMissingStop = calculateTradeMetrics({
+      direction: "long",
+      instrument: economics,
+      accountCurrency: "USD",
+      plannedEntryPrice: "1.1000",
+      plannedStopPrice: "1.0950",
+      plannedTargetPrice: "1.1150",
+      plannedQuantity: "1.00",
+      actualStopPrice: null,
+      requireActualStopForR: true,
+      fills: [
+        { kind: "entry", price: "1.1000", quantity: "1.00" },
+        { kind: "exit", price: "1.1100", quantity: "1.00" },
+      ],
+    });
+    expect(strictMissingStop.plannedRiskAmountCents).toBe(50000);
+    expect(strictMissingStop.actualInitialRiskNativeCents).toBeNull();
+    expect(strictMissingStop.convertedActualInitialRiskCents).toBeNull();
+    expect(strictMissingStop.actualRBasis).toBe("unavailable");
+    expect(strictMissingStop.actualR).toBeNull();
+
+    // Canonical oracle fallback preserves actualInitialRisk = null AND explicitly qualifies actualRBasis
+    const oracleQualified = calculateTradeMetrics({
+      direction: "long",
+      instrument: economics,
+      accountCurrency: "USD",
+      plannedEntryPrice: "1.1000",
+      plannedStopPrice: "1.0950",
+      plannedTargetPrice: "1.1150",
+      plannedQuantity: "1.00",
+      actualStopPrice: null,
+      fills: [
+        { kind: "entry", price: "1.1000", quantity: "1.00" },
+        { kind: "exit", price: "1.1100", quantity: "1.00" },
+      ],
+    });
+    expect(oracleQualified.actualInitialRiskNativeCents).toBeNull();
+    expect(oracleQualified.convertedActualInitialRiskCents).toBeNull();
+    expect(oracleQualified.actualRBasis).toBe("planned_risk_qualified");
+    expect(oracleQualified.actualR).toBe("2");
+
+    // Strict CloseTradeModal preview also marks Est. R unavailable when initial risk snapshot is missing
+    const strictPreview = estimateCloseExitPreview({
+      direction: "long",
+      entryPrice: "1.1000",
+      exitPrice: "1.1100",
+      quantity: "1.00",
+      instrumentSymbol: "EURUSD",
+      accountCurrency: "USD",
+      actualInitialRiskCents: null,
+      plannedRiskAmountCents: 50000,
+      requireStrictInitialRisk: true,
+    });
+    expect(strictPreview.estimatedPnlCents).toBe(100000);
+    expect(strictPreview.estimatedRAvailable).toBe(false);
+    expect(strictPreview.estimatedRBasis).toBe("unavailable");
+  });
+
+  it("handles multiple entry fills (VWAP), builds immutable snapshot, and preserves initial risk when stop moves later", () => {
+    const def = resolveInstrument("EURUSD");
+    const economics = toInstrumentEconomics(def, "USD");
+    const fx = resolveQuoteToAccountConversion("USD", "USD");
+
+    const openCalc = calculateTradeMetrics({
+      direction: "long",
+      instrument: economics,
+      accountCurrency: "USD",
+      plannedEntryPrice: "1.1000",
+      plannedStopPrice: "1.0950",
+      plannedTargetPrice: "1.1200",
+      plannedQuantity: "1.00",
+      actualStopPrice: "1.0960",
+      requireActualStopForR: true,
+      fills: [
+        { kind: "entry", price: "1.1010", quantity: "0.60" },
+        { kind: "entry", price: "1.1030", quantity: "0.40" }, // VWAP = 1.1018, total qty = 1.0
+      ],
+    });
+    expect(openCalc.entryPriceAvg).toBe("1.1018");
+    expect(openCalc.entryQuantity).toBe("1");
+    expect(openCalc.plannedRiskAmountCents).toBe(50000);
+    expect(openCalc.convertedActualInitialRiskCents).toBe(58000); // |1.1018 - 1.0960| * 1.0 = $580
+    expect(openCalc.actualR).toBeNull(); // no exit yet
+
+    const snap = buildInitialRiskSnapshot({
+      initialStopPrice: "1.0960",
+      actualEntryPrice: openCalc.entryPriceAvg,
+      actualQuantity: openCalc.entryQuantity,
+      initialRiskNativeCents: openCalc.actualInitialRiskNativeCents,
+      initialRiskAccountCents: openCalc.convertedActualInitialRiskCents,
+      accountCurrency: "USD",
+      fxResolution: fx,
+    });
+    expect(snap).not.toBeNull();
+    expect(snap!.initialRiskAccountCents).toBe(58000);
+
+    // Simulate trade metadata persistence & later stop modification to breakeven (1.1018)
+    const storedSetupJson = JSON.stringify({
+      _initialRiskSnapshot: snap,
+      activeStopPrice: "1.1018",
+    });
+    const parsedSnap = parseInitialRiskSnapshot(storedSetupJson);
+    expect(parsedSnap?.initialStopPrice).toBe("1.0960");
+    expect(parsedSnap?.initialRiskAccountCents).toBe(58000);
+
+    // Partial exit then final exit compute realized R strictly against the locked snapshot (58000), ignoring moved SL 1.1018
+    const closePreview = estimateCloseExitPreview({
+      direction: "long",
+      entryPrice: "1.1018",
+      exitPrice: "1.1076", // +58 pips = +$580.00 = +1.0R
+      quantity: "1.00",
+      instrumentSymbol: "EURUSD",
+      accountCurrency: "USD",
+      actualInitialRiskCents: parsedSnap?.initialRiskAccountCents ?? null,
+      plannedRiskAmountCents: 50000,
+      requireStrictInitialRisk: true,
+    });
+    expect(closePreview.estimatedRAvailable).toBe(true);
+    expect(closePreview.estimatedRBasis).toBe("actual_initial_risk");
+    expect(closePreview.estimatedR).toBeCloseTo(1.0, 5);
+  });
+
+  it("keeps qualitative-only historical trades unaffected (Planned Risk preserved, Actual Initial Risk & Actual R unavailable)", () => {
+    const finDisplay = getTradeFinancialDisplay({
+      status: "closed",
+      netPnlCents: 0,
+      actualR: null,
+      plannedRiskAmountCents: 50000,
+      setupJson: JSON.stringify({
+        _economicsProvenance: buildTradeProvenanceRecord({
+          economicsStatus: "verified_catalog",
+          instrumentSource: "catalog",
+          quoteCurrency: "USD",
+          pointValueCents: 100000,
+          fxResolution: resolveQuoteToAccountConversion("USD", "USD"),
+          isQualitativeOnly: true,
+        }),
+        _outcomeSelection: { selectedOutcome: "loss", source: "user", isQualitativeOnly: true },
+      }),
+    });
+    expect(finDisplay.pnlAvailable).toBe(false);
+    expect(finDisplay.actualRAvailable).toBe(false);
+    expect(finDisplay.actualInitialRiskCents).toBeNull();
+    expect(finDisplay.plannedRiskCents).toBe(50000);
+    expect(finDisplay.actualRBasis).toBe("unavailable");
   });
 });

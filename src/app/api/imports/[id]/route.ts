@@ -8,9 +8,11 @@ import {
   resolveQuoteToAccountConversion,
   shouldTrustEconomicsForFinalizedMetrics,
   buildTradeProvenanceRecord,
+  buildInitialRiskSnapshot,
   derivePersistedTradeStatus,
   resolveBrokerReportedPnl,
 } from "@/lib/instrument-bridge";
+import { normalizeOutcomeSelection } from "@/lib/trade-outcome";
 import { resolveInstrumentForServer } from "@/lib/instrument-resolver";
 import { invalidateCache } from "@/lib/server-cache";
 import { audit } from "@/lib/audit";
@@ -261,6 +263,9 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
           economics.quoteCurrency,
           accountCurrency,
         );
+        const initialStopPrice = mapped.initialStopPrice
+          ? normalizeCsvDecimal(mapped.initialStopPrice)
+          : null;
         const calcInput: any = {
           instrument: economics,
           accountCurrency,
@@ -268,6 +273,8 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
           plannedEntryPrice: entryPrice,
           plannedStopPrice: stopPrice,
           plannedTargetPrice: targetPrice,
+          actualStopPrice: initialStopPrice,
+          requireActualStopForR: true,
           fills: [
             { kind: "entry", price: entryPrice, quantity },
             ...(exitPrice ? [{ kind: "exit" as const, price: exitPrice, quantity }] : []),
@@ -331,9 +338,25 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
           finalNetPnlCents = brokerPnlResult.netPnlCents;
           finalGrossPnlCents = brokerPnlResult.grossPnlCents;
         }
-        const economicsTrusted = hasBrokerReportedPnl
-          ? brokerPnlResolved
-          : shouldTrustEconomicsForFinalizedMetrics(resolved.economicsStatus);
+        const rawStatusLower = String(mapped.status ?? "").trim().toLowerCase();
+        const isClosedStatusRequested =
+          rawStatusLower === "closed" ||
+          rawStatusLower === "win" ||
+          rawStatusLower === "loss" ||
+          rawStatusLower === "breakeven" ||
+          rawStatusLower === "be";
+        const qualitativeOutcome =
+          normalizeOutcomeSelection(mapped.outcome) ??
+          (rawStatusLower === "win" || rawStatusLower === "loss" || rawStatusLower === "breakeven" || rawStatusLower === "be"
+            ? normalizeOutcomeSelection(rawStatusLower)
+            : null);
+        const isQualitativeOnly =
+          isClosedStatusRequested && !exitPrice && !hasBrokerReportedPnl;
+        const economicsTrusted = isQualitativeOnly
+          ? false
+          : hasBrokerReportedPnl
+            ? brokerPnlResolved
+            : shouldTrustEconomicsForFinalizedMetrics(resolved.economicsStatus);
         const economicsProvenance = buildTradeProvenanceRecord({
           economicsStatus: resolved.economicsStatus ?? "estimated_default",
           instrumentSource: resolved.source,
@@ -342,11 +365,24 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
           fxResolution: brokerPnlResult ? brokerPnlResult.fxResolution : fxResolution,
           hasBrokerReportedPnl,
           brokerPnlResolved,
+          isQualitativeOnly,
         });
         if (!economicsTrusted) {
           finalNetPnlCents = 0;
           finalGrossPnlCents = 0;
         }
+
+        const importInitialSnapshot = economicsTrusted && !isQualitativeOnly
+          ? buildInitialRiskSnapshot({
+              initialStopPrice,
+              actualEntryPrice: calc.entryPriceAvg,
+              actualQuantity: calc.entryQuantity,
+              initialRiskNativeCents: calc.actualInitialRiskNativeCents,
+              initialRiskAccountCents: calc.convertedActualInitialRiskCents,
+              accountCurrency,
+              fxResolution: brokerPnlResult ? brokerPnlResult.fxResolution : fxResolution,
+            })
+          : null;
 
         const externalTicketRef = mapped.externalTicketId ? `Broker Ticket #${mapped.externalTicketId}` : undefined;
 
@@ -370,7 +406,7 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
             plannedStopPrice: calcInput.plannedStopPrice,
             plannedTargetPrice: calcInput.plannedTargetPrice,
             entryPriceAvg: calc.entryPriceAvg,
-            exitPriceAvg: calc.exitPriceAvg,
+            exitPriceAvg: isQualitativeOnly ? null : calc.exitPriceAvg,
             positionSize: quantity,
             feesCents: calcInput.feesCents ?? 0,
             commissionCents: calcInput.commissionCents ?? 0,
@@ -383,6 +419,10 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
             notes: externalTicketRef,
             setupJson: JSON.stringify({
               _economicsProvenance: economicsProvenance,
+              ...(importInitialSnapshot ? { _initialRiskSnapshot: importInitialSnapshot } : {}),
+              ...(isQualitativeOnly && qualitativeOutcome
+                ? { _outcomeSelection: { selectedOutcome: qualitativeOutcome, source: "import" } }
+                : {}),
               ...(brokerPnlResult?.provenance ? { _brokerPnlProvenance: brokerPnlResult.provenance } : {}),
             }),
             executions: {

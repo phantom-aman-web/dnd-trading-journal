@@ -243,6 +243,8 @@ export interface CloseExitPreview {
   estimatedPnlCents: number;
   estimatedPnl: number;
   estimatedR: number;
+  estimatedRAvailable: boolean;
+  estimatedRBasis: "actual_initial_risk" | "planned_risk_qualified" | "unavailable";
   quoteCurrency: string;
   accountCurrency: string;
   conversionApplied: boolean;
@@ -254,16 +256,105 @@ export interface CloseExitPreview {
   isLiveBrokerFeed: boolean;
 }
 
+export interface InitialRiskSnapshot {
+  initialStopPrice: string;
+  actualEntryPrice: string;
+  actualQuantity: string;
+  initialRiskNativeCents: number;
+  initialRiskAccountCents: number;
+  accountCurrency: string;
+  fxRateUsed: number | null;
+  fxRateSource: string;
+  capturedAt: string;
+}
+
+export function parseInitialRiskSnapshot(
+  setupJson: string | null | undefined,
+): InitialRiskSnapshot | null {
+  if (!setupJson) return null;
+  try {
+    const parsed = JSON.parse(setupJson);
+    const snap = parsed?._initialRiskSnapshot;
+    if (
+      snap &&
+      typeof snap.initialStopPrice === "string" &&
+      snap.initialStopPrice.trim() !== "" &&
+      typeof snap.actualEntryPrice === "string" &&
+      typeof snap.actualQuantity === "string" &&
+      typeof snap.initialRiskAccountCents === "number" &&
+      snap.initialRiskAccountCents > 0
+    ) {
+      return snap as InitialRiskSnapshot;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function buildInitialRiskSnapshot(params: {
+  initialStopPrice: string | null | undefined;
+  actualEntryPrice: string | null | undefined;
+  actualQuantity: string | null | undefined;
+  initialRiskNativeCents: number | null | undefined;
+  initialRiskAccountCents: number | null | undefined;
+  accountCurrency: string;
+  fxResolution: QuoteToAccountFxResolution;
+}): InitialRiskSnapshot | null {
+  if (
+    !params.initialStopPrice ||
+    !params.initialStopPrice.trim() ||
+    !params.actualEntryPrice ||
+    !params.actualQuantity ||
+    params.initialRiskNativeCents == null ||
+    params.initialRiskNativeCents <= 0 ||
+    params.initialRiskAccountCents == null ||
+    params.initialRiskAccountCents <= 0
+  ) {
+    return null;
+  }
+  return {
+    initialStopPrice: params.initialStopPrice.trim(),
+    actualEntryPrice: params.actualEntryPrice,
+    actualQuantity: params.actualQuantity,
+    initialRiskNativeCents: params.initialRiskNativeCents,
+    initialRiskAccountCents: params.initialRiskAccountCents,
+    accountCurrency: params.accountCurrency,
+    fxRateUsed: params.fxResolution.conversionRate,
+    fxRateSource: params.fxResolution.rateSource,
+    capturedAt: new Date().toISOString(),
+  };
+}
+
+export type FinancialProvenanceLevel =
+  | "broker_verified"
+  | "calculated_verified"
+  | "user_entered"
+  | "qualitative_only"
+  | "estimated";
+
 export interface TradeProvenanceRecord {
-  economicsStatus: "verified_catalog" | "user_configured" | "broker_imported" | "estimated_default" | "unresolved";
-  instrumentSource: "db" | "catalog" | "custom" | "broker";
+  economicsStatus:
+    | "verified_catalog"
+    | "user_configured"
+    | "broker_imported"
+    | "user_entered"
+    | "qualitative_only"
+    | "estimated_default"
+    | "unresolved";
+  instrumentSource: "db" | "catalog" | "custom" | "broker" | "manual";
   quoteCurrency: string;
   pointValueCents: number;
   isEstimatedOrUnresolved: boolean;
+  financialProvenanceLevel?: FinancialProvenanceLevel;
   fxRateUsed: number | null;
   fxRateSource: "identity" | "explicit" | "benchmark" | "unavailable";
   fxRateEffectiveDate: string | null;
   isLiveBrokerFeed: boolean;
+  manualPnlIncludedCosts?: boolean | "unknown";
+  manualPnlKind?: "net" | "gross";
+  manualPnlSourceCurrency?: string | null;
+  manualRawProfitCents?: number | null;
 }
 
 export interface BrokerPnlProvenanceRecord {
@@ -298,9 +389,22 @@ export interface BrokerPnlResolutionResult {
  * position sizing, and realized performance analytics.
  */
 export function shouldTrustEconomicsForFinalizedMetrics(
-  status: "verified_catalog" | "user_configured" | "broker_imported" | "estimated_default" | "unresolved" | undefined,
+  status:
+    | "verified_catalog"
+    | "user_configured"
+    | "broker_imported"
+    | "user_entered"
+    | "qualitative_only"
+    | "estimated_default"
+    | "unresolved"
+    | undefined,
 ): boolean {
-  return status === "verified_catalog" || status === "user_configured" || status === "broker_imported";
+  return (
+    status === "verified_catalog" ||
+    status === "user_configured" ||
+    status === "broker_imported" ||
+    status === "user_entered"
+  );
 }
 
 /**
@@ -521,29 +625,75 @@ export function resolveBrokerReportedPnl(params: {
  * Build deterministic economics & FX provenance metadata for persistence in Trade.setupJson.
  */
 export function buildTradeProvenanceRecord(params: {
-  economicsStatus: "verified_catalog" | "user_configured" | "estimated_default" | "unresolved";
-  instrumentSource: "db" | "catalog" | "custom";
+  economicsStatus:
+    | "verified_catalog"
+    | "user_configured"
+    | "broker_imported"
+    | "user_entered"
+    | "qualitative_only"
+    | "estimated_default"
+    | "unresolved";
+  instrumentSource: "db" | "catalog" | "custom" | "manual";
   quoteCurrency: string;
   pointValueCents: number;
   fxResolution: QuoteToAccountFxResolution;
   hasBrokerReportedPnl?: boolean;
   brokerPnlResolved?: boolean;
+  hasUserEnteredPnl?: boolean;
+  isQualitativeOnly?: boolean;
+  manualPnlKind?: "net" | "gross";
+  manualPnlIncludedCosts?: boolean | "unknown";
+  manualPnlSourceCurrency?: string | null;
+  manualRawProfitCents?: number | null;
 }): TradeProvenanceRecord {
   const effectiveStatus = params.hasBrokerReportedPnl
     ? params.brokerPnlResolved === false
       ? "unresolved"
       : "broker_imported"
-    : params.economicsStatus;
+    : params.isQualitativeOnly
+      ? "qualitative_only"
+      : params.hasUserEnteredPnl
+        ? "user_entered"
+        : params.economicsStatus;
+
+  const isEstimatedFx =
+    params.fxResolution.rateSource === "benchmark" && !params.fxResolution.isLiveBrokerFeed;
+  const financialProvenanceLevel: FinancialProvenanceLevel =
+    effectiveStatus === "broker_imported"
+      ? "broker_verified"
+      : effectiveStatus === "qualitative_only"
+        ? "qualitative_only"
+        : effectiveStatus === "user_entered"
+          ? isEstimatedFx || params.fxResolution.rateSource === "unavailable"
+            ? "estimated"
+            : "user_entered"
+          : effectiveStatus === "estimated_default" || effectiveStatus === "unresolved" || isEstimatedFx || params.fxResolution.rateSource === "unavailable"
+            ? "estimated"
+            : "calculated_verified";
+
   return {
     economicsStatus: effectiveStatus,
-    instrumentSource: params.hasBrokerReportedPnl ? "broker" : params.instrumentSource,
+    instrumentSource: params.hasBrokerReportedPnl
+      ? "broker"
+      : params.hasUserEnteredPnl || params.isQualitativeOnly
+        ? "manual"
+        : params.instrumentSource,
     quoteCurrency: params.quoteCurrency,
     pointValueCents: params.pointValueCents,
     isEstimatedOrUnresolved: !shouldTrustEconomicsForFinalizedMetrics(effectiveStatus),
+    financialProvenanceLevel,
     fxRateUsed: params.fxResolution.conversionRate,
     fxRateSource: params.fxResolution.rateSource,
     fxRateEffectiveDate: params.fxResolution.rateEffectiveDate,
     isLiveBrokerFeed: params.fxResolution.isLiveBrokerFeed,
+    ...(params.hasUserEnteredPnl
+      ? {
+          manualPnlKind: params.manualPnlKind ?? "net",
+          manualPnlIncludedCosts: params.manualPnlIncludedCosts ?? true,
+          manualPnlSourceCurrency: params.manualPnlSourceCurrency ?? null,
+          manualRawProfitCents: params.manualRawProfitCents ?? null,
+        }
+      : {}),
   };
 }
 
@@ -594,7 +744,9 @@ export function estimateCloseExitPreview(params: {
   quantity: number | string | null | undefined;
   instrumentSymbol: string;
   accountCurrency?: string | null;
+  actualInitialRiskCents?: number | null;
   plannedRiskAmountCents?: number | null;
+  requireStrictInitialRisk?: boolean;
   feesCents?: number | null;
   commissionCents?: number | null;
   swapCents?: number | null;
@@ -623,6 +775,8 @@ export function estimateCloseExitPreview(params: {
       estimatedPnlCents: 0,
       estimatedPnl: 0,
       estimatedR: 0,
+      estimatedRAvailable: false,
+      estimatedRBasis: "unavailable",
       quoteCurrency: quoteCurr,
       accountCurrency: acctCurr,
       conversionApplied: false,
@@ -641,6 +795,8 @@ export function estimateCloseExitPreview(params: {
       estimatedPnlCents: 0,
       estimatedPnl: 0,
       estimatedR: 0,
+      estimatedRAvailable: false,
+      estimatedRBasis: "unavailable",
       quoteCurrency: quoteCurr,
       accountCurrency: acctCurr,
       conversionApplied: false,
@@ -680,7 +836,22 @@ export function estimateCloseExitPreview(params: {
   const estimatedPnlCents = convertedRaw === 0 ? 0 : convertedRaw;
   const estimatedPnl = estimatedPnlCents / 100;
 
-  const riskCents = params.plannedRiskAmountCents ?? 0;
+  let estimatedRAvailable = false;
+  let estimatedRBasis: "actual_initial_risk" | "planned_risk_qualified" | "unavailable" = "unavailable";
+  let riskCents = 0;
+  if (params.actualInitialRiskCents != null && params.actualInitialRiskCents > 0) {
+    riskCents = params.actualInitialRiskCents;
+    estimatedRAvailable = true;
+    estimatedRBasis = "actual_initial_risk";
+  } else if (
+    !params.requireStrictInitialRisk &&
+    params.plannedRiskAmountCents != null &&
+    params.plannedRiskAmountCents > 0
+  ) {
+    riskCents = params.plannedRiskAmountCents;
+    estimatedRAvailable = true;
+    estimatedRBasis = "planned_risk_qualified";
+  }
   const estimatedR = riskCents > 0 ? estimatedPnlCents / riskCents : 0;
 
   return {
@@ -688,6 +859,8 @@ export function estimateCloseExitPreview(params: {
     estimatedPnlCents,
     estimatedPnl,
     estimatedR,
+    estimatedRAvailable,
+    estimatedRBasis,
     quoteCurrency: quoteCurr,
     accountCurrency: acctCurr,
     conversionApplied: quoteCurr !== acctCurr && fx.conversionRate != null,

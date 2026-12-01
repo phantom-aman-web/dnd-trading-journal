@@ -45,7 +45,11 @@ import {
   type ChecklistAnswer,
   type ChecklistAnswerValue,
 } from "@/lib/checklist-evaluation";
-import { getTradeDisplayLifecycleAndOutcome } from "@/lib/trade-outcome";
+import {
+  computePositionExposure,
+  getTradeDisplayLifecycleAndOutcome,
+  getTradeFinancialDisplay,
+} from "@/lib/trade-outcome";
 import { isSyntheticSampleTrade } from "@/lib/prop-firm-engine";
 import {
   ArrowLeft,
@@ -356,6 +360,8 @@ export function TradeDetailView({ tradeId, onBack }: { tradeId?: string; onBack?
   }
 
   const displayStatus = getTradeDisplayLifecycleAndOutcome(trade);
+  const financialDisplay = getTradeFinancialDisplay(trade);
+  const exposure = computePositionExposure(trade.executions ?? [], trade.positionSize);
 
   const pnl = formatSignedCents(trade.netPnlCents);
   const thesis = safeJson(trade.thesisJson, {});
@@ -427,7 +433,7 @@ export function TradeDetailView({ tradeId, onBack }: { tradeId?: string; onBack?
                 displayStatus.outcomeKey === "win" && "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30",
                 displayStatus.outcomeKey === "loss" && "bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-500/30",
                 displayStatus.outcomeKey === "breakeven" && "bg-slate-500/15 text-foreground border-slate-500/30",
-                displayStatus.outcomeKey === "partial" && "bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/30",
+                displayStatus.outcomeKey === "pending" && "bg-muted text-muted-foreground border-border",
               )}
             >
               {displayStatus.outcomeLabel}
@@ -440,6 +446,11 @@ export function TradeDetailView({ tradeId, onBack }: { tradeId?: string; onBack?
           </div>
           <div className="mt-1 text-sm text-muted-foreground flex items-center gap-2 flex-wrap">
             <span>{trade.entryTime ? new Date(trade.entryTime).toLocaleString() : "Open"} · {trade.session ?? "-"}</span>
+            {financialDisplay.provenanceLabel && (
+              <Badge variant="outline" className="text-[10px] h-5 font-medium">
+                {financialDisplay.provenanceLabel}
+              </Badge>
+            )}
             {trade.newsEvent && trade.newsEvent !== "none" && (
               <Badge variant="outline" className="text-[10px] bg-destructive/10 text-destructive border-destructive/20 h-5">
                 {trade.newsEvent.split('_').map((w: string) => w.charAt(0).toUpperCase() + w.slice(1)).join(' ')} News
@@ -448,12 +459,25 @@ export function TradeDetailView({ tradeId, onBack }: { tradeId?: string; onBack?
           </div>
         </div>
         <div className="text-right">
-          <div className={cn("text-xl font-semibold tnum", pnl.sign > 0 ? "text-profit" : pnl.sign < 0 ? "text-loss" : "")}>
-            <PrivacyMask value={pnl.text} />
-          </div>
-          <div className={cn("text-sm tnum", trade.actualR && dToNumber(trade.actualR) > 0 ? "text-profit" : trade.actualR && dToNumber(trade.actualR) < 0 ? "text-loss" : "text-muted-foreground")}>
-            {formatR(trade.actualR)}
-          </div>
+          {financialDisplay.pnlAvailable ? (
+            <>
+              <div className={cn("text-xl font-semibold tnum", pnl.sign > 0 ? "text-profit" : pnl.sign < 0 ? "text-loss" : "")}>
+                <PrivacyMask value={pnl.text} />
+              </div>
+              <div className={cn("text-sm tnum", financialDisplay.actualRAvailable && trade.actualR && dToNumber(trade.actualR) > 0 ? "text-profit" : financialDisplay.actualRAvailable && trade.actualR && dToNumber(trade.actualR) < 0 ? "text-loss" : "text-muted-foreground")}>
+                {financialDisplay.actualRAvailable ? formatR(trade.actualR) : "R N/A"}
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="text-base font-semibold text-muted-foreground">
+                {financialDisplay.isQualitativeOnly ? "P&L Unavailable" : financialDisplay.isUnverified ? "P&L Unverified" : "P&L Pending"}
+              </div>
+              <div className="text-xs text-muted-foreground">
+                {financialDisplay.unavailableReason || "Realized P&L & R not recorded"}
+              </div>
+            </>
+          )}
         </div>
       </div>
 
@@ -493,14 +517,14 @@ export function TradeDetailView({ tradeId, onBack }: { tradeId?: string; onBack?
               <Play className="h-3.5 w-3.5 mr-1" /> Start
             </Button>
           )}
-          {trade.status === "open" && !trade.isDraft && (
+          {(displayStatus.lifecycleKey === "open" || displayStatus.lifecycleKey === "partial") && !trade.isDraft && (
             <Button
               variant="default"
               size="sm"
               onClick={() => setCloseTradeOpen(true)}
               className="h-8 px-2.5 text-xs bg-primary"
             >
-              <Lock className="h-3.5 w-3.5 mr-1" /> Close
+              <Lock className="h-3.5 w-3.5 mr-1" /> {displayStatus.lifecycleKey === "partial" ? "Close Rem." : "Close"}
             </Button>
           )}
         </div>
@@ -629,14 +653,14 @@ export function TradeDetailView({ tradeId, onBack }: { tradeId?: string; onBack?
             <Play className="h-4 w-4" /> Start Trade
           </Button>
         )}
-        {trade.status === "open" && !trade.isDraft && (
+        {(displayStatus.lifecycleKey === "open" || displayStatus.lifecycleKey === "partial") && !trade.isDraft && (
           <Button
             variant="default"
             size="sm"
             onClick={() => setCloseTradeOpen(true)}
             className="bg-primary"
           >
-            <Lock className="h-4 w-4" /> Close Trade
+            <Lock className="h-4 w-4" /> {displayStatus.lifecycleKey === "partial" ? "Close Remaining" : "Close Trade"}
           </Button>
         )}
         <Button variant="outline" size="sm" onClick={() => navigate("tradeNew", { id })}>
@@ -743,11 +767,74 @@ export function TradeDetailView({ tradeId, onBack }: { tradeId?: string; onBack?
 
       {/* Quick stats */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        <MiniStat label="Entry" value={trade.entryPriceAvg ? formatPrice(trade.entryPriceAvg, 5) : "-"} />
-        <MiniStat label="Exit" value={trade.exitPriceAvg ? formatPrice(trade.exitPriceAvg, 5) : "-"} />
-        <MiniStat label="Quantity" value={trade.positionSize ?? "-"} />
-        <MiniStat label="Net P&L" value={pnl.text} tone={pnl.sign > 0 ? "profit" : pnl.sign < 0 ? "loss" : "neutral"} />
-        <MiniStat label="Gross P&L" value={formatSignedCents(trade.grossPnlCents).text} tone={trade.grossPnlCents > 0 ? "profit" : trade.grossPnlCents < 0 ? "loss" : "neutral"} />
+        <MiniStat
+          label={trade.entryPriceAvg ? "Actual Entry" : "Planned Entry"}
+          value={
+            trade.entryPriceAvg
+              ? formatPrice(trade.entryPriceAvg, 5)
+              : trade.plannedEntryPrice
+                ? formatPrice(trade.plannedEntryPrice, 5)
+                : "-"
+          }
+          hint={
+            trade.entryPriceAvg && trade.plannedEntryPrice
+              ? `Planned: ${formatPrice(trade.plannedEntryPrice, 5)}`
+              : undefined
+          }
+        />
+        <MiniStat
+          label={displayStatus.lifecycleKey === "partial" ? "Avg Exit (Partial)" : "Actual Exit"}
+          value={trade.exitPriceAvg ? formatPrice(trade.exitPriceAvg, 5) : "—"}
+          hint={trade.plannedTargetPrice ? `Planned TP: ${formatPrice(trade.plannedTargetPrice, 5)}` : undefined}
+        />
+        <MiniStat
+          label="Quantity"
+          value={
+            displayStatus.lifecycleKey === "partial" && parseFloat(exposure.remainingQuantity) > 0
+              ? `${exposure.initialQuantity} (Rem ${exposure.remainingQuantity})`
+              : (trade.positionSize ?? "-")
+          }
+          hint={
+            parseFloat(exposure.closedQuantity) > 0
+              ? `Entered ${exposure.initialQuantity} · Exited ${exposure.closedQuantity}`
+              : undefined
+          }
+        />
+        <MiniStat
+          label={financialDisplay.isPartialRealized ? "Partial Net P&L" : "Net P&L"}
+          value={
+            financialDisplay.pnlAvailable
+              ? pnl.text
+              : financialDisplay.isQualitativeOnly
+                ? "Unavailable"
+                : financialDisplay.isUnverified
+                  ? "Unverified"
+                  : "Pending"
+          }
+          tone={
+            financialDisplay.pnlAvailable
+              ? (pnl.sign > 0 ? "profit" : pnl.sign < 0 ? "loss" : "neutral")
+              : "neutral"
+          }
+          hint={financialDisplay.unavailableReason ?? financialDisplay.provenanceLabel}
+        />
+        <MiniStat
+          label={financialDisplay.isPartialRealized ? "Partial Gross P&L" : "Gross P&L"}
+          value={
+            financialDisplay.pnlAvailable
+              ? formatSignedCents(trade.grossPnlCents).text
+              : financialDisplay.isQualitativeOnly
+                ? "Unavailable"
+                : financialDisplay.isUnverified
+                  ? "Unverified"
+                  : "Pending"
+          }
+          tone={
+            financialDisplay.pnlAvailable
+              ? (trade.grossPnlCents > 0 ? "profit" : trade.grossPnlCents < 0 ? "loss" : "neutral")
+              : "neutral"
+          }
+        />
         <MiniStat
           label="Planned R:R"
           value={trade.plannedRR ? formatR(trade.plannedRR) : "—"}
@@ -755,14 +842,45 @@ export function TradeDetailView({ tradeId, onBack }: { tradeId?: string; onBack?
           hint="Target distance ÷ stop distance (planned before entry)"
         />
         <MiniStat
-          label="Realized R"
+          label="Planned Risk"
           value={
-            trade.status === "open" || trade.status === "planned"
-              ? "—"
-              : formatR(trade.actualR)
+            financialDisplay.plannedRiskCents != null
+              ? formatCents(financialDisplay.plannedRiskCents, trade.account?.currency ?? "USD")
+              : "—"
           }
-          tone={trade.actualR && dToNumber(trade.actualR) > 0 ? "profit" : trade.actualR && dToNumber(trade.actualR) < 0 ? "loss" : "neutral"}
-          hint="Realized result relative to your planned risk"
+          hint="|Planned Entry − Planned SL| × Planned Qty"
+        />
+        <MiniStat
+          label="Actual Initial Risk"
+          value={
+            financialDisplay.actualInitialRiskCents != null
+              ? formatCents(financialDisplay.actualInitialRiskCents, trade.account?.currency ?? "USD")
+              : "Unavailable"
+          }
+          tone="neutral"
+          hint={
+            financialDisplay.initialRiskSnapshot
+              ? `Locked at open: Entry ${financialDisplay.initialRiskSnapshot.actualEntryPrice} · Stop ${financialDisplay.initialRiskSnapshot.initialStopPrice} · Qty ${financialDisplay.initialRiskSnapshot.actualQuantity}`
+              : "Initial protective stop not recorded at entry (never substituted from Planned Stop)"
+          }
+        />
+        <MiniStat
+          label={financialDisplay.actualRBasis === "legacy_planned_qualified" ? "Est. R (Planned Basis)" : "Realized R"}
+          value={financialDisplay.actualRAvailable ? formatR(trade.actualR) : "Unavailable"}
+          tone={
+            financialDisplay.actualRAvailable && trade.actualR && dToNumber(trade.actualR) > 0
+              ? "profit"
+              : financialDisplay.actualRAvailable && trade.actualR && dToNumber(trade.actualR) < 0
+                ? "loss"
+                : "neutral"
+          }
+          hint={
+            financialDisplay.actualRBasis === "actual_initial_risk"
+              ? "Realized Net P&L ÷ locked Actual Initial Risk"
+              : financialDisplay.actualRBasis === "legacy_planned_qualified"
+                ? "Qualified historical ratio using legacy Planned Risk (no immutable initial stop snapshot)"
+                : "Actual R unavailable without recorded Actual Initial Risk"
+          }
         />
         <MiniStat
           label="Costs"

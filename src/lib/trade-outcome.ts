@@ -1,5 +1,13 @@
-import { derivePersistedTradeStatus } from "./instrument-bridge";
+import DecimalJs from "decimal.js";
 import { normalizeTradeOutcome } from "./financial-engine";
+import {
+  derivePersistedTradeStatus,
+  hasUnverifiedEconomics,
+  parseInitialRiskSnapshot,
+  parseTradeProvenance,
+  type FinancialProvenanceLevel,
+  type InitialRiskSnapshot,
+} from "./instrument-bridge";
 
 export type TradeLifecycleState =
   | "open"
@@ -16,14 +24,29 @@ export type TradeOutcomeSelection =
   | "breakeven"
   | "partial";
 
+export type TradeResultEntryMode =
+  | "executions"
+  | "manual_pnl"
+  | "qualitative_only";
+
 export interface OutcomeSelectionMetadata {
   selectedOutcome: TradeOutcomeSelection;
   source: "user" | "auto" | "system";
   recordedAt: string;
-  discrepancyConfirmed?: boolean;
+  resultMode?: TradeResultEntryMode;
   calculatedOutcome?: "win" | "loss" | "breakeven" | null;
   authoritativeNetPnlCents?: number | null;
   isEstimatedResult?: boolean;
+  isQualitativeOnly?: boolean;
+}
+
+export interface OutcomeDiscrepancyDetail {
+  selectedOutcome: "win" | "loss" | "breakeven";
+  calculatedOutcome: "win" | "loss" | "breakeven";
+  verifiedNetPnlCents: number;
+  currencyCode: string;
+  provenanceLabel: string;
+  reason: string;
 }
 
 export interface OutcomeConflictResult {
@@ -32,28 +55,48 @@ export interface OutcomeConflictResult {
   warning: string | null;
   hasDiscrepancy?: boolean;
   calculatedOutcome?: "win" | "loss" | "breakeven" | null;
+  discrepancy?: OutcomeDiscrepancyDetail | null;
 }
 
-function formatSignedCurrencyFromCents(cents: number, currency = "USD"): string {
+export const TRADE_OUTCOME_OPTIONS: ReadonlyArray<{
+  value: Exclude<TradeOutcomeSelection, "partial">;
+  label: string;
+  shortLabel: string;
+  description: string;
+}> = [
+  {
+    value: "pending",
+    label: "Pending",
+    shortLabel: "Pending",
+    description: "Position is planned, open, or partially closed with remaining exposure",
+  },
+  {
+    value: "win",
+    label: "Win",
+    shortLabel: "Win",
+    description: "Completed position closed in net profit",
+  },
+  {
+    value: "loss",
+    label: "Loss",
+    shortLabel: "Loss",
+    description: "Completed position closed in net loss",
+  },
+  {
+    value: "breakeven",
+    label: "Breakeven",
+    shortLabel: "BE",
+    description: "Completed position closed flat (zero net P&L after costs)",
+  },
+];
+
+export function formatSignedCurrencyFromCents(cents: number, currency = "USD"): string {
   const abs = (Math.abs(cents) / 100).toFixed(2);
   const symbol = currency === "USD" ? "$" : `${currency} `;
   if (cents > 0) return `+${symbol}${abs}`;
   if (cents < 0) return `-${symbol}${abs}`;
   return `${symbol}0.00`;
 }
-
-export const TRADE_OUTCOME_OPTIONS: ReadonlyArray<{
-  value: TradeOutcomeSelection;
-  label: string;
-  shortLabel: string;
-  description: string;
-}> = [
-  { value: "pending", label: "Pending", shortLabel: "Pending", description: "Trade is still open or planned" },
-  { value: "win", label: "Win", shortLabel: "Win", description: "Completed trade closed in net profit" },
-  { value: "loss", label: "Loss", shortLabel: "Loss", description: "Completed trade closed in net loss" },
-  { value: "breakeven", label: "Breakeven", shortLabel: "BE", description: "Completed trade closed flat (0 net P&L)" },
-  { value: "partial", label: "Partial", shortLabel: "Partial", description: "Partial exit realized; remaining position open" },
-];
 
 export function normalizeOutcomeSelection(raw: unknown): TradeOutcomeSelection | null {
   if (typeof raw !== "string") return null;
@@ -62,7 +105,8 @@ export function normalizeOutcomeSelection(raw: unknown): TradeOutcomeSelection |
   if (v === "win") return "win";
   if (v === "loss") return "loss";
   if (v === "breakeven" || v === "be") return "breakeven";
-  if (v === "partial" || v.startsWith("partial_")) return "partial";
+  // Partial position exposure always keeps final outcome Pending until fully closed.
+  if (v === "partial" || v.startsWith("partial_")) return "pending";
   return null;
 }
 
@@ -72,6 +116,102 @@ export function inferOutcomeFromPnlCents(netPnlCents: number): "win" | "loss" | 
   return "breakeven";
 }
 
+export interface PositionExposureSummary {
+  initialQuantity: string;
+  closedQuantity: string;
+  remainingQuantity: string;
+  overClosedQuantity: string;
+  isOverClosed: boolean;
+  isPartiallyClosed: boolean;
+  isFullyClosed: boolean;
+  isOpenPosition: boolean;
+  hasEntryExecutions: boolean;
+  hasExitExecutions: boolean;
+  weightedEntryPrice: string | null;
+  weightedExitPrice: string | null;
+  entryLegsCount: number;
+  exitLegsCount: number;
+}
+
+function safeDec(v: string | number | null | undefined): DecimalJs {
+  if (v == null || v === "") return new DecimalJs(0);
+  try {
+    const d = new DecimalJs(String(v).trim());
+    return d.isFinite() ? d : new DecimalJs(0);
+  } catch {
+    return new DecimalJs(0);
+  }
+}
+
+function decToCleanStr(d: DecimalJs): string {
+  if (d.isZero()) return "0";
+  return d.toFixed(8).replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "");
+}
+
+/**
+ * Canonical execution-ledger quantity & exposure calculation shared across forms,
+ * modals, API routes, and Trade Detail views.
+ */
+export function computePositionExposure(
+  executions: Array<{ kind: string; price?: string | number | null; quantity?: string | number | null }> = [],
+  plannedSize?: string | number | null,
+): PositionExposureSummary {
+  const entries = executions.filter((e) => e.kind === "entry");
+  const exits = executions.filter((e) => e.kind === "exit");
+
+  let entryQty = new DecimalJs(0);
+  let entryNotional = new DecimalJs(0);
+  for (const e of entries) {
+    const q = safeDec(e.quantity);
+    const p = safeDec(e.price);
+    if (q.gt(0)) {
+      entryQty = entryQty.plus(q);
+      if (p.gt(0)) entryNotional = entryNotional.plus(q.times(p));
+    }
+  }
+
+  let exitQty = new DecimalJs(0);
+  let exitNotional = new DecimalJs(0);
+  for (const x of exits) {
+    const q = safeDec(x.quantity);
+    const p = safeDec(x.price);
+    if (q.gt(0)) {
+      exitQty = exitQty.plus(q);
+      if (p.gt(0)) exitNotional = exitNotional.plus(q.times(p));
+    }
+  }
+
+  const effectiveInitial = entryQty.gt(0) ? entryQty : safeDec(plannedSize);
+  const eps = new DecimalJs("0.00000001");
+  const rawRemaining = effectiveInitial.minus(exitQty);
+  const isOverClosed = rawRemaining.lt(eps.neg());
+  const remaining = rawRemaining.gt(eps) ? rawRemaining : new DecimalJs(0);
+  const overClosed = isOverClosed ? rawRemaining.abs() : new DecimalJs(0);
+
+  const hasEntryExecutions = entryQty.gt(0);
+  const hasExitExecutions = exitQty.gt(0);
+  const isPartiallyClosed = hasEntryExecutions && hasExitExecutions && remaining.gt(eps);
+  const isFullyClosed = hasEntryExecutions && hasExitExecutions && remaining.lte(eps) && !isOverClosed;
+  const isOpenPosition = hasEntryExecutions && !hasExitExecutions;
+
+  return {
+    initialQuantity: decToCleanStr(effectiveInitial),
+    closedQuantity: decToCleanStr(exitQty),
+    remainingQuantity: decToCleanStr(remaining),
+    overClosedQuantity: decToCleanStr(overClosed),
+    isOverClosed,
+    isPartiallyClosed,
+    isFullyClosed,
+    isOpenPosition,
+    hasEntryExecutions,
+    hasExitExecutions,
+    weightedEntryPrice: entryQty.gt(0) && entryNotional.gt(0) ? decToCleanStr(entryNotional.div(entryQty)) : null,
+    weightedExitPrice: exitQty.gt(0) && exitNotional.gt(0) ? decToCleanStr(exitNotional.div(exitQty)) : null,
+    entryLegsCount: entries.length,
+    exitLegsCount: exits.length,
+  };
+}
+
 export function checkOutcomeConflict(params: {
   lifecycle: string;
   selectedOutcome: TradeOutcomeSelection | null | undefined;
@@ -79,12 +219,13 @@ export function checkOutcomeConflict(params: {
   realizedNetPnlCents?: number | null;
   economicsTrusted?: boolean;
   isEstimated?: boolean;
-  confirmDiscrepancy?: boolean;
+  isQualitativeOnly?: boolean;
+  provenanceLabel?: string;
   currencyCode?: string;
   isPartialExit?: boolean;
 }): OutcomeConflictResult {
   const lifecycle = (params.lifecycle || "open").toLowerCase();
-  const sel = params.selectedOutcome;
+  const sel = params.selectedOutcome ? (normalizeOutcomeSelection(params.selectedOutcome) ?? params.selectedOutcome) : null;
 
   if (!sel) {
     return { valid: true, error: null, warning: null };
@@ -94,7 +235,7 @@ export function checkOutcomeConflict(params: {
     if (sel !== "pending") {
       return {
         valid: false,
-        error: "Draft and Planned trades must remain Pending until executed.",
+        error: "Draft and Planned setups have not executed and must remain Pending until entered and closed.",
         warning: null,
       };
     }
@@ -106,17 +247,10 @@ export function checkOutcomeConflict(params: {
   }
 
   if (lifecycle === "open" && !params.isPartialExit) {
-    if (sel === "partial") {
-      return {
-        valid: false,
-        error: "Partial outcome requires recording a partial exit (remaining position open).",
-        warning: null,
-      };
-    }
     if (sel !== "pending") {
       return {
         valid: false,
-        error: "An open trade must keep a Pending outcome until partially exited or closed.",
+        error: "An open position has not completed and must keep a Pending outcome until fully closed.",
         warning: null,
       };
     }
@@ -124,59 +258,69 @@ export function checkOutcomeConflict(params: {
   }
 
   if (lifecycle === "partial" || params.isPartialExit) {
-    if (sel !== "partial") {
+    if (sel !== "pending") {
       return {
         valid: false,
-        error: "A partially exited trade still has remaining open quantity and must use Partial outcome.",
+        error:
+          "Position is Partially Closed with remaining open exposure. Final Trade Outcome must remain Pending until the remaining quantity is closed.",
         warning: null,
       };
     }
-    return { valid: true, error: null, warning: null };
+    return {
+      valid: true,
+      error: null,
+      warning:
+        "Position is Partially Closed: realized cash from partial exits is tracked separately, while final Trade Outcome remains Pending until full close.",
+    };
   }
 
   // Closed lifecycle checks
   if (lifecycle === "closed") {
-    if (sel === "pending") {
+    if (sel === "pending" || sel === "partial") {
       return {
         valid: false,
-        error: "A closed trade requires a confirmed outcome (Win, Loss, or Breakeven).",
-        warning: null,
-      };
-    }
-    if (sel === "partial") {
-      return {
-        valid: false,
-        error: "A fully closed trade has no remaining open position. Use Partial only when exiting part of the position.",
+        error: "A completed (Closed) trade requires a final outcome: Win, Loss, or Breakeven.",
         warning: null,
       };
     }
 
-    const hasNumericPnl = params.hasRealizedPnl && params.realizedNetPnlCents != null;
-    const actual = hasNumericPnl ? inferOutcomeFromPnlCents(params.realizedNetPnlCents!) : null;
-    const formattedPnl = hasNumericPnl
-      ? formatSignedCurrencyFromCents(params.realizedNetPnlCents!, params.currencyCode || "USD")
-      : null;
+    // Level 4: Qualitative Outcome Only (historical trade without trusted execution/monetary P&L)
+    if (params.isQualitativeOnly || !params.hasRealizedPnl || params.realizedNetPnlCents == null) {
+      return {
+        valid: true,
+        error: null,
+        hasDiscrepancy: false,
+        calculatedOutcome: null,
+        warning:
+          "Qualitative outcome only (User Recorded): realized P&L and Actual R remain unavailable rather than $0.00.",
+      };
+    }
 
-    // 1. Unverified / unavailable instrument or FX economics: never block outcome selection or fabricate P&L
+    const actual = inferOutcomeFromPnlCents(params.realizedNetPnlCents);
+    const currency = params.currencyCode || "USD";
+    const formattedPnl = formatSignedCurrencyFromCents(params.realizedNetPnlCents, currency);
+
+    // Level 5a: Unverified / unresolved instrument or FX economics
     if (params.economicsTrusted === false) {
       return {
         valid: true,
         error: null,
-        hasDiscrepancy: actual != null && actual !== sel && params.realizedNetPnlCents !== 0,
+        hasDiscrepancy: actual !== sel && params.realizedNetPnlCents !== 0,
         calculatedOutcome: actual,
-        warning: "Unverified or unavailable instrument economics: qualitative outcome is saved without fabricating finalized dollar P&L.",
+        warning:
+          "Unverified or unavailable instrument/FX economics: qualitative outcome is preserved without fabricating finalized dollar P&L or Actual R.",
       };
     }
 
-    // 2. Estimated preview or non-authoritative benchmark FX: never falsely block outcome selection
+    // Level 5b: Estimated preview or benchmark FX (non-authoritative)
     if (params.isEstimated) {
-      if (actual && actual !== sel) {
+      if (actual !== sel) {
         return {
           valid: true,
           error: null,
           hasDiscrepancy: true,
           calculatedOutcome: actual,
-          warning: `Estimated P&L (${formattedPnl} / ${formatOutcomeLabel(actual)}) is not finalized (benchmark/estimated economics). Your selected outcome (${formatOutcomeLabel(sel)}) is preserved without blocking.`,
+          warning: `Estimated P&L (${formattedPnl} / ${formatOutcomeLabel(actual)}) uses non-authoritative benchmark/estimated rates and does not override your selected ${formatOutcomeLabel(sel)} outcome. Values remain labeled Estimated.`,
         };
       }
       return {
@@ -184,26 +328,27 @@ export function checkOutcomeConflict(params: {
         error: null,
         hasDiscrepancy: false,
         calculatedOutcome: actual,
-        warning: "Estimated economics or benchmark FX conversion: values remain marked as estimated.",
+        warning: "Estimated FX/economics preview: values remain labeled Estimated and do not represent live broker settlement.",
       };
     }
 
-    // 3. Authoritative trusted realized P&L: transparent discrepancy check with explicit override path
-    if (hasNumericPnl && actual && actual !== sel) {
-      if (params.confirmDiscrepancy) {
-        return {
-          valid: true,
-          error: null,
-          hasDiscrepancy: true,
-          calculatedOutcome: actual,
-          warning: `Discrepancy confirmed: qualitative outcome (${formatOutcomeLabel(sel)}) differs from authoritative realized net P&L (${formattedPnl} / ${formatOutcomeLabel(actual)}). P&L metrics remain authoritative.`,
-        };
-      }
+    // Level 1, 2, or 3: Finalized, verified/user-entered monetary P&L
+    if (actual !== sel) {
+      const provenance = params.provenanceLabel || "Verified Calculated Executions";
+      const reason = `Verified realized net P&L (${formattedPnl} ${currency}) is ${formatOutcomeLabel(actual).toLowerCase()}, which contradicts the selected outcome (${formatOutcomeLabel(sel)}).`;
       return {
         valid: false,
         hasDiscrepancy: true,
         calculatedOutcome: actual,
-        error: `Selected outcome (${formatOutcomeLabel(sel)}) conflicts with realized net P&L (${formattedPnl} / ${formatOutcomeLabel(actual)}). Metrics always follow authoritative realized P&L — check Entry/Exit/Direction/Costs or confirm discrepancy explicitly.`,
+        discrepancy: {
+          selectedOutcome: sel as "win" | "loss" | "breakeven",
+          calculatedOutcome: actual,
+          verifiedNetPnlCents: params.realizedNetPnlCents,
+          currencyCode: currency,
+          provenanceLabel: provenance,
+          reason,
+        },
+        error: `Financial discrepancy (${provenance}): Selected outcome (${formatOutcomeLabel(sel)}) conflicts with realized net P&L (${formattedPnl} ${currency} / ${formatOutcomeLabel(actual)}). Correct execution prices, direction, costs, or select ${formatOutcomeLabel(actual)}.`,
         warning: null,
       };
     }
@@ -213,19 +358,21 @@ export function checkOutcomeConflict(params: {
 }
 
 /**
- * Server-side resolver pairing Trade lifecycle status with authoritative engine results
- * and validated explicit outcome selection. Never allows manual selection to fabricate P&L.
+ * Canonical server-side resolver pairing Trade lifecycle status with authoritative engine results,
+ * manual monetary P&L, or Level 4 qualitative outcome.
  */
 export function resolveTradeStatusAndOutcome(params: {
   requestedStatus?: string | null;
   requestedOutcome?: string | null;
   hasExitFill: boolean;
+  hasManualPnl?: boolean;
+  resultMode?: TradeResultEntryMode;
   engineStatus: string;
   engineOutcome: string;
   netPnlCents: number;
   economicsTrusted: boolean;
   isEstimated?: boolean;
-  confirmDiscrepancy?: boolean;
+  provenanceLabel?: string;
   currencyCode?: string;
   isDraft?: boolean;
 }): {
@@ -234,43 +381,71 @@ export function resolveTradeStatusAndOutcome(params: {
   warning?: string | null;
   hasDiscrepancy?: boolean;
   calculatedOutcome?: "win" | "loss" | "breakeven" | null;
+  discrepancy?: OutcomeDiscrepancyDetail | null;
   persistedStatus: string;
   selectedOutcome: TradeOutcomeSelection;
+  effectiveLifecycle: TradeLifecycleState;
+  isQualitativeOnly: boolean;
 } {
   if (params.isDraft || params.requestedStatus === "draft") {
-    return { ok: true, persistedStatus: "open", selectedOutcome: "pending" };
+    return {
+      ok: true,
+      persistedStatus: "open",
+      selectedOutcome: "pending",
+      effectiveLifecycle: "draft",
+      isQualitativeOnly: false,
+    };
   }
 
   if (params.requestedStatus === "cancelled") {
-    return { ok: true, persistedStatus: "cancelled", selectedOutcome: "pending" };
+    return {
+      ok: true,
+      persistedStatus: "cancelled",
+      selectedOutcome: "pending",
+      effectiveLifecycle: "cancelled",
+      isQualitativeOnly: false,
+    };
   }
 
   const normalizedOutcome = normalizeOutcomeSelection(params.requestedOutcome);
   const reqStatus = (params.requestedStatus || "open").toLowerCase();
 
-  // Derive actual lifecycle from fills when exit execution exists, otherwise requested status.
+  // Derive lifecycle strictly from execution state when fills exist, or explicit requested workflow.
   const effectiveLifecycle: TradeLifecycleState = params.hasExitFill
-    ? (params.engineStatus === "partial" ? "partial" : "closed")
-    : (reqStatus === "partial" || reqStatus.startsWith("partial_")
-        ? "partial"
-        : reqStatus === "win" || reqStatus === "loss" || reqStatus === "breakeven" || reqStatus === "closed"
-          ? "closed"
-          : reqStatus === "planned"
-            ? "planned"
-            : "open");
+    ? params.engineStatus === "partial"
+      ? "partial"
+      : "closed"
+    : reqStatus === "partial" || reqStatus.startsWith("partial_")
+      ? "partial"
+      : reqStatus === "win" || reqStatus === "loss" || reqStatus === "breakeven" || reqStatus === "closed"
+        ? "closed"
+        : reqStatus === "planned"
+          ? "planned"
+          : "open";
+
+  const hasMonetarySettlement =
+    effectiveLifecycle === "closed" && (params.hasExitFill || Boolean(params.hasManualPnl));
+  const isQualitativeOnly =
+    effectiveLifecycle === "closed" &&
+    !hasMonetarySettlement &&
+    (params.resultMode === "qualitative_only" || !params.hasExitFill);
 
   // Default outcome when client omitted an explicit outcome field (backward compatibility)
   let resolvedOutcome: TradeOutcomeSelection;
-  if (normalizedOutcome) {
+  if (effectiveLifecycle === "partial") {
+    // Allow legacy callers sending outcome: "win"|"loss"|"partial"|"pending" on partial exits
+    // ONLY when requested explicitly as win/loss/be we reject; for omitted or "partial"/"pending" -> "pending".
+    resolvedOutcome =
+      normalizedOutcome && normalizedOutcome !== "pending" ? normalizedOutcome : "pending";
+  } else if (normalizedOutcome) {
     resolvedOutcome = normalizedOutcome;
   } else if (reqStatus === "win" || reqStatus === "loss" || reqStatus === "breakeven") {
     resolvedOutcome = reqStatus;
-  } else if (effectiveLifecycle === "partial") {
-    resolvedOutcome = "partial";
   } else if (effectiveLifecycle === "closed") {
-    resolvedOutcome = params.economicsTrusted
-      ? inferOutcomeFromPnlCents(params.netPnlCents)
-      : "breakeven";
+    resolvedOutcome =
+      hasMonetarySettlement && params.economicsTrusted
+        ? inferOutcomeFromPnlCents(params.netPnlCents)
+        : "breakeven";
   } else {
     resolvedOutcome = "pending";
   }
@@ -278,11 +453,12 @@ export function resolveTradeStatusAndOutcome(params: {
   const check = checkOutcomeConflict({
     lifecycle: effectiveLifecycle,
     selectedOutcome: resolvedOutcome,
-    hasRealizedPnl: params.hasExitFill,
-    realizedNetPnlCents: params.netPnlCents,
+    hasRealizedPnl: hasMonetarySettlement,
+    realizedNetPnlCents: hasMonetarySettlement ? params.netPnlCents : null,
     economicsTrusted: params.economicsTrusted,
     isEstimated: params.isEstimated,
-    confirmDiscrepancy: params.confirmDiscrepancy,
+    isQualitativeOnly,
+    provenanceLabel: params.provenanceLabel,
     currencyCode: params.currencyCode,
     isPartialExit: effectiveLifecycle === "partial",
   });
@@ -293,8 +469,11 @@ export function resolveTradeStatusAndOutcome(params: {
       error: check.error ?? "Invalid trade outcome for current lifecycle.",
       hasDiscrepancy: check.hasDiscrepancy,
       calculatedOutcome: check.calculatedOutcome,
+      discrepancy: check.discrepancy,
       persistedStatus: "open",
       selectedOutcome: resolvedOutcome,
+      effectiveLifecycle,
+      isQualitativeOnly,
     };
   }
 
@@ -311,22 +490,39 @@ export function resolveTradeStatusAndOutcome(params: {
       hasDiscrepancy: check.hasDiscrepancy,
       calculatedOutcome: check.calculatedOutcome,
       persistedStatus,
-      selectedOutcome: resolvedOutcome,
+      selectedOutcome: effectiveLifecycle === "partial" ? "pending" : resolvedOutcome,
+      effectiveLifecycle,
+      isQualitativeOnly: false,
     };
   }
 
-  // No exit fill (planned, open, or historical record without exit execution rows)
   if (effectiveLifecycle === "planned") {
-    return { ok: true, persistedStatus: "planned", selectedOutcome: "pending" };
+    return {
+      ok: true,
+      persistedStatus: "planned",
+      selectedOutcome: "pending",
+      effectiveLifecycle,
+      isQualitativeOnly: false,
+    };
   }
+
   if (effectiveLifecycle === "partial") {
-    return { ok: true, persistedStatus: "partial", selectedOutcome: "partial" };
+    return {
+      ok: true,
+      warning: check.warning,
+      persistedStatus: "partial",
+      selectedOutcome: "pending",
+      effectiveLifecycle,
+      isQualitativeOnly: false,
+    };
   }
+
   if (effectiveLifecycle === "closed") {
-    // Only mark persistedStatus as win/loss/breakeven if economics are trusted; otherwise keep "closed"
+    // Level 3 User-Entered P&L derives status win/loss/breakeven when FX/monetary data is trusted;
+    // Level 4 Qualitative-Only keeps status="closed" so it is never mistaken for verified $0 breakeven.
     const persistedStatus =
-      params.economicsTrusted && (resolvedOutcome === "win" || resolvedOutcome === "loss" || resolvedOutcome === "breakeven")
-        ? resolvedOutcome
+      params.hasManualPnl && params.economicsTrusted
+        ? inferOutcomeFromPnlCents(params.netPnlCents)
         : "closed";
     return {
       ok: true,
@@ -335,10 +531,36 @@ export function resolveTradeStatusAndOutcome(params: {
       calculatedOutcome: check.calculatedOutcome,
       persistedStatus,
       selectedOutcome: resolvedOutcome,
+      effectiveLifecycle,
+      isQualitativeOnly,
     };
   }
 
-  return { ok: true, persistedStatus: "open", selectedOutcome: "pending" };
+  return {
+    ok: true,
+    persistedStatus: "open",
+    selectedOutcome: "pending",
+    effectiveLifecycle,
+    isQualitativeOnly: false,
+  };
+}
+
+export function formatLifecycleLabel(lifecycle: TradeLifecycleState): string {
+  switch (lifecycle) {
+    case "planned":
+      return "Planned";
+    case "open":
+      return "Open";
+    case "partial":
+      return "Partially Closed";
+    case "closed":
+      return "Closed";
+    case "cancelled":
+      return "Cancelled";
+    case "draft":
+    default:
+      return "Draft";
+  }
 }
 
 export function formatOutcomeLabel(outcome: string | null | undefined): string {
@@ -349,13 +571,12 @@ export function formatOutcomeLabel(outcome: string | null | undefined): string {
       return "Loss";
     case "breakeven":
       return "Breakeven";
+    case "cancelled":
+      return "Cancelled";
     case "partial":
     case "partial_win":
     case "partial_loss":
     case "partial_breakeven":
-      return "Partial";
-    case "cancelled":
-      return "Cancelled";
     case "pending":
     case "open":
     default:
@@ -375,10 +596,16 @@ export function parseStoredOutcomeMetadata(setupJson?: string | null): OutcomeSe
       selectedOutcome,
       source: raw.source === "auto" || raw.source === "system" ? raw.source : "user",
       recordedAt: typeof raw.recordedAt === "string" ? raw.recordedAt : "",
-      discrepancyConfirmed: Boolean(raw.discrepancyConfirmed),
+      resultMode:
+        raw.resultMode === "executions" ||
+        raw.resultMode === "manual_pnl" ||
+        raw.resultMode === "qualitative_only"
+          ? raw.resultMode
+          : undefined,
       calculatedOutcome: normalizeOutcomeSelection(raw.calculatedOutcome) as "win" | "loss" | "breakeven" | null,
       authoritativeNetPnlCents: typeof raw.authoritativeNetPnlCents === "number" ? raw.authoritativeNetPnlCents : null,
       isEstimatedResult: Boolean(raw.isEstimatedResult),
+      isQualitativeOnly: Boolean(raw.isQualitativeOnly),
     };
   } catch {
     return null;
@@ -390,70 +617,267 @@ export function parseStoredOutcomeSelection(setupJson?: string | null): TradeOut
 }
 
 /**
- * Resolve clean display badges for Lifecycle and Outcome across Trades Log,
- * Trade Detail, and Exports without merging or confusing the two concepts.
+ * Canonical display badges for Lifecycle and Outcome across Trades Log,
+ * Trade Detail, Dashboard, and Exports without merging or confusing them.
  */
 export function getTradeDisplayLifecycleAndOutcome(t: {
   status?: string | null;
   netPnlCents?: number | null;
   isDraft?: boolean | null;
   setupJson?: string | null;
+  executions?: Array<{ kind: string; price?: string | number | null; quantity?: string | number | null }>;
 }): {
   lifecycleKey: TradeLifecycleState;
   lifecycleLabel: string;
-  outcomeKey: TradeOutcomeSelection | "cancelled";
+  outcomeKey: Exclude<TradeOutcomeSelection, "partial"> | "cancelled";
   outcomeLabel: string;
+  isQualitativeOnly: boolean;
+  isUserRecorded: boolean;
 } {
   if (t.isDraft || t.status === "draft") {
-    return { lifecycleKey: "draft", lifecycleLabel: "Draft", outcomeKey: "pending", outcomeLabel: "Pending" };
+    return {
+      lifecycleKey: "draft",
+      lifecycleLabel: "Draft",
+      outcomeKey: "pending",
+      outcomeLabel: "Pending",
+      isQualitativeOnly: false,
+      isUserRecorded: false,
+    };
   }
   if (t.status === "cancelled") {
-    return { lifecycleKey: "cancelled", lifecycleLabel: "Cancelled", outcomeKey: "cancelled", outcomeLabel: "Cancelled" };
+    return {
+      lifecycleKey: "cancelled",
+      lifecycleLabel: "Cancelled",
+      outcomeKey: "cancelled",
+      outcomeLabel: "Cancelled",
+      isQualitativeOnly: false,
+      isUserRecorded: false,
+    };
   }
   if (t.status === "planned") {
-    return { lifecycleKey: "planned", lifecycleLabel: "Planned", outcomeKey: "pending", outcomeLabel: "Pending" };
+    return {
+      lifecycleKey: "planned",
+      lifecycleLabel: "Planned",
+      outcomeKey: "pending",
+      outcomeLabel: "Pending",
+      isQualitativeOnly: false,
+      isUserRecorded: false,
+    };
   }
 
   const norm = normalizeTradeOutcome(t);
   const storedMeta = parseStoredOutcomeMetadata(t.setupJson);
   const storedOutcome = storedMeta?.selectedOutcome ?? null;
+  const prov = parseTradeProvenance(t);
 
-  if (norm.status === "partial") {
+  const exposure = Array.isArray(t.executions) && t.executions.length > 0
+    ? computePositionExposure(t.executions)
+    : null;
+
+  if (norm.status === "partial" || exposure?.isPartiallyClosed) {
     return {
       lifecycleKey: "partial",
-      lifecycleLabel: "Partial",
-      outcomeKey: "partial",
-      outcomeLabel: "Partial",
+      lifecycleLabel: "Partially Closed",
+      outcomeKey: "pending",
+      outcomeLabel: "Pending",
+      isQualitativeOnly: false,
+      isUserRecorded: false,
     };
   }
-  if (norm.status === "open") {
+  if (norm.status === "open" || exposure?.isOpenPosition) {
     return {
       lifecycleKey: "open",
       lifecycleLabel: "Open",
       outcomeKey: "pending",
       outcomeLabel: "Pending",
+      isQualitativeOnly: false,
+      isUserRecorded: false,
     };
   }
 
-  // Closed trade: honor stored qualitative outcome when finalized P&L is absent ($0),
-  // result is marked estimated, or user explicitly confirmed an outcome discrepancy
-  // (financial calculations continue to use authoritative realized netPnlCents separately).
+  const isQualitativeOnly =
+    Boolean(storedMeta?.isQualitativeOnly) ||
+    storedMeta?.resultMode === "qualitative_only" ||
+    prov.economics?.economicsStatus === "qualitative_only";
+
   const preserveStoredOutcome =
     storedOutcome &&
     storedOutcome !== "pending" &&
     storedOutcome !== "partial" &&
-    ((t.status === "closed" && (t.netPnlCents ?? 0) === 0) ||
-      Boolean(storedMeta?.discrepancyConfirmed) ||
-      Boolean(storedMeta?.isEstimatedResult));
+    (isQualitativeOnly ||
+      Boolean(storedMeta?.isEstimatedResult) ||
+      (t.status === "closed" && (t.netPnlCents ?? 0) === 0));
 
-  const resolvedOutcome: TradeOutcomeSelection = preserveStoredOutcome
-    ? storedOutcome
-    : (norm.outcome as TradeOutcomeSelection);
+  const resolvedOutcome = (
+    preserveStoredOutcome ? storedOutcome : norm.outcome
+  ) as "win" | "loss" | "breakeven";
 
   return {
     lifecycleKey: "closed",
     lifecycleLabel: "Closed",
     outcomeKey: resolvedOutcome,
     outcomeLabel: formatOutcomeLabel(resolvedOutcome),
+    isQualitativeOnly,
+    isUserRecorded: isQualitativeOnly || prov.economics?.economicsStatus === "user_entered",
+  };
+}
+
+export interface TradeFinancialDisplaySummary {
+  pnlAvailable: boolean;
+  actualRAvailable: boolean;
+  isPartialRealized: boolean;
+  isEstimated: boolean;
+  isUnverified: boolean;
+  isQualitativeOnly: boolean;
+  unavailableReason: string | null;
+  provenanceLevel: FinancialProvenanceLevel | "pending";
+  provenanceLabel: string;
+  initialRiskSnapshot: InitialRiskSnapshot | null;
+  actualInitialRiskCents: number | null;
+  plannedRiskCents: number | null;
+  actualRBasis: "actual_initial_risk" | "legacy_planned_qualified" | "unavailable";
+}
+
+/**
+ * Canonical financial display helper ensuring Planned setups, Open trades,
+ * Level 4 Qualitative-Only trades, and unverified records never display $0.00
+ * as a misleading breakeven result.
+ */
+export function getTradeFinancialDisplay(t: {
+  status?: string | null;
+  netPnlCents?: number | null;
+  actualR?: string | null;
+  plannedRiskAmountCents?: number | null;
+  isDraft?: boolean | null;
+  setupJson?: string | null;
+  executions?: Array<{ kind: string; price?: string | number | null; quantity?: string | number | null }>;
+}): TradeFinancialDisplaySummary {
+  const display = getTradeDisplayLifecycleAndOutcome(t);
+  const prov = parseTradeProvenance(t);
+  const initialRiskSnapshot = parseInitialRiskSnapshot(t.setupJson);
+  const actualInitialRiskCents = initialRiskSnapshot?.initialRiskAccountCents ?? null;
+  const plannedRiskCents =
+    typeof t.plannedRiskAmountCents === "number" && t.plannedRiskAmountCents > 0
+      ? t.plannedRiskAmountCents
+      : null;
+  const unverified = hasUnverifiedEconomics(t);
+
+  if (display.lifecycleKey === "draft" || display.lifecycleKey === "planned" || display.lifecycleKey === "cancelled") {
+    return {
+      pnlAvailable: false,
+      actualRAvailable: false,
+      isPartialRealized: false,
+      isEstimated: false,
+      isUnverified: false,
+      isQualitativeOnly: false,
+      unavailableReason:
+        display.lifecycleKey === "planned" ? "Not executed yet (Planned Setup)" : "Not executed",
+      provenanceLevel: "pending",
+      provenanceLabel: display.lifecycleLabel,
+      initialRiskSnapshot: null,
+      actualInitialRiskCents: null,
+      plannedRiskCents,
+      actualRBasis: "unavailable",
+    };
+  }
+
+  if (display.lifecycleKey === "open") {
+    return {
+      pnlAvailable: false,
+      actualRAvailable: false,
+      isPartialRealized: false,
+      isEstimated: false,
+      isUnverified: false,
+      isQualitativeOnly: false,
+      unavailableReason: "Open position — unrealized P&L separate",
+      provenanceLevel: "pending",
+      provenanceLabel: "Open Position",
+      initialRiskSnapshot,
+      actualInitialRiskCents,
+      plannedRiskCents,
+      actualRBasis: "unavailable",
+    };
+  }
+
+  if (display.isQualitativeOnly) {
+    return {
+      pnlAvailable: false,
+      actualRAvailable: false,
+      isPartialRealized: false,
+      isEstimated: false,
+      isUnverified: true,
+      isQualitativeOnly: true,
+      unavailableReason: "Insufficient execution data (Qualitative Only)",
+      provenanceLevel: "qualitative_only",
+      provenanceLabel: "Qualitative Only (User Recorded)",
+      initialRiskSnapshot: null,
+      actualInitialRiskCents: null,
+      plannedRiskCents,
+      actualRBasis: "unavailable",
+    };
+  }
+
+  if (unverified) {
+    return {
+      pnlAvailable: false,
+      actualRAvailable: false,
+      isPartialRealized: display.lifecycleKey === "partial",
+      isEstimated: true,
+      isUnverified: true,
+      isQualitativeOnly: false,
+      unavailableReason: "Unverified instrument or FX economics",
+      provenanceLevel: "estimated",
+      provenanceLabel: "Unverified / Estimated",
+      initialRiskSnapshot,
+      actualInitialRiskCents,
+      plannedRiskCents,
+      actualRBasis: "unavailable",
+    };
+  }
+
+  const isBenchmarkEstimated =
+    prov.economics?.fxRateSource === "benchmark" && !prov.economics?.isLiveBrokerFeed;
+
+  const provenanceLevel: FinancialProvenanceLevel =
+    prov.economics?.financialProvenanceLevel ??
+    (prov.economics?.economicsStatus === "broker_imported"
+      ? "broker_verified"
+      : prov.economics?.economicsStatus === "user_entered"
+        ? "user_entered"
+        : isBenchmarkEstimated
+          ? "estimated"
+          : "calculated_verified");
+
+  const provenanceLabel =
+    provenanceLevel === "broker_verified"
+      ? "Broker Verified"
+      : provenanceLevel === "user_entered"
+        ? "User Entered"
+        : provenanceLevel === "estimated"
+          ? `Estimated FX (${prov.economics?.fxRateEffectiveDate ?? "Benchmark"})`
+          : "Verified Execution Calc";
+
+  const hasPersistedR = display.lifecycleKey === "closed" && t.actualR != null && t.actualR !== "";
+  const actualRBasis: "actual_initial_risk" | "legacy_planned_qualified" | "unavailable" =
+    hasPersistedR
+      ? actualInitialRiskCents != null
+        ? "actual_initial_risk"
+        : "legacy_planned_qualified"
+      : "unavailable";
+
+  return {
+    pnlAvailable: true,
+    actualRAvailable: hasPersistedR,
+    isPartialRealized: display.lifecycleKey === "partial",
+    isEstimated: provenanceLevel === "estimated" || isBenchmarkEstimated,
+    isUnverified: false,
+    isQualitativeOnly: false,
+    unavailableReason: null,
+    provenanceLevel,
+    provenanceLabel,
+    initialRiskSnapshot,
+    actualInitialRiskCents,
+    plannedRiskCents,
+    actualRBasis,
   };
 }

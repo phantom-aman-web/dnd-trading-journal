@@ -19,7 +19,14 @@ import { cn } from "@/lib/utils";
 import { formatSignedCents, formatR, toCents } from "@/lib/money";
 import { dToNumber } from "@/lib/decimal";
 import { useQueryClient } from "@tanstack/react-query";
-import { estimateCloseExitPreview } from "@/lib/instrument-bridge";
+import { calculateTradeMetrics } from "@/lib/financial-engine";
+import { resolveInstrument } from "@/lib/instrument-catalog";
+import {
+  estimateCloseExitPreview,
+  parseInitialRiskSnapshot,
+  resolveQuoteToAccountConversion,
+  toInstrumentEconomics,
+} from "@/lib/instrument-bridge";
 import {
   optimisticUpdate,
   notifyOptimisticFailure,
@@ -27,6 +34,7 @@ import {
 import { TradeOutcomeSelector } from "@/components/trade/trade-outcome-selector";
 import {
   checkOutcomeConflict,
+  computePositionExposure,
   inferOutcomeFromPnlCents,
   type TradeOutcomeSelection,
 } from "@/lib/trade-outcome";
@@ -47,6 +55,7 @@ interface TradeData {
   plannedStopPrice: string | null;
   plannedTargetPrice: string | null;
   plannedRiskAmountCents: number | null;
+  setupJson?: string | null;
   netPnlCents: number;
   actualR: string | null;
   feesCents: number;
@@ -74,15 +83,13 @@ export function CloseTradeModal({ tradeId, onClose }: CloseTradeModalProps) {
   const [swap, setSwap] = useState("0");
   const [slippage, setSlippage] = useState("0");
   const [notes, setNotes] = useState("");
-  const [selectedOutcome, setSelectedOutcome] = useState<TradeOutcomeSelection>("win");
+  const [selectedOutcome, setSelectedOutcome] = useState<TradeOutcomeSelection>("pending");
   const [outcomeTouched, setOutcomeTouched] = useState(false);
-  const [confirmDiscrepancy, setConfirmDiscrepancy] = useState(false);
 
   useEffect(() => {
     if (!tradeId) {
       setTrade(null);
       setOutcomeTouched(false);
-      setConfirmDiscrepancy(false);
       return;
     }
     setLoading(true);
@@ -119,63 +126,116 @@ export function CloseTradeModal({ tradeId, onClose }: CloseTradeModalProps) {
       .finally(() => setLoading(false));
   }, [tradeId, onClose]);
 
-  // Live summary calculations
+  // Live summary calculations using canonical exposure + aggregate executions
   const summary = useMemo(() => {
     if (!trade) return null;
 
     const entryPrice = trade.entryPriceAvg ?? trade.plannedEntryPrice;
     const exPrice = parseFloat(exitPrice) || 0;
     const qty = parseFloat(exitQty) || 0;
-    const totalEntryQty = (trade.executions || [])
-      .filter((e) => e.kind === "entry")
-      .reduce((s, e) => s + parseFloat(e.quantity || "0"), 0);
-    const totalExitQty = (trade.executions || [])
-      .filter((e) => e.kind === "exit")
-      .reduce((s, e) => s + parseFloat(e.quantity || "0"), 0);
-    const remainingBefore = totalEntryQty - totalExitQty;
-    const remainingAfter = remainingBefore - qty;
-    const isFullClose = remainingAfter <= 0.0001;
+    const currentExecs = (trade.executions || []).map((e) => ({
+      kind: e.kind as "entry" | "exit",
+      price: String(e.price),
+      quantity: String(e.quantity),
+    }));
+    const exposureBefore = computePositionExposure(currentExecs, trade.positionSize);
+    const nextExecs = [
+      ...currentExecs,
+      ...(qty > 0 && exPrice > 0
+        ? [{ kind: "exit" as const, price: String(exitPrice), quantity: String(exitQty) }]
+        : []),
+    ];
+    const exposureAfter = computePositionExposure(nextExecs, trade.positionSize);
 
-    // Estimated P&L for this exit portion (respects instrument economics, costs & FX conversion)
-    const preview = estimateCloseExitPreview({
+    const remainingBefore = Number(exposureBefore.remainingQuantity) || 0;
+    const remainingAfter = Number(exposureAfter.remainingQuantity) || 0;
+    const isFullClose = !exposureAfter.isOverClosed && remainingAfter <= 0.000001;
+
+    const initialRiskSnapshot = parseInitialRiskSnapshot(trade.setupJson);
+
+    // Preview for THIS exit slice
+    const slicePreview = estimateCloseExitPreview({
       direction: trade.direction,
       entryPrice,
       exitPrice: exPrice,
       quantity: qty,
       instrumentSymbol: trade.instrumentSymbol,
       accountCurrency: trade.account?.currency,
+      actualInitialRiskCents: initialRiskSnapshot?.initialRiskAccountCents ?? null,
       plannedRiskAmountCents: trade.plannedRiskAmountCents,
+      requireStrictInitialRisk: true,
       feesCents: toCents(fees || "0"),
       commissionCents: toCents(commission || "0"),
       swapCents: toCents(swap || "0"),
       slippageCents: toCents(slippage || "0"),
     });
 
+    // Aggregate realized P&L across ALL exits (prior + this slice)
+    let aggregatePnlCents = slicePreview.estimatedPnlCents;
+    let aggregateRCents: string | null = null;
+    try {
+      const instr = resolveInstrument(trade.instrumentSymbol);
+      const acctCurr = trade.account?.currency ?? "USD";
+      const econ = toInstrumentEconomics(instr, acctCurr);
+      const fx = resolveQuoteToAccountConversion(econ.quoteCurrency, acctCurr);
+      if (fx.conversionRate != null) {
+        const agg = calculateTradeMetrics({
+          direction: trade.direction as "long" | "short",
+          instrument: econ,
+          accountCurrency: acctCurr,
+          plannedEntryPrice: trade.plannedEntryPrice,
+          plannedStopPrice: trade.plannedStopPrice,
+          plannedTargetPrice: trade.plannedTargetPrice,
+          plannedQuantity: exposureBefore.initialQuantity,
+          actualStopPrice: initialRiskSnapshot?.initialStopPrice ?? null,
+          requireActualStopForR: true,
+          fills: nextExecs,
+          feesCents: toCents(fees || "0"),
+          commissionCents: toCents(commission || "0"),
+          swapCents: toCents(swap || "0"),
+          slippageCents: toCents(slippage || "0"),
+          conversionRate: fx.conversionRate,
+          conversionDirection: fx.conversionDirection,
+        });
+        aggregatePnlCents = agg.convertedNetPnlCents ?? agg.netPnlNativeCents;
+        aggregateRCents =
+          initialRiskSnapshot && initialRiskSnapshot.initialRiskAccountCents > 0
+            ? (aggregatePnlCents / initialRiskSnapshot.initialRiskAccountCents).toFixed(4).replace(/\.?0+$/, "")
+            : agg.actualR;
+      }
+    } catch {}
+
     return {
       entryPrice: entryPrice ?? "—",
       exitPrice: exPrice || "—",
       qty,
+      initialQty: Number(exposureBefore.initialQuantity) || 0,
+      alreadyClosedQty: Number(exposureBefore.closedQuantity) || 0,
       remainingBefore,
-      remainingAfter: Math.max(0, remainingAfter),
+      remainingAfter,
+      overClosed: exposureAfter.isOverClosed,
       isFullClose,
-      estimatedPnlCents: preview.estimatedPnlCents,
-      estimatedPnl: preview.estimatedPnl,
-      estimatedR: preview.estimatedR,
-      accountCurrency: preview.accountCurrency,
-      conversionUnavailable: preview.conversionUnavailable,
-      isUnverifiedEconomics: preview.isUnverifiedEconomics,
-      fxRateSource: preview.fxRateSource,
-      fxRateEffectiveDate: preview.fxRateEffectiveDate,
+      slicePnlCents: slicePreview.estimatedPnlCents,
+      estimatedPnlCents: aggregatePnlCents,
+      estimatedPnl: aggregatePnlCents / 100,
+      estimatedR: aggregateRCents != null ? parseFloat(aggregateRCents) : slicePreview.estimatedR,
+      estimatedRAvailable: aggregateRCents != null || slicePreview.estimatedRAvailable,
+      actualInitialRiskCents: initialRiskSnapshot?.initialRiskAccountCents ?? null,
+      accountCurrency: slicePreview.accountCurrency,
+      conversionUnavailable: slicePreview.conversionUnavailable,
+      isUnverifiedEconomics: slicePreview.isUnverifiedEconomics,
+      fxRateSource: slicePreview.fxRateSource,
+      fxRateEffectiveDate: slicePreview.fxRateEffectiveDate,
       direction: trade.direction,
       symbol: trade.instrumentSymbol,
     };
   }, [trade, exitPrice, exitQty, fees, commission, swap, slippage]);
 
-  // Keep inferred outcome synchronized with live exit preview unless user explicitly chose one
+  // Keep outcome synchronized with lifecycle: Partially Closed -> Pending; Full Close -> aggregate P&L inference
   useEffect(() => {
     if (!summary) return;
     if (!summary.isFullClose) {
-      setSelectedOutcome("partial");
+      setSelectedOutcome("pending");
       return;
     }
     if (!outcomeTouched) {
@@ -192,11 +252,10 @@ export function CloseTradeModal({ tradeId, onClose }: CloseTradeModalProps) {
       realizedNetPnlCents: summary.estimatedPnlCents,
       economicsTrusted: !summary.isUnverifiedEconomics,
       isEstimated: summary.fxRateSource === "benchmark",
-      confirmDiscrepancy,
       currencyCode: summary.accountCurrency,
       isPartialExit: !summary.isFullClose,
     });
-  }, [summary, selectedOutcome, exitPrice, confirmDiscrepancy]);
+  }, [summary, selectedOutcome, exitPrice]);
 
   async function handleSubmit() {
     if (!trade || !summary || saving) return;
@@ -210,8 +269,8 @@ export function CloseTradeModal({ tradeId, onClose }: CloseTradeModalProps) {
       toast.error("Please enter a valid quantity.");
       return;
     }
-    if (summary.remainingAfter < -0.0001) {
-      toast.error("Quantity exceeds remaining position.");
+    if (summary.overClosed) {
+      toast.error("Exit quantity exceeds remaining open position.");
       return;
     }
     if (!outcomeConflict.valid && outcomeConflict.error) {
@@ -251,8 +310,7 @@ export function CloseTradeModal({ tradeId, onClose }: CloseTradeModalProps) {
       const payload: Record<string, unknown> = {
         executions: allExecutions,
         status: summary.isFullClose ? "closed" : "partial",
-        outcome: selectedOutcome,
-        confirmOutcomeDiscrepancy: confirmDiscrepancy,
+        outcome: summary.isFullClose ? selectedOutcome : "pending",
         feesCents: toCents(fees || "0"),
         commissionCents: toCents(commission || "0"),
         swapCents: toCents(swap || "0"),
@@ -266,7 +324,7 @@ export function CloseTradeModal({ tradeId, onClose }: CloseTradeModalProps) {
         exitPriceAvg: String(summary.exitPrice),
         exitTime: exitTimestamp,
         netPnlCents: summary.isUnverifiedEconomics ? 0 : summary.estimatedPnlCents,
-        actualR: summary.isUnverifiedEconomics ? null : String(summary.estimatedR),
+        actualR: !summary.isUnverifiedEconomics && summary.estimatedRAvailable ? String(summary.estimatedR) : null,
         executions: allExecutions,
         updatedAt: new Date().toISOString(),
       };
@@ -472,10 +530,9 @@ export function CloseTradeModal({ tradeId, onClose }: CloseTradeModalProps) {
                     Trade Outcome <span className="font-normal text-muted-foreground">(confirmed against realized P&amp;L)</span>
                   </Label>
                   <TradeOutcomeSelector
-                    value={selectedOutcome}
+                    value={summary.isFullClose ? selectedOutcome : "pending"}
                     onChange={(val) => {
                       setOutcomeTouched(true);
-                      setConfirmDiscrepancy(false);
                       setSelectedOutcome(val);
                     }}
                     lifecycle={summary.isFullClose ? "closed" : "partial"}
@@ -483,10 +540,12 @@ export function CloseTradeModal({ tradeId, onClose }: CloseTradeModalProps) {
                     realizedNetPnlCents={summary.estimatedPnlCents}
                     economicsTrusted={!summary.isUnverifiedEconomics}
                     isEstimated={summary.fxRateSource === "benchmark"}
-                    confirmDiscrepancy={confirmDiscrepancy}
-                    onConfirmDiscrepancyChange={setConfirmDiscrepancy}
                     currencyCode={summary.accountCurrency}
                     isPartialExit={!summary.isFullClose}
+                    onApplyCalculatedOutcome={(calcOut) => {
+                      setOutcomeTouched(true);
+                      setSelectedOutcome(calcOut);
+                    }}
                     compact
                   />
                 </div>
@@ -532,8 +591,8 @@ export function CloseTradeModal({ tradeId, onClose }: CloseTradeModalProps) {
                   </div>
                   <div className="flex justify-between">
                     <span className="text-muted-foreground">Est. R:</span>
-                    <span className={cn("font-semibold tabular-nums", summary.estimatedR > 0 ? "text-profit" : summary.estimatedR < 0 ? "text-loss" : "")}>
-                      {formatR(String(summary.estimatedR))}
+                    <span className={cn("font-semibold tabular-nums", summary.estimatedRAvailable ? (summary.estimatedR > 0 ? "text-profit" : summary.estimatedR < 0 ? "text-loss" : "") : "text-muted-foreground")}>
+                      {summary.estimatedRAvailable ? formatR(String(summary.estimatedR)) : "Unavailable (no initial stop)"}
                     </span>
                   </div>
                   {summary.fxRateSource === "benchmark" && summary.fxRateEffectiveDate && (
@@ -542,9 +601,15 @@ export function CloseTradeModal({ tradeId, onClose }: CloseTradeModalProps) {
                     </div>
                   )}
                   <div className="flex justify-between col-span-2">
-                    <span className="text-muted-foreground">Final Lifecycle:</span>
+                    <span className="text-muted-foreground">Position Accounting:</span>
+                    <span className="font-semibold tabular-nums">
+                      Initial {summary.initialQty} · Prior Closed {summary.alreadyClosedQty} · Closing {summary.qty} · Remaining {summary.remainingAfter}
+                    </span>
+                  </div>
+                  <div className="flex justify-between col-span-2">
+                    <span className="text-muted-foreground">Position Lifecycle:</span>
                     <Badge variant="outline" className={cn("text-[10px]", summary.isFullClose ? "text-profit" : "text-warning")}>
-                      {summary.isFullClose ? "CLOSED" : "PARTIAL (remaining open)"}
+                      {summary.isFullClose ? "CLOSED" : "PARTIALLY CLOSED (final outcome Pending)"}
                     </Badge>
                   </div>
                 </div>

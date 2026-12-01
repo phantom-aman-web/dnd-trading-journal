@@ -42,7 +42,11 @@ import {
   convertCurrency,
   type InstrumentDef,
 } from "@/lib/instrument-catalog";
-import { assessInstrumentEconomics, buildCustomFxRates } from "@/lib/instrument-bridge";
+import {
+  assessInstrumentEconomics,
+  buildCustomFxRates,
+  resolveQuoteToAccountConversion,
+} from "@/lib/instrument-bridge";
 import { CURRENCY_SYMBOLS, formatSignedCents } from "@/lib/money";
 import { useNav } from "@/lib/nav-store";
 import { cn } from "@/lib/utils";
@@ -212,13 +216,34 @@ export function RiskCalculatorView() {
     return buildCustomFxRates(effectiveCurrency, quoteCurrency, customFxRateOverride);
   }, [effectiveCurrency, quoteCurrency, customFxRateOverride]);
 
+  const parsedFxOverride = customFxRateOverride ? parseFloat(customFxRateOverride) : null;
+  const fxResolution = useMemo(() => {
+    return resolveQuoteToAccountConversion(
+      quoteCurrency,
+      effectiveCurrency,
+      parsedFxOverride !== null && Number.isFinite(parsedFxOverride) && parsedFxOverride > 0
+        ? parsedFxOverride
+        : null,
+      "MULTIPLY",
+    );
+  }, [quoteCurrency, effectiveCurrency, parsedFxOverride]);
+
   const { converted: riskBudgetQuote, rate: fxRate, isConversionNeeded } = useMemo(() => {
     return convertCurrency(riskBudgetAccount, effectiveCurrency, quoteCurrency, customRates);
   }, [riskBudgetAccount, effectiveCurrency, quoteCurrency, customRates]);
 
+  const isFxUnavailable = isConversionNeeded && fxResolution.rateSource === "unavailable";
+
   // Financial Sizing calculation (Authoritative: priceDistance * quantity * pointValueCents)
   const calculation = useMemo(() => {
-    if (isEconomicsUnverified || !hasValidPrices || !isStopCorrectSide || priceDistance <= 0 || riskBudgetAccount <= 0) {
+    if (
+      isEconomicsUnverified ||
+      isFxUnavailable ||
+      !hasValidPrices ||
+      !isStopCorrectSide ||
+      priceDistance <= 0 ||
+      riskBudgetAccount <= 0
+    ) {
       return null;
     }
 
@@ -992,6 +1017,15 @@ export function RiskCalculatorView() {
                 <AlertTriangle className="h-4 w-4 shrink-0 text-warning mt-0.5" />
                 <span>
                   Unverified custom symbol (<strong>{instrument.symbol || "EMPTY"}</strong>) defaults to $1/point USD. Position sizing is disabled until verified instrument specs are configured.
+                </span>
+              </div>
+            )}
+
+            {isFxUnavailable && (
+              <div className="flex items-start gap-2 p-3 rounded-lg bg-warning/10 border border-warning/30 text-xs text-warning-foreground">
+                <AlertTriangle className="h-4 w-4 shrink-0 text-warning mt-0.5" />
+                <span>
+                  No verified exchange rate is available between quote currency <strong>{quoteCurrency}</strong> and account currency <strong>{effectiveCurrency}</strong>. Enter a Custom FX Rate Override to enable sizing.
                 </span>
               </div>
             )}
