@@ -18,12 +18,17 @@ function getCurrentEnv() {
   return readFileSync(ENV_PATH, "utf8");
 }
 
+function isValidPostgresUrlString(rawUrl) {
+  if (typeof rawUrl !== "string") return false;
+  const url = rawUrl.trim().replace(/^['"]|['"]$/g, "");
+  return url.startsWith("postgresql://") || url.startsWith("postgres://");
+}
+
 function hasValidPostgresUrl(envContent) {
   if (!envContent) return false;
   const match = envContent.match(/^DATABASE_URL=(.+)$/m);
   if (!match) return false;
-  const url = match[1].trim().replace(/^['"]|['"]$/g, "");
-  return url.startsWith("postgresql://") || url.startsWith("postgres://");
+  return isValidPostgresUrlString(match[1]);
 }
 
 function isAuthorizedToModifyEnv() {
@@ -41,9 +46,17 @@ function main() {
     return;
   }
 
+  // On CI/Vercel/container platforms (where .env is gitignored and env vars are
+  // injected directly into process.env), accept a valid process.env.DATABASE_URL
+  // without requiring or writing a .env file on disk.
+  if (isValidPostgresUrlString(process.env.DATABASE_URL)) {
+    console.log("✓ process.env.DATABASE_URL has a valid PostgreSQL URL — no .env modification needed.");
+    return;
+  }
+
   if (!isAuthorizedToModifyEnv()) {
     console.error(
-      "✗ [ensure-neon-env] .env is missing or does not contain a valid postgresql:// DATABASE_URL. Refusing to silently overwrite .env without explicit authorization (ALPHAPIPS_ALLOW_ENV_REPAIR=true or --authorize-env-write)."
+      "✗ [ensure-neon-env] Neither .env nor process.env.DATABASE_URL contains a valid postgresql:// URL. Set DATABASE_URL in your deployment environment variables, or run locally with ALPHAPIPS_ALLOW_ENV_REPAIR=true / --authorize-env-write."
     );
     process.exit(1);
   }
