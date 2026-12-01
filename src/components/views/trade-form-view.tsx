@@ -127,6 +127,14 @@ import {
   type ComposerMediaItem,
 } from "@/components/telegram/telegram-post-composer";
 import type { FormatterTradeInput } from "@/lib/telegram/formatter";
+import { TradeOutcomeSelector } from "@/components/trade/trade-outcome-selector";
+import {
+  checkOutcomeConflict,
+  formatOutcomeLabel,
+  getTradeDisplayLifecycleAndOutcome,
+  inferOutcomeFromPnlCents,
+  type TradeOutcomeSelection,
+} from "@/lib/trade-outcome";
 
 /* ------------------------------------------------------------------ */
 /* Constants                                                           */
@@ -154,8 +162,10 @@ const TIMEFRAMES = ["1m", "5m", "15m", "1h", "4h", "1D"] as const;
 const STATUSES = [
   { value: "draft", label: "Draft" },
   { value: "open", label: "Open" },
+  { value: "partial", label: "Partially Closed" },
   { value: "closed", label: "Closed" },
   { value: "planned", label: "Planned" },
+  { value: "cancelled", label: "Cancelled" },
 ] as const;
 
 const PSYCH_BEFORE = [
@@ -386,6 +396,7 @@ export function TradeFormView() {
     instrumentSymbol: "",
     direction: "long",
     status: "open",
+    outcome: "pending" as TradeOutcomeSelection,
     tradeDate: today.toISOString().slice(0, 10),
     tradeTime: today.toTimeString().slice(0, 5),
     session: "ny_am",
@@ -438,6 +449,11 @@ export function TradeFormView() {
   const [entryMode, setEntryMode] = useState<"quick" | "advanced">(editingId ? "advanced" : "quick");
   const [activeStep, setActiveStep] = useState<StepKey>("trade-info");
   const [saving, setSaving] = useState(false);
+  const [saveStatus, setSaveStatus] = useState<"idle" | "saving" | "saved" | "error">("idle");
+  const [saveErrorMsg, setSaveErrorMsg] = useState<string | null>(null);
+  const submitLockRef = useRef(false);
+  const idempotencyKeyRef = useRef<string | null>(null);
+  const outcomeManualRef = useRef(false);
   const [publishToTelegram, setPublishToTelegram] = useState(false);
   const [telegramPost, setTelegramPost] = useState<TelegramPostDraftValue>({
     messageText: "",
@@ -477,7 +493,7 @@ export function TradeFormView() {
   const quickMetrics = useMemo(() => {
     if (!form.plannedEntryPrice || !form.instrumentSymbol) return null;
     const exitP = form.actualExitPrice || form.plannedTargetPrice;
-    if (form.status === "closed" && !exitP) return null;
+    if ((form.status === "closed" || form.status === "partial") && !exitP) return null;
     const instr = resolveInstrument(form.instrumentSymbol);
     const assessment = assessInstrumentEconomics(instr);
     const quickAccountCurrency =
@@ -487,6 +503,9 @@ export function TradeFormView() {
     ];
     if (form.status === "closed" && exitP) {
       fills.push({ kind: "exit", price: exitP, quantity: form.lotSize || "1" });
+    } else if (form.status === "partial" && exitP) {
+      const entryQtyNum = parseFloat(form.lotSize || "1") || 1;
+      fills.push({ kind: "exit", price: exitP, quantity: String(entryQtyNum * 0.5) });
     }
     try {
       const economics = toInstrumentEconomics(instr, quickAccountCurrency);
@@ -699,12 +718,16 @@ export function TradeFormView() {
       why: existing.notes ?? "",
     });
 
+    const lifecycleDisplay = getTradeDisplayLifecycleAndOutcome(existing);
+    outcomeManualRef.current = true;
+
     setForm((f: any) => ({
       ...f,
       accountId: existing.accountId,
       instrumentSymbol: existing.instrumentSymbol,
       direction: existing.direction,
-      status: existing.isDraft ? "draft" : (existing.status ?? "open"),
+      status: lifecycleDisplay.lifecycleKey,
+      outcome: lifecycleDisplay.outcomeKey === "cancelled" ? "pending" : lifecycleDisplay.outcomeKey,
       tradeDate: entryTime ? entryTime.toISOString().slice(0, 10) : f.tradeDate,
       tradeTime: entryTime ? entryTime.toTimeString().slice(0, 5) : f.tradeTime,
       session: existing.session ?? "ny_am",
@@ -995,6 +1018,7 @@ export function TradeFormView() {
       instrumentSymbol: "",
       direction: "long",
       status: "open",
+      outcome: "pending",
       tradeDate: curToday.toISOString().slice(0, 10),
       tradeTime: curToday.toTimeString().slice(0, 5),
       session: "ny_am",
@@ -1062,6 +1086,16 @@ export function TradeFormView() {
   /* ---------- Field helpers ---------- */
 
   function setField(path: string, value: any) {
+    idempotencyKeyRef.current = null;
+    if (saveStatus === "error") {
+      setSaveStatus("idle");
+      setSaveErrorMsg(null);
+    }
+    if (path === "outcome") {
+      outcomeManualRef.current = true;
+    } else if (path === "status") {
+      outcomeManualRef.current = false;
+    }
     setForm((f: any) => {
       const next = { ...f };
       const parts = path.split(".");
@@ -1071,9 +1105,32 @@ export function TradeFormView() {
         cur = cur[parts[i]];
       }
       cur[parts[parts.length - 1]] = value;
+      if (path === "status") {
+        if (value === "open" || value === "planned" || value === "draft" || value === "cancelled") {
+          next.outcome = "pending";
+        } else if (value === "partial") {
+          next.outcome = "partial";
+        } else if (value === "closed") {
+          const curPnl = quickMetrics?.metrics?.convertedNetPnlCents ?? quickMetrics?.metrics?.netPnlNativeCents;
+          next.outcome = curPnl != null ? inferOutcomeFromPnlCents(curPnl) : "win";
+        }
+      }
       return next;
     });
   }
+
+  // Keep inferred outcome updated on closed trades when exit/entry prices change and user hasn't manually overridden outcome
+  useEffect(() => {
+    if (outcomeManualRef.current) return;
+    if (form.status !== "closed") return;
+    const curPnl = quickMetrics?.metrics?.convertedNetPnlCents ?? quickMetrics?.metrics?.netPnlNativeCents;
+    if (curPnl != null) {
+      const inferred = inferOutcomeFromPnlCents(curPnl);
+      if (form.outcome !== inferred) {
+        setForm((f: any) => ({ ...f, outcome: inferred }));
+      }
+    }
+  }, [form.status, quickMetrics, form.outcome]);
 
   function toggleArrayField(path: string, value: string) {
     setForm((f: any) => {
@@ -1724,7 +1781,9 @@ export function TradeFormView() {
 
   /* ---------- Submit ---------- */
 
-  async function submit(asDraft: boolean = false) {
+  async function submit(asDraft: boolean = false, navigateTarget?: "tradesLog" | "tradeDetail") {
+    if (submitLockRef.current) return;
+
     if (!form.accountId) {
       toast.error("Please select an account.");
       setActiveStep("trade-info");
@@ -1744,8 +1803,6 @@ export function TradeFormView() {
       return;
     }
     if (!hasEntry || !hasStop || !hasTarget) {
-      // For planned trades, entry/stop/target are still required (they ARE the plan)
-      // but executions should not be sent — the trade is not executed yet.
       toast.error("Planned entry, stop, and target are required.");
       setActiveStep("risk");
       setTimeout(
@@ -1755,34 +1812,62 @@ export function TradeFormView() {
       return;
     }
 
-    // For closed trades, an exit price is required to calculate P&L.
-    // When following the plan, the exit price is the planned target.
-    // When deviating, the user must enter an actual exit price.
-    if (form.status === "closed" && !asDraft) {
+    if ((form.status === "closed" || form.status === "partial") && !asDraft) {
       const exitPrice = form.followedPlan
         ? form.plannedTargetPrice
-        : form.actualExitPrice;
+        : (form.actualExitPrice || form.plannedTargetPrice);
       if (!exitPrice) {
         toast.error(
           form.followedPlan
-            ? "Planned target price is required for closed trades (used as exit price when following plan)."
-            : "Actual exit price is required for closed trades to calculate P&L.",
+            ? "Planned target price is required for closed/partial trades (used as exit price when following plan)."
+            : "Actual exit price is required for closed/partial trades to calculate P&L.",
         );
         setActiveStep("risk");
         return;
       }
     }
 
-    const isPlanned = form.status === "planned" && !asDraft;
+    const effectiveLifecycle = asDraft ? "draft" : form.status;
+    const quickRealizedCents =
+      quickMetrics?.metrics?.convertedNetPnlCents ?? quickMetrics?.metrics?.netPnlNativeCents ?? null;
+    const outcomeCheck = checkOutcomeConflict({
+      lifecycle: effectiveLifecycle,
+      selectedOutcome: asDraft ? "pending" : form.outcome,
+      hasRealizedPnl:
+        !asDraft &&
+        (form.status === "closed" || form.status === "partial") &&
+        quickRealizedCents != null,
+      realizedNetPnlCents: quickRealizedCents,
+      economicsTrusted: quickMetrics?.previewStatus !== "unavailable" && quickMetrics?.economicsStatus !== "estimated_default" && quickMetrics?.economicsStatus !== "unresolved",
+      isPartialExit: !asDraft && form.status === "partial",
+    });
+    if (!asDraft && !outcomeCheck.valid && outcomeCheck.error) {
+      toast.error(outcomeCheck.error);
+      setSaveStatus("error");
+      setSaveErrorMsg(outcomeCheck.error);
+      setActiveStep("trade-info");
+      return;
+    }
 
+    submitLockRef.current = true;
     setSaving(true);
+    setSaveStatus("saving");
+    setSaveErrorMsg(null);
+
+    if (!editingId && !idempotencyKeyRef.current) {
+      idempotencyKeyRef.current = `trade_${uid()}_${Date.now()}`;
+    }
+
+    const isPlanned = form.status === "planned" && !asDraft;
+    const isPartial = form.status === "partial" && !asDraft;
+    const tempId = !editingId ? generateTempId("trade") : null;
+    const prevTradeDetail = editingId ? qc.getQueryData(["trade", editingId]) : null;
+    const prevTradesCaches = qc.getQueriesData({ queryKey: ["trades"] });
+    const prevTradesLogCaches = qc.getQueriesData({ queryKey: ["trades-log"] });
+    const prevRecentCaches = qc.getQueriesData({ queryKey: ["dashboard-recent-trades"] });
+
     try {
       const entryDateTime = new Date(`${form.tradeDate}T${form.tradeTime || "09:00"}`);
-
-      // Determine the actual entry price and quantity to use for the entry fill:
-      // - Followed plan: use planned entry + planned lot size
-      // - Deviated: use actual entry (if provided) + actual lot size (if provided),
-      //   falling back to planned values
       const entryPrice = form.followedPlan
         ? form.plannedEntryPrice
         : (form.actualEntryPrice || form.plannedEntryPrice);
@@ -1799,20 +1884,19 @@ export function TradeFormView() {
         },
       ];
 
-      // Build the exit execution when the trade is closed (not planned/draft).
-      // - Followed plan: exit price = planned target
-      // - Deviated: exit price = actual exit price (validated above)
       let exitDateTime: Date | null = null;
-      if (form.status === "closed" && !isPlanned && !asDraft) {
+      if ((form.status === "closed" || isPartial) && !isPlanned && !asDraft) {
         const exitPrice = form.followedPlan
           ? form.plannedTargetPrice
-          : form.actualExitPrice;
+          : (form.actualExitPrice || form.plannedTargetPrice);
         if (exitPrice) {
           exitDateTime = new Date(`${form.tradeDate}T${form.tradeTime || "16:00"}`);
+          const exitQtyNum = parseFloat(String(entryQty)) || 1;
+          const exitQuantity = isPartial ? String(Math.max(0.01, exitQtyNum * 0.5)) : String(entryQty);
           executions.push({
             kind: "exit",
             price: String(exitPrice),
-            quantity: String(entryQty), // full close
+            quantity: exitQuantity,
             timestamp: exitDateTime.toISOString(),
           });
         }
@@ -1839,25 +1923,21 @@ export function TradeFormView() {
           : {}),
         accountId: form.accountId,
         instrumentSymbol: normalizeSymbol(form.instrumentSymbol),
-        // Derive market from the static catalog when possible (covers
-        // forex / gold / indices / futures / crypto). Falls back to
-        // "custom" so unknown symbols still get persisted with a sane
-        // market tag rather than a null.
         market: selectedInstrument.market ?? "custom",
         direction: form.direction,
         status: asDraft ? "open" : form.status,
+        outcome: asDraft ? "pending" : form.outcome,
         session: form.session,
         newsEvent: form.newsEvent ?? "none",
         strategyId: form.strategyId || null,
-        strategyVersionId: form.strategyId ? (form.strategyVersionId || null) : null,
-        // checklistVersionId must reference a ChecklistVersion (from
-        // ChecklistConfig), NOT a StrategyVersion. The strategy's rules
-        // live in StrategyVersion.rulesJson and are evaluated inline —
-        // there is no separate ChecklistVersion for strategy-based rules.
-        // Send null so the server doesn't try to validate a wrong FK.
+        strategyVersionId: form.strategyId
+          ? (form.strategyVersionId || selectedStrategyVersion?.id || null)
+          : null,
         checklistVersionId: null,
         checklistAnswers:
-          form.strategyId && form.strategyVersionId ? form.checklistAnswers : null,
+          form.strategyId && (form.strategyVersionId || selectedStrategyVersion?.id)
+            ? form.checklistAnswers
+            : null,
         setupGrade:
           form.strategyId && checklistItems.length > 0 ? evaluation.grade : null,
         setupScore:
@@ -1870,15 +1950,12 @@ export function TradeFormView() {
           ? (riskPctNum / 100).toFixed(8).replace(/\.?0+$/, "")
           : null,
         positionSize: form.followedPlan ? form.lotSize : (form.actualLotSize || form.lotSize),
-        // For planned trades, don't send executions — the trade is not executed yet.
-        // The server will keep P&L as 0 and status as "planned".
         executions: isPlanned ? [] : executions,
         feesCents: 0,
         commissionCents: 0,
         swapCents: 0,
         slippageCents: 0,
         entryTime: isPlanned ? null : entryDateTime.toISOString(),
-        // Exit time set when exit execution exists.
         exitTime: exitDateTime ? exitDateTime.toISOString() : null,
         tradingTimezone: "UTC",
         setup: {
@@ -1909,7 +1986,6 @@ export function TradeFormView() {
         isDraft: asDraft,
       };
 
-      // Collect media IDs to pass directly to trade creation/update
       const mediaIds = (form.uploadedMedia || [])
         .filter((m: any) => m.id && m.status !== "failed")
         .map((m: any) => m.id);
@@ -1919,71 +1995,150 @@ export function TradeFormView() {
         mediaIds,
       };
 
-      // Synchronous save-then-publish path when Telegram publishing is ON:
-      // Ensures validation failures never clear the composed Telegram post and
-      // immediately surfaces exact Telegram delivery status after trade persistence.
-      if (publishToTelegram && !asDraft) {
-        if (deletedMediaIds.length > 0) {
-          Promise.allSettled(
-            deletedMediaIds.map((delId) => fetch(`/api/media/${delId}`, { method: "DELETE" })),
-          ).catch(() => {});
-        }
+      // Build rich optimistic preview object matching TradesLog/Dashboard shape
+      const selectedAccObj = accounts.find((a: any) => a.id === form.accountId);
+      const selectedStratObj = strategies.find((s: any) => s.id === form.strategyId);
+      const optimisticRow = {
+        ...payloadWithMedia,
+        id: tempId ?? editingId,
+        userId: meta?.user?.id || "local",
+        status: asDraft
+          ? "draft"
+          : form.status === "closed"
+            ? form.outcome
+            : form.status,
+        netPnlCents:
+          !asDraft && (form.status === "closed" || isPartial) && quickMetrics?.previewStatus === "verified" && quickRealizedCents != null
+            ? quickRealizedCents
+            : 0,
+        actualR:
+          !asDraft && (form.status === "closed" || isPartial) && quickMetrics?.previewStatus === "verified"
+            ? (quickMetrics.metrics?.actualR ?? null)
+            : null,
+        account: selectedAccObj ? { id: selectedAccObj.id, name: selectedAccObj.name } : null,
+        strategy: selectedStratObj ? { id: selectedStratObj.id, name: selectedStratObj.name } : null,
+        setupJson: JSON.stringify({
+          ...(payload.setup || {}),
+          _outcomeSelection: { selectedOutcome: asDraft ? "pending" : form.outcome, source: "user" },
+        }),
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+        _isProvisional: true,
+      };
 
-        const url = editingId ? `/api/trades/${editingId}` : "/api/trades";
-        const method = editingId ? "PATCH" : "POST";
-        const res = await fetch(url, {
-          method,
+      if (!editingId && tempId) {
+        qc.setQueriesData({ queryKey: ["trades"] }, (old: any) => optimisticInsert(old, optimisticRow));
+        qc.setQueriesData({ queryKey: ["trades-log"] }, (old: any) => optimisticInsert(old, optimisticRow));
+        qc.setQueriesData({ queryKey: ["dashboard-recent-trades"] }, (old: any) => optimisticInsert(old, optimisticRow));
+      } else if (editingId) {
+        qc.setQueriesData({ queryKey: ["trades"] }, (old: any) => optimisticUpdate(old, editingId, optimisticRow));
+        qc.setQueriesData({ queryKey: ["trades-log"] }, (old: any) => optimisticUpdate(old, editingId, optimisticRow));
+        qc.setQueriesData({ queryKey: ["dashboard-recent-trades"] }, (old: any) => optimisticUpdate(old, editingId, optimisticRow));
+        qc.setQueryData(["trade", editingId], (old: any) => (old ? { ...old, ...optimisticRow } : old));
+      }
+
+      // Offline handling (explicit offline queue)
+      if (typeof window !== "undefined" && !navigator.onLine && !editingId) {
+        const { offlineSyncEngine } = await import("@/lib/offline-sync-engine");
+        await offlineSyncEngine.queueCreateTrade(payloadWithMedia);
+        setSaveStatus("saved");
+        toast.success("Saved offline — will sync automatically when online.");
+        setSaving(false);
+        submitLockRef.current = false;
+        navigate("tradesLog");
+        return;
+      }
+
+      const url = editingId ? `/api/trades/${editingId}` : "/api/trades";
+      const method = editingId ? "PATCH" : "POST";
+      const headers: Record<string, string> = { "Content-Type": "application/json" };
+      if (!editingId && idempotencyKeyRef.current) {
+        headers["X-Idempotency-Key"] = idempotencyKeyRef.current;
+      }
+
+      const res = await fetch(url, {
+        method,
+        headers,
+        body: JSON.stringify(payloadWithMedia),
+      });
+
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.id) {
+        throw new Error(data?.error ?? "Failed to save trade to server.");
+      }
+
+      // Server confirmed persistence: reconcile optimistic tempId -> real server ID & seed TradeDetail cache immediately
+      const persistedId = editingId || data.id;
+      if (tempId && data?.id) {
+        qc.setQueriesData({ queryKey: ["trades"] }, (old: any) => reconcileTempId(old, tempId, data.id, data));
+        qc.setQueriesData({ queryKey: ["trades-log"] }, (old: any) => reconcileTempId(old, tempId, data.id, data));
+        qc.setQueriesData({ queryKey: ["dashboard-recent-trades"] }, (old: any) => reconcileTempId(old, tempId, data.id, data));
+      } else if (editingId) {
+        qc.setQueriesData({ queryKey: ["trades"] }, (old: any) => optimisticUpdate(old, editingId, data));
+        qc.setQueriesData({ queryKey: ["trades-log"] }, (old: any) => optimisticUpdate(old, editingId, data));
+        qc.setQueriesData({ queryKey: ["dashboard-recent-trades"] }, (old: any) => optimisticUpdate(old, editingId, data));
+      }
+      qc.setQueryData(["trade", persistedId], data);
+
+      // Delete explicitly removed media & sync watchlist/media metadata in background
+      if (deletedMediaIds.length > 0) {
+        Promise.allSettled(
+          deletedMediaIds.map((delId) => fetch(`/api/media/${delId}`, { method: "DELETE" })),
+        ).catch(() => {});
+      }
+      if (params?.watchlistId && persistedId) {
+        fetch(`/api/watchlist-outcomes/${params.watchlistId}`, {
+          method: "PATCH",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payloadWithMedia),
-        });
+          body: JSON.stringify({ convertedTradeId: persistedId, status: "triggered" }),
+        }).catch(() => {});
+      }
+      if (form.uploadedMedia?.length > 0 && persistedId) {
+        Promise.allSettled(
+          form.uploadedMedia
+            .filter((m: any) => m.id && m.status !== "failed")
+            .map(async (m: any) => {
+              const patchBody: any = { tradeId: persistedId };
+              if (m.caption !== undefined && m.caption !== null) patchBody.caption = m.caption;
+              if (m.timeframe) patchBody.timeframe = m.timeframe;
+              await fetch(`/api/media/${m.id}`, {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(patchBody),
+              }).catch(() => {});
 
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) {
-          toast.error(data?.error ?? "Failed to save trade. Your Telegram draft was preserved.");
-          setSaving(false);
-          return;
-        }
-
-        const targetTradeId = editingId || data?.id;
-        if (params?.watchlistId && targetTradeId) {
-          fetch(`/api/watchlist-outcomes/${params.watchlistId}`, {
-            method: "PATCH",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ convertedTradeId: targetTradeId, status: "triggered" }),
-          }).catch(() => {});
-        }
-
-        if (form.uploadedMedia?.length > 0 && targetTradeId) {
-          Promise.allSettled(
-            form.uploadedMedia
-              .filter((m: any) => m.id && m.status !== "failed")
-              .map(async (m: any) => {
-                const patchBody: any = { tradeId: targetTradeId };
-                if (m.caption !== undefined && m.caption !== null) patchBody.caption = m.caption;
-                if (m.timeframe) patchBody.timeframe = m.timeframe;
+              if (Array.isArray(m.annotations) && m.annotations.length > 0) {
                 await fetch(`/api/media/${m.id}`, {
-                  method: "PATCH",
+                  method: "PUT",
                   headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify(patchBody),
+                  body: JSON.stringify({
+                    action: "setAnnotations",
+                    annotations: m.annotations.map((a: ImageAnnotation) => ({
+                      kind: a.kind,
+                      payload: { x1: a.x1, y1: a.y1, x2: a.x2, y2: a.y2, text: a.text, color: a.color },
+                    })),
+                  }),
                 }).catch(() => {});
+              }
+            }),
+        ).catch(() => {});
+      }
 
-                if (Array.isArray(m.annotations) && m.annotations.length > 0) {
-                  await fetch(`/api/media/${m.id}`, {
-                    method: "PUT",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({
-                      action: "setAnnotations",
-                      annotations: m.annotations.map((a: ImageAnnotation) => ({
-                        kind: a.kind,
-                        payload: { x1: a.x1, y1: a.y1, x2: a.x2, y2: a.y2, text: a.text, color: a.color },
-                      })),
-                    }),
-                  }).catch(() => {});
-                }
-              }),
-          ).catch(() => {});
-        }
+      // Clear local draft & idempotency key only AFTER authoritative server confirmation
+      try {
+        const draftKey = getDraftKey(meta?.user?.id, editingId);
+        localStorage.removeItem(draftKey);
+        const legacyUserKey = `${DRAFT_KEY_PREFIX}-${meta?.user?.id || "local"}`;
+        localStorage.removeItem(legacyUserKey);
+        localStorage.removeItem("dnd-trade-draft-5step");
+      } catch {}
+      idempotencyKeyRef.current = null;
+      setDeletedMediaIds([]);
+      setSaveStatus("saved");
+      setSaving(false);
+      submitLockRef.current = false;
 
+      if (publishToTelegram && !asDraft) {
         const tgStatus = data?.telegramStatus;
         if (tgStatus?.status === "published") {
           toast.success(tgStatus.message || "Trade saved and published to Telegram.");
@@ -2000,191 +2155,47 @@ export function TradeFormView() {
         } else {
           toast.success("Trade saved.");
         }
-
-        try {
-          const draftKey = getDraftKey(meta?.user?.id, editingId);
-          localStorage.removeItem(draftKey);
-          const legacyUserKey = `${DRAFT_KEY_PREFIX}-${meta?.user?.id || "local"}`;
-          localStorage.removeItem(legacyUserKey);
-          localStorage.removeItem("dnd-trade-draft-5step");
-        } catch {}
-
-        setDeletedMediaIds([]);
-        setSaving(false);
-
-        await Promise.all([
-          qc.invalidateQueries({ queryKey: ["trade", targetTradeId] }),
-          qc.invalidateQueries({ queryKey: ["trade"] }),
-          qc.invalidateQueries({ queryKey: ["trades"] }),
-          qc.invalidateQueries({ queryKey: ["dashboard"] }),
-          qc.invalidateQueries({ queryKey: ["analytics"] }),
-          qc.invalidateQueries({ queryKey: ["calendar"] }),
-          qc.invalidateQueries({ queryKey: ["prop-challenges"] }),
-          qc.invalidateQueries({ queryKey: ["telegram-trade-post", targetTradeId] }),
-          qc.invalidateQueries({ queryKey: ["me"] }),
-        ]);
-
-        if (editingId) {
-          navigate("tradeDetail", { id: editingId });
-        } else {
-          navigate("tradesLog");
-        }
-        return;
+      } else {
+        toast.success(asDraft ? "Draft saved." : "Trade saved.");
       }
 
-      // 1. Generate temp ID and apply optimistic cache update immediately (Telegram OFF or Draft save)
-      const tempId = !editingId ? generateTempId("trade") : null;
-      const prevTradeDetail = editingId ? qc.getQueryData(["trade", editingId]) : null;
+      // Trigger non-blocking background invalidation across ALL observers (active + keep-alive views)
+      Promise.all([
+        qc.invalidateQueries({ queryKey: ["trade", persistedId], refetchType: "all" }),
+        qc.invalidateQueries({ queryKey: ["trades-log"], refetchType: "all" }),
+        qc.invalidateQueries({ queryKey: ["trades"], refetchType: "all" }),
+        qc.invalidateQueries({ queryKey: ["dashboard"], refetchType: "all" }),
+        qc.invalidateQueries({ queryKey: ["dashboard-recent-trades"], refetchType: "all" }),
+        qc.invalidateQueries({ queryKey: ["analytics"], refetchType: "all" }),
+        qc.invalidateQueries({ queryKey: ["accounts"], refetchType: "all" }),
+        qc.invalidateQueries({ queryKey: ["strategies"], refetchType: "all" }),
+        qc.invalidateQueries({ queryKey: ["strategy"], refetchType: "all" }),
+        qc.invalidateQueries({ queryKey: ["calendar"], refetchType: "all" }),
+        qc.invalidateQueries({ queryKey: ["prop-challenges"], refetchType: "all" }),
+        qc.invalidateQueries({ queryKey: ["telegram-trade-post", persistedId], refetchType: "all" }),
+        qc.invalidateQueries({ queryKey: ["me"], refetchType: "all" }),
+      ]).catch(() => {});
 
-      if (!editingId && tempId) {
-        const optimisticTrade = {
-          ...payloadWithMedia,
-          id: tempId,
-          userId: meta?.user?.id || "local",
-          status: asDraft ? "draft" : payload.status || "open",
-          createdAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString(),
-          _isProvisional: true,
-        };
-        qc.setQueriesData({ queryKey: ["trades"] }, (old: any) => optimisticInsert(old, optimisticTrade));
-        qc.setQueriesData({ queryKey: ["trades-log"] }, (old: any) => optimisticInsert(old, optimisticTrade));
-      } else if (editingId) {
-        qc.setQueriesData({ queryKey: ["trades"] }, (old: any) => optimisticUpdate(old, editingId, payloadWithMedia));
-        qc.setQueriesData({ queryKey: ["trades-log"] }, (old: any) => optimisticUpdate(old, editingId, payloadWithMedia));
-        qc.setQueryData(["trade", editingId], (old: any) => (old ? { ...old, ...payloadWithMedia } : old));
-      }
-
-      // 2. Snapshot current draft for rollback if network fails
-      const draftKey = getDraftKey(meta?.user?.id, editingId);
-      const draftSnapshot = localStorage.getItem(draftKey);
-      try {
-        localStorage.removeItem(draftKey);
-        const legacyUserKey = `${DRAFT_KEY_PREFIX}-${meta?.user?.id || "local"}`;
-        localStorage.removeItem(legacyUserKey);
-        localStorage.removeItem("dnd-trade-draft-5step");
-      } catch {}
-
-      // 3. Immediate feedback and instant navigation — zero waiting for the user!
-      toast.success(asDraft ? "Draft saved." : "Trade saved.");
-      setDeletedMediaIds([]);
-      setSaving(false);
-
-      if (editingId) {
-        navigate("tradeDetail", { id: editingId });
+      const dest = navigateTarget ?? (editingId ? "tradeDetail" : "tradesLog");
+      if (dest === "tradeDetail") {
+        navigate("tradeDetail", { id: persistedId });
       } else {
         navigate("tradesLog");
       }
-
-      // 4. Background Server Synchronization (Asynchronous, Non-blocking)
-      (async () => {
-        try {
-          // Offline handling
-          if (typeof window !== "undefined" && !navigator.onLine && !editingId) {
-            const { offlineSyncEngine } = await import("@/lib/offline-sync-engine");
-            await offlineSyncEngine.queueCreateTrade(payloadWithMedia);
-            return;
-          }
-
-          // Delete media explicitly removed by user
-          if (deletedMediaIds.length > 0) {
-            Promise.allSettled(
-              deletedMediaIds.map((delId) => fetch(`/api/media/${delId}`, { method: "DELETE" }))
-            ).catch(() => {});
-          }
-
-          const url = editingId ? `/api/trades/${editingId}` : "/api/trades";
-          const method = editingId ? "PATCH" : "POST";
-          const res = await fetch(url, {
-            method,
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(payloadWithMedia),
-          });
-
-          if (!res.ok) {
-            const data = await res.json().catch(() => ({}));
-            throw new Error(data?.error ?? "Failed to save trade to server.");
-          }
-
-          const data = await res.json();
-
-          // Reconcile temporary ID with server ID
-          if (tempId && data?.id) {
-            qc.setQueriesData({ queryKey: ["trades"] }, (old: any) => reconcileTempId(old, tempId, data.id, data));
-            qc.setQueriesData({ queryKey: ["trades-log"] }, (old: any) => reconcileTempId(old, tempId, data.id, data));
-          }
-
-          // Link to Watchlist Outcome setup if originated from Watchlist conversion
-          if (params?.watchlistId && data?.id) {
-            fetch(`/api/watchlist-outcomes/${params.watchlistId}`, {
-              method: "PATCH",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ convertedTradeId: data.id, status: "triggered" }),
-            }).catch(() => {});
-          }
-
-          // Sync any media captions or annotations in background
-          if (form.uploadedMedia?.length > 0) {
-            const targetTradeId = editingId || data?.id;
-            Promise.allSettled(
-              form.uploadedMedia
-                .filter((m: any) => m.id && m.status !== "failed")
-                .map(async (m: any) => {
-                  const patchBody: any = { tradeId: targetTradeId };
-                  if (m.caption !== undefined && m.caption !== null) patchBody.caption = m.caption;
-                  if (m.timeframe) patchBody.timeframe = m.timeframe;
-                  await fetch(`/api/media/${m.id}`, {
-                    method: "PATCH",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify(patchBody),
-                  }).catch(() => {});
-
-                  if (Array.isArray(m.annotations) && m.annotations.length > 0) {
-                    await fetch(`/api/media/${m.id}`, {
-                      method: "PUT",
-                      headers: { "Content-Type": "application/json" },
-                      body: JSON.stringify({
-                        action: "setAnnotations",
-                        annotations: m.annotations.map((a: ImageAnnotation) => ({
-                          kind: a.kind,
-                          payload: { x1: a.x1, y1: a.y1, x2: a.x2, y2: a.y2, text: a.text, color: a.color },
-                        })),
-                      }),
-                    }).catch(() => {});
-                  }
-                })
-            ).catch(() => {});
-          }
-
-          // Silent background cache invalidations
-          const targetId = editingId || data?.id;
-          await Promise.all([
-            qc.invalidateQueries({ queryKey: ["trade", targetId] }),
-            qc.invalidateQueries({ queryKey: ["trade"] }),
-            qc.invalidateQueries({ queryKey: ["trades"] }),
-            qc.invalidateQueries({ queryKey: ["dashboard"] }),
-            qc.invalidateQueries({ queryKey: ["analytics"] }),
-            qc.invalidateQueries({ queryKey: ["calendar"] }),
-            qc.invalidateQueries({ queryKey: ["prop-challenges"] }),
-            qc.invalidateQueries({ queryKey: ["me"] }),
-          ]);
-        } catch (bgErr: any) {
-          // Rollback on failure
-          if (tempId) {
-            rollbackOptimisticInsert(qc, ["trades"], tempId);
-            rollbackOptimisticInsert(qc, ["trades-log"], tempId);
-          } else if (editingId && prevTradeDetail) {
-            qc.setQueryData(["trade", editingId], prevTradeDetail);
-          }
-          // Restore draft so the user can re-open without losing inputs
-          if (draftSnapshot) {
-            try { localStorage.setItem(draftKey, draftSnapshot); } catch {}
-          }
-          notifyOptimisticFailure(bgErr?.message ?? "Network error — trade failed to sync to server.");
-        }
-      })();
     } catch (err: any) {
-      toast.error(err?.message ?? "Network error — please check your connection and try again.");
+      // Server failed or rejected: rollback ONLY the optimistic cache inserts/updates, keep user form data intact!
+      for (const [k, v] of prevTradesCaches) qc.setQueryData(k, v);
+      for (const [k, v] of prevTradesLogCaches) qc.setQueryData(k, v);
+      for (const [k, v] of prevRecentCaches) qc.setQueryData(k, v);
+      if (editingId && prevTradeDetail) {
+        qc.setQueryData(["trade", editingId], prevTradeDetail);
+      }
+      const msg = err?.message ?? "Failed to save trade — please check your input or connection and retry.";
+      setSaveStatus("error");
+      setSaveErrorMsg(msg);
       setSaving(false);
+      submitLockRef.current = false;
+      notifyOptimisticFailure(err, msg);
     }
   }
 
@@ -2199,13 +2210,8 @@ export function TradeFormView() {
     if (idx < STEP_ORDER.length - 1) setActiveStep(STEP_ORDER[idx + 1]);
   }
 
-  const checkedCount = checklistItems.filter(
-    (it) => form.checklistAnswers?.[it.id]?.checked === true,
-  ).length;
-  const adherencePct =
-    checklistItems.length > 0
-      ? Math.round((checkedCount / checklistItems.length) * 100)
-      : 0;
+  const reqAdherenceDisplayPct = evaluation.requiredAdherencePct;
+  const confluenceDisplayPct = evaluation.confluenceScorePct;
 
   /* ------------------------------------------------------------------ */
   /* Render                                                              */
@@ -2536,8 +2542,10 @@ export function TradeFormView() {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="closed">Closed</SelectItem>
+                  <SelectItem value="partial">Partial Exit</SelectItem>
                   <SelectItem value="open">Open (Active)</SelectItem>
                   <SelectItem value="planned">Planned (Pending)</SelectItem>
+                  <SelectItem value="cancelled">Cancelled</SelectItem>
                 </SelectContent>
               </Select>
             </div>
@@ -2561,6 +2569,32 @@ export function TradeFormView() {
                   ))}
                 </SelectContent>
               </Select>
+            </div>
+
+            {/* Explicit Trade Outcome */}
+            <div className="space-y-1.5 sm:col-span-2 lg:col-span-3">
+              <Label className="text-xs font-medium">Trade Outcome *</Label>
+              <TradeOutcomeSelector
+                value={form.outcome}
+                onChange={(val) => setField("outcome", val)}
+                lifecycle={form.status}
+                hasRealizedPnl={
+                  (form.status === "closed" || form.status === "partial") &&
+                  (quickMetrics?.metrics?.convertedNetPnlCents ?? quickMetrics?.metrics?.netPnlNativeCents) != null
+                }
+                realizedNetPnlCents={
+                  quickMetrics?.metrics?.convertedNetPnlCents ??
+                  quickMetrics?.metrics?.netPnlNativeCents ??
+                  null
+                }
+                economicsTrusted={
+                  quickMetrics?.previewStatus !== "unavailable" &&
+                  quickMetrics?.economicsStatus !== "estimated_default" &&
+                  quickMetrics?.economicsStatus !== "unresolved"
+                }
+                isPartialExit={form.status === "partial"}
+                compact
+              />
             </div>
 
             {/* Entry Price */}
@@ -2615,10 +2649,12 @@ export function TradeFormView() {
               />
             </div>
 
-            {/* If Closed: Exit Price */}
-            {form.status === "closed" && (
+            {/* If Closed or Partial: Exit Price */}
+            {(form.status === "closed" || form.status === "partial") && (
               <div className="space-y-1.5">
-                <Label className="text-xs font-medium">Exit Price *</Label>
+                <Label className="text-xs font-medium">
+                  {form.status === "partial" ? "Partial Exit Price *" : "Exit Price *"}
+                </Label>
                 <Input
                   type="number"
                   step="any"
@@ -2667,6 +2703,25 @@ export function TradeFormView() {
           </div>
 
           {renderTelegramPublishSection()}
+
+          {saveStatus === "error" && saveErrorMsg && (
+            <div className="rounded-md border border-rose-500/30 bg-rose-500/10 p-3 flex items-center justify-between gap-2 text-xs text-rose-600 dark:text-rose-400" role="alert">
+              <div className="flex items-center gap-2 min-w-0">
+                <AlertTriangle className="h-4 w-4 shrink-0" />
+                <span className="break-words">{saveErrorMsg}</span>
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={saving}
+                onClick={() => submit(false)}
+                className="shrink-0 h-7 text-xs border-rose-500/30"
+              >
+                Retry Save
+              </Button>
+            </div>
+          )}
 
           {/* Footer Actions */}
           <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-2">
@@ -2720,7 +2775,7 @@ export function TradeFormView() {
                 className="gap-1.5"
               >
                 {saving && <Loader2 className="h-4 w-4 animate-spin" />}
-                Save Trade
+                {saving ? "Saving..." : "Save Trade"}
               </Button>
             </div>
           </div>
@@ -2916,6 +2971,30 @@ export function TradeFormView() {
                     ))}
                   </SelectContent>
                 </Select>
+              </div>
+
+              <div className="space-y-2 sm:col-span-2">
+                <FieldLabel required>Trade Outcome</FieldLabel>
+                <TradeOutcomeSelector
+                  value={form.outcome}
+                  onChange={(val) => setField("outcome", val)}
+                  lifecycle={form.status}
+                  hasRealizedPnl={
+                    (form.status === "closed" || form.status === "partial") &&
+                    (quickMetrics?.metrics?.convertedNetPnlCents ?? quickMetrics?.metrics?.netPnlNativeCents) != null
+                  }
+                  realizedNetPnlCents={
+                    quickMetrics?.metrics?.convertedNetPnlCents ??
+                    quickMetrics?.metrics?.netPnlNativeCents ??
+                    null
+                  }
+                  economicsTrusted={
+                    quickMetrics?.previewStatus !== "unavailable" &&
+                    quickMetrics?.economicsStatus !== "estimated_default" &&
+                    quickMetrics?.economicsStatus !== "unresolved"
+                  }
+                  isPartialExit={form.status === "partial"}
+                />
               </div>
 
               <div className="space-y-2">
@@ -3910,36 +3989,61 @@ export function TradeFormView() {
 
             {checklistItems.length > 0 ? (
               <>
-                {/* Adherence summary */}
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between text-sm">
-                    <span className="text-muted-foreground">
-                      {checkedCount}/{checklistItems.length} Checked
-                    </span>
-                    <span className="font-medium tnum">{adherencePct}% Adherence</span>
-                  </div>
-                  <div className="h-2 rounded-full bg-muted overflow-hidden">
-                    <div
-                      className={cn(
-                        "h-full rounded-full transition-all",
-                        adherencePct >= 90
-                          ? "bg-profit"
-                          : adherencePct >= 75
-                            ? "bg-profit"
-                            : adherencePct >= 60
-                              ? "bg-warning"
-                              : adherencePct >= 40
-                                ? "bg-muted-foreground"
+                {/* Adherence & Confluence summary */}
+                <div className="space-y-2.5">
+                  <div className="grid sm:grid-cols-2 gap-3 text-sm">
+                    <div className="rounded-md border border-border bg-muted/20 p-2.5 space-y-1.5">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="text-muted-foreground font-medium">Required Rule Adherence</span>
+                        <span className="font-semibold tnum">
+                          {reqAdherenceDisplayPct != null ? `${reqAdherenceDisplayPct}%` : "N/A"}
+                        </span>
+                      </div>
+                      <div className="h-2 rounded-full bg-muted overflow-hidden">
+                        <div
+                          className={cn(
+                            "h-full rounded-full transition-all",
+                            (reqAdherenceDisplayPct ?? 100) >= 100
+                              ? "bg-profit"
+                              : (reqAdherenceDisplayPct ?? 0) >= 60
+                                ? "bg-warning"
                                 : "bg-loss",
-                      )}
-                      style={{ width: `${adherencePct}%` }}
-                    />
-                  </div>
-                  <div className="flex items-center justify-between text-xs text-muted-foreground">
-                    <span>
-                      Required: {evaluation.requiredCheckedCount}/{evaluation.requiredTotalCount} met
-                    </span>
-                    <span>× weight applies to score</span>
+                          )}
+                          style={{ width: `${reqAdherenceDisplayPct ?? 100}%` }}
+                        />
+                      </div>
+                      <div className="text-[11px] text-muted-foreground tnum">
+                        {evaluation.requiredCheckedCount}/{evaluation.requiredTotalCount} Required rules met
+                      </div>
+                    </div>
+
+                    <div className="rounded-md border border-border bg-muted/20 p-2.5 space-y-1.5">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="text-muted-foreground font-medium">Additional Confluence</span>
+                        <span className="font-semibold tnum">
+                          {confluenceDisplayPct != null ? `${confluenceDisplayPct}%` : "N/A"}
+                        </span>
+                      </div>
+                      <div className="h-2 rounded-full bg-muted overflow-hidden">
+                        <div
+                          className={cn(
+                            "h-full rounded-full transition-all",
+                            evaluation.confluenceBonusApplied ? "bg-primary" : "bg-muted-foreground/40",
+                          )}
+                          style={{ width: `${confluenceDisplayPct ?? 0}%` }}
+                        />
+                      </div>
+                      <div className="flex items-center justify-between text-[11px] text-muted-foreground tnum">
+                        <span>{evaluation.optionalCheckedCount}/{evaluation.optionalTotalCount} Confluence checked</span>
+                        <span>
+                          {evaluation.requiredItemsMissing && evaluation.optionalTotalCount > 0
+                            ? "Locked until all required pass"
+                            : evaluation.confluenceBonusApplied
+                              ? "Bonus active"
+                              : "Optional bonus"}
+                        </span>
+                      </div>
+                    </div>
                   </div>
                 </div>
 
@@ -3967,9 +4071,13 @@ export function TradeFormView() {
                         )}>
                           {item.text}
                         </span>
-                        {item.required && (
+                        {item.required ? (
                           <Badge variant="destructive" className="text-[10px] uppercase">
                             Required
+                          </Badge>
+                        ) : (
+                          <Badge variant="secondary" className="text-[10px] uppercase">
+                            Additional Confluence
                           </Badge>
                         )}
                         <span className="text-[10px] text-muted-foreground tnum">
@@ -3981,9 +4089,7 @@ export function TradeFormView() {
                 </div>
 
                 <p className="text-xs text-muted-foreground">
-                  Score = sum(weights of checked items) / sum(weights of all
-                  items). If any required item is unchecked, the grade is
-                  capped at C.
+                  Required rules govern mandatory adherence (100% when all required rules pass). Missing any required rule caps the Setup Grade at C; Additional Confluence provides bonus score once all required rules are satisfied.
                 </p>
               </>
             ) : (
@@ -4529,14 +4635,19 @@ export function TradeFormView() {
               </div>
 
               <div className="rounded-md border border-border p-4 bg-background">
-                <div className="text-xs text-muted-foreground mb-1">Adherence %</div>
+                <div className="text-xs text-muted-foreground mb-1">Required Adherence</div>
                 <div className="text-base font-medium tnum">
-                  {checklistItems.length > 0 ? `${adherencePct}%` : "—"}
+                  {checklistItems.length > 0
+                    ? reqAdherenceDisplayPct != null
+                      ? `${reqAdherenceDisplayPct}%`
+                      : "N/A"
+                    : "—"}
                 </div>
                 {checklistItems.length > 0 && (
                   <div className="text-[10px] text-muted-foreground mt-1">
-                    {checkedCount}/{checklistItems.length} checked ·{" "}
-                    <span className="font-medium">{evaluation.grade}</span>
+                    {evaluation.requiredCheckedCount}/{evaluation.requiredTotalCount} req ·{" "}
+                    Confluence {confluenceDisplayPct != null ? `${confluenceDisplayPct}%` : "N/A"} ·{" "}
+                    <span className="font-medium">Grade {evaluation.grade}</span>
                   </div>
                 )}
               </div>
@@ -4565,9 +4676,14 @@ export function TradeFormView() {
                     ? (strategyDetail?.name ?? "Selected strategy")
                     : "—"}
                 </div>
-                <Badge variant="outline" className="mt-1 capitalize">
-                  {form.status}
-                </Badge>
+                <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                  <Badge variant="outline" className="capitalize">
+                    {form.status}
+                  </Badge>
+                  <Badge variant="secondary" className="capitalize">
+                    {formatOutcomeLabel(form.outcome)}
+                  </Badge>
+                </div>
               </div>
             </div>
 
@@ -4694,6 +4810,25 @@ export function TradeFormView() {
         </TabsContent>
       </Tabs>
 
+      {saveStatus === "error" && saveErrorMsg && (
+        <div className="rounded-md border border-rose-500/30 bg-rose-500/10 p-3 flex items-center justify-between gap-2 text-xs text-rose-600 dark:text-rose-400" role="alert">
+          <div className="flex items-center gap-2 min-w-0">
+            <AlertTriangle className="h-4 w-4 shrink-0" />
+            <span className="break-words">{saveErrorMsg}</span>
+          </div>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={saving}
+            onClick={() => submit(false)}
+            className="shrink-0 h-7 text-xs border-rose-500/30"
+          >
+            Retry Save
+          </Button>
+        </div>
+      )}
+
       {/* Navigation bar */}
       <div className="sticky bottom-[calc(4rem+env(safe-area-inset-bottom))] md:bottom-0 left-0 right-0 z-30 flex gap-2 justify-between items-center bg-background/95 backdrop-blur p-3 border-t border-border md:rounded-md md:border shadow-lg md:shadow-none">
         <Button
@@ -4739,7 +4874,7 @@ export function TradeFormView() {
               className="bg-primary text-primary-foreground font-semibold text-xs sm:text-sm h-9 px-3"
             >
               {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin mr-1" /> : <Sparkles className="h-3.5 w-3.5 mr-1" />}
-              <span>Save Trade</span>
+              <span>{saving ? "Saving..." : "Save Trade"}</span>
             </Button>
           </div>
         )}

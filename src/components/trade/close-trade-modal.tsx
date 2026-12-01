@@ -24,6 +24,12 @@ import {
   optimisticUpdate,
   notifyOptimisticFailure,
 } from "@/lib/optimistic";
+import { TradeOutcomeSelector } from "@/components/trade/trade-outcome-selector";
+import {
+  checkOutcomeConflict,
+  inferOutcomeFromPnlCents,
+  type TradeOutcomeSelection,
+} from "@/lib/trade-outcome";
 
 interface CloseTradeModalProps {
   tradeId: string | null;
@@ -68,10 +74,13 @@ export function CloseTradeModal({ tradeId, onClose }: CloseTradeModalProps) {
   const [swap, setSwap] = useState("0");
   const [slippage, setSlippage] = useState("0");
   const [notes, setNotes] = useState("");
+  const [selectedOutcome, setSelectedOutcome] = useState<TradeOutcomeSelection>("win");
+  const [outcomeTouched, setOutcomeTouched] = useState(false);
 
   useEffect(() => {
     if (!tradeId) {
       setTrade(null);
+      setOutcomeTouched(false);
       return;
     }
     setLoading(true);
@@ -160,8 +169,32 @@ export function CloseTradeModal({ tradeId, onClose }: CloseTradeModalProps) {
     };
   }, [trade, exitPrice, exitQty, fees, commission, swap, slippage]);
 
+  // Keep inferred outcome synchronized with live exit preview unless user explicitly chose one
+  useEffect(() => {
+    if (!summary) return;
+    if (!summary.isFullClose) {
+      setSelectedOutcome("partial");
+      return;
+    }
+    if (!outcomeTouched) {
+      setSelectedOutcome(inferOutcomeFromPnlCents(summary.estimatedPnlCents));
+    }
+  }, [summary?.isFullClose, summary?.estimatedPnlCents, outcomeTouched]);
+
+  const outcomeConflict = useMemo(() => {
+    if (!summary) return { valid: true, error: null, warning: null };
+    return checkOutcomeConflict({
+      lifecycle: summary.isFullClose ? "closed" : "partial",
+      selectedOutcome,
+      hasRealizedPnl: Boolean(exitPrice && parseFloat(exitPrice) > 0),
+      realizedNetPnlCents: summary.estimatedPnlCents,
+      economicsTrusted: !summary.isUnverifiedEconomics,
+      isPartialExit: !summary.isFullClose,
+    });
+  }, [summary, selectedOutcome, exitPrice]);
+
   async function handleSubmit() {
-    if (!trade || !summary) return;
+    if (!trade || !summary || saving) return;
 
     // Validation
     if (!exitPrice || parseFloat(exitPrice) <= 0) {
@@ -176,8 +209,18 @@ export function CloseTradeModal({ tradeId, onClose }: CloseTradeModalProps) {
       toast.error("Quantity exceeds remaining position.");
       return;
     }
+    if (!outcomeConflict.valid && outcomeConflict.error) {
+      toast.error(outcomeConflict.error);
+      return;
+    }
 
     setSaving(true);
+    // Snapshot caches for rollback on rejection
+    const prevTrade = qc.getQueryData(["trade", trade.id]);
+    const prevTrades = qc.getQueriesData({ queryKey: ["trades"] });
+    const prevTradesLog = qc.getQueriesData({ queryKey: ["trades-log"] });
+    const prevRecentTrades = qc.getQueriesData({ queryKey: ["dashboard-recent-trades"] });
+
     try {
       // Build exit execution
       const exitTimestamp = new Date(`${exitDate}T${exitTime}:00`).toISOString();
@@ -202,6 +245,8 @@ export function CloseTradeModal({ tradeId, onClose }: CloseTradeModalProps) {
 
       const payload: Record<string, unknown> = {
         executions: allExecutions,
+        status: summary.isFullClose ? "closed" : "partial",
+        outcome: selectedOutcome,
         feesCents: toCents(fees || "0"),
         commissionCents: toCents(commission || "0"),
         swapCents: toCents(swap || "0"),
@@ -209,18 +254,13 @@ export function CloseTradeModal({ tradeId, onClose }: CloseTradeModalProps) {
         exitTime: exitTimestamp,
       };
 
-      // Snapshot caches for rollback
-      const prevTrade = qc.getQueryData(["trade", trade.id]);
-      const prevTrades = qc.getQueriesData({ queryKey: ["trades"] });
-      const prevTradesLog = qc.getQueriesData({ queryKey: ["trades-log"] });
-
-      // Optimistic trade update
+      // Optimistic preview update while API executes
       const optimisticPatch = {
-        status: summary.isFullClose ? "closed" : "open",
+        status: summary.isFullClose ? selectedOutcome : "partial",
         exitPriceAvg: String(summary.exitPrice),
         exitTime: exitTimestamp,
-        netPnlCents: summary.estimatedPnlCents,
-        actualR: String(summary.estimatedR),
+        netPnlCents: summary.isUnverifiedEconomics ? 0 : summary.estimatedPnlCents,
+        actualR: summary.isUnverifiedEconomics ? null : String(summary.estimatedR),
         executions: allExecutions,
         updatedAt: new Date().toISOString(),
       };
@@ -234,42 +274,57 @@ export function CloseTradeModal({ tradeId, onClose }: CloseTradeModalProps) {
       qc.setQueriesData({ queryKey: ["trades-log"] }, (old: any) =>
         optimisticUpdate(old, trade.id, optimisticPatch)
       );
+      qc.setQueriesData({ queryKey: ["dashboard-recent-trades"] }, (old: any) =>
+        optimisticUpdate(old, trade.id, optimisticPatch)
+      );
+
+      const res = await fetch(`/api/trades/${trade.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+
+      const updatedData = await res.json().catch(() => null);
+      if (!res.ok || !updatedData) {
+        throw new Error(updatedData?.error ?? "Failed to close trade.");
+      }
+
+      // Reconcile caches with authoritative server record immediately
+      qc.setQueryData(["trade", trade.id], updatedData);
+      qc.setQueriesData({ queryKey: ["trades"] }, (old: any) =>
+        optimisticUpdate(old, trade.id, updatedData)
+      );
+      qc.setQueriesData({ queryKey: ["trades-log"] }, (old: any) =>
+        optimisticUpdate(old, trade.id, updatedData)
+      );
+      qc.setQueriesData({ queryKey: ["dashboard-recent-trades"] }, (old: any) =>
+        optimisticUpdate(old, trade.id, updatedData)
+      );
 
       toast.success(summary.isFullClose ? "Trade closed." : "Partial exit recorded.");
       onClose();
 
-      try {
-        const res = await fetch(`/api/trades/${trade.id}`, {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload),
-        });
-
-        if (!res.ok) {
-          const data = await res.json().catch(() => null);
-          throw new Error(data?.error ?? "Failed to close trade.");
-        }
-
-        // Reconcile and refresh
-        qc.invalidateQueries({ queryKey: ["trades"] });
-        qc.invalidateQueries({ queryKey: ["trades-log"] });
-        qc.invalidateQueries({ queryKey: ["dashboard"] });
-        qc.invalidateQueries({ queryKey: ["analytics"] });
-        qc.invalidateQueries({ queryKey: ["calendar"] });
-        qc.invalidateQueries({ queryKey: ["prop-challenges"] });
-        qc.invalidateQueries({ queryKey: ["trade", trade.id] });
-      } catch (err: any) {
-        if (prevTrade) qc.setQueryData(["trade", trade.id], prevTrade);
-        if (prevTrades) {
-          for (const [k, v] of prevTrades) qc.setQueryData(k, v);
-        }
-        if (prevTradesLog) {
-          for (const [k, v] of prevTradesLog) qc.setQueryData(k, v);
-        }
-        notifyOptimisticFailure(err, "Failed to close trade.");
-      }
-    } catch {
-      toast.error("Network error while closing trade.");
+      // Refresh aggregates in background (active + keep-alive views)
+      Promise.all([
+        qc.invalidateQueries({ queryKey: ["trades"], refetchType: "all" }),
+        qc.invalidateQueries({ queryKey: ["trades-log"], refetchType: "all" }),
+        qc.invalidateQueries({ queryKey: ["dashboard"], refetchType: "all" }),
+        qc.invalidateQueries({ queryKey: ["dashboard-recent-trades"], refetchType: "all" }),
+        qc.invalidateQueries({ queryKey: ["analytics"], refetchType: "all" }),
+        qc.invalidateQueries({ queryKey: ["accounts"], refetchType: "all" }),
+        qc.invalidateQueries({ queryKey: ["strategies"], refetchType: "all" }),
+        qc.invalidateQueries({ queryKey: ["strategy"], refetchType: "all" }),
+        qc.invalidateQueries({ queryKey: ["calendar"], refetchType: "all" }),
+        qc.invalidateQueries({ queryKey: ["prop-challenges"], refetchType: "all" }),
+        qc.invalidateQueries({ queryKey: ["trade", trade.id], refetchType: "all" }),
+      ]).catch(() => {});
+    } catch (err: any) {
+      if (prevTrade) qc.setQueryData(["trade", trade.id], prevTrade);
+      for (const [k, v] of prevTrades) qc.setQueryData(k, v);
+      for (const [k, v] of prevTradesLog) qc.setQueryData(k, v);
+      for (const [k, v] of prevRecentTrades) qc.setQueryData(k, v);
+      notifyOptimisticFailure(err, "Failed to close trade.");
+    } finally {
       setSaving(false);
     }
   }
@@ -404,6 +459,28 @@ export function CloseTradeModal({ tradeId, onClose }: CloseTradeModalProps) {
                 </div>
               </div>
 
+              {/* Trade Outcome Selection */}
+              {summary && (
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-semibold">
+                    Trade Outcome <span className="font-normal text-muted-foreground">(confirmed against realized P&amp;L)</span>
+                  </Label>
+                  <TradeOutcomeSelector
+                    value={selectedOutcome}
+                    onChange={(val) => {
+                      setOutcomeTouched(true);
+                      setSelectedOutcome(val);
+                    }}
+                    lifecycle={summary.isFullClose ? "closed" : "partial"}
+                    hasRealizedPnl={Boolean(exitPrice && parseFloat(exitPrice) > 0)}
+                    realizedNetPnlCents={summary.estimatedPnlCents}
+                    economicsTrusted={!summary.isUnverifiedEconomics}
+                    isPartialExit={!summary.isFullClose}
+                    compact
+                  />
+                </div>
+              )}
+
               {/* Notes */}
               <div className="space-y-1">
                 <Label className="text-xs font-semibold">Exit Notes</Label>
@@ -454,9 +531,9 @@ export function CloseTradeModal({ tradeId, onClose }: CloseTradeModalProps) {
                     </div>
                   )}
                   <div className="flex justify-between col-span-2">
-                    <span className="text-muted-foreground">Final Status:</span>
+                    <span className="text-muted-foreground">Final Lifecycle:</span>
                     <Badge variant="outline" className={cn("text-[10px]", summary.isFullClose ? "text-profit" : "text-warning")}>
-                      {summary.isFullClose ? "CLOSED" : "PARTIAL (still open)"}
+                      {summary.isFullClose ? "CLOSED" : "PARTIAL (remaining open)"}
                     </Badge>
                   </div>
                 </div>
@@ -470,7 +547,7 @@ export function CloseTradeModal({ tradeId, onClose }: CloseTradeModalProps) {
           <Button variant="ghost" size="sm" onClick={onClose} disabled={saving}>
             Cancel
           </Button>
-          <Button size="sm" onClick={handleSubmit} disabled={saving || loading || !trade}>
+          <Button size="sm" onClick={handleSubmit} disabled={saving || loading || !trade || !outcomeConflict.valid}>
             {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
             {summary?.isFullClose ? "Close Trade" : "Record Partial Exit"}
           </Button>

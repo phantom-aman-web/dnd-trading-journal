@@ -5,6 +5,9 @@ import { ok, toApiError } from "@/lib/api";
 import { audit } from "@/lib/audit";
 import { isSyntheticSampleTrade } from "@/lib/prop-firm-engine";
 import { hasUnverifiedEconomics, parseTradeProvenance } from "@/lib/instrument-bridge";
+import { getTradeDisplayLifecycleAndOutcome } from "@/lib/trade-outcome";
+import { evaluateTradeAdherence } from "@/lib/checklist-adherence";
+import { extractChecklist } from "@/lib/checklist-evaluation";
 
 /**
  * Export user data as CSV or JSON (spec section 88).
@@ -21,12 +24,21 @@ export async function GET(req: NextRequest) {
     const trades = await db.trade.findMany({
       where: { userId: user.id, isArchived: false },
       orderBy: { entryTime: "desc" },
-      include: { executions: true },
+      include: {
+        executions: true,
+        checklistEvaluations: {
+          orderBy: { evaluatedAt: "desc" },
+          take: 1,
+        },
+        strategyVersion: {
+          select: { rulesJson: true },
+        },
+      },
     });
     if (format === "csv") {
       const headers = [
-        "id","entryTime","exitTime","instrument","direction","session","status",
-        "setupGrade","entryPrice","exitPrice","stop","target","qty",
+        "id","entryTime","exitTime","instrument","direction","session","lifecycle","outcome","status",
+        "setupGrade","requiredAdherencePct","confluenceScorePct","entryPrice","exitPrice","stop","target","qty",
         "netPnlCents","actualR","feesCents","commissionCents","swapCents",
         "economicsStatus","isUnverifiedEconomics","isDemoSample",
       ];
@@ -34,6 +46,11 @@ export async function GET(req: NextRequest) {
       for (const t of trades) {
         const prov = parseTradeProvenance(t);
         const unverified = hasUnverifiedEconomics(t);
+        const displayStatus = getTradeDisplayLifecycleAndOutcome(t);
+        const adh = evaluateTradeAdherence(
+          extractChecklist(t.strategyVersion?.rulesJson),
+          t.checklistEvaluations?.[0]?.rawAnswersJson,
+        );
         lines.push([
           t.id,
           t.entryTime?.toISOString() ?? "",
@@ -41,8 +58,12 @@ export async function GET(req: NextRequest) {
           t.instrumentSymbol,
           t.direction,
           t.session ?? "",
+          displayStatus.lifecycleKey,
+          displayStatus.outcomeKey,
           t.status,
           t.setupGrade ?? "",
+          adh.requiredAdherencePct ?? "",
+          adh.confluenceScorePct ?? "",
           t.entryPriceAvg ?? "",
           t.exitPriceAvg ?? "",
           t.plannedStopPrice ?? "",
@@ -71,8 +92,17 @@ export async function GET(req: NextRequest) {
     const enrichedTrades = trades.map((t) => {
       const prov = parseTradeProvenance(t);
       const unverified = hasUnverifiedEconomics(t);
+      const displayStatus = getTradeDisplayLifecycleAndOutcome(t);
+      const adh = evaluateTradeAdherence(
+        extractChecklist(t.strategyVersion?.rulesJson),
+        t.checklistEvaluations?.[0]?.rawAnswersJson,
+      );
       return {
         ...t,
+        lifecycle: displayStatus.lifecycleKey,
+        outcome: displayStatus.outcomeKey,
+        requiredAdherencePct: adh.requiredAdherencePct,
+        confluenceScorePct: adh.confluenceScorePct,
         economicsStatus: prov.economics?.economicsStatus ?? null,
         brokerPnlResolutionStatus: prov.brokerPnl?.resolutionStatus ?? null,
         isUnverifiedEconomics: unverified,

@@ -231,7 +231,20 @@ describe("Phase 2 Task 2: Strategy Versioning & Conditional Custom Fields", () =
     expect(evaluation.requiredCheckedCount).toBe(2);
     expect(evaluation.requiredTotalCount).toBe(2);
     expect(evaluation.requiredItemsMissing).toBe(false);
-    expect(evaluation.grade).toBe("A+");
+    expect(evaluation.requiredAdherencePct).toBe(100);
+    expect(evaluation.confluenceScorePct).toBe(0);
+    // Missing optional confluence never fails required adherence; earns A without optional bonus
+    expect(evaluation.grade).toBe("A");
+
+    // Adding the optional confluence unlocks the A+ bonus
+    const fullEval = evaluateChecklist(
+      checklist,
+      { ...answers, r3: { checked: true } },
+      null,
+    );
+    expect(fullEval.requiredAdherencePct).toBe(100);
+    expect(fullEval.confluenceScorePct).toBe(100);
+    expect(fullEval.grade).toBe("A+");
   });
 });
 

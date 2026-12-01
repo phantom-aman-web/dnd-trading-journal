@@ -9,7 +9,6 @@ import {
   resolveQuoteToAccountConversion,
   shouldTrustEconomicsForFinalizedMetrics,
   buildTradeProvenanceRecord,
-  derivePersistedTradeStatus,
 } from "@/lib/instrument-bridge";
 import { resolveInstrumentForServer } from "@/lib/instrument-resolver";
 import {
@@ -29,6 +28,11 @@ import {
   type TradeSaveTelegramResult,
 } from "@/lib/telegram/delivery-engine";
 import { triggerChallengeRuleAlertsForAccount } from "@/lib/prop-simulator-engine";
+import {
+  resolveTradeStatusAndOutcome,
+  parseStoredOutcomeSelection,
+  type OutcomeSelectionMetadata,
+} from "@/lib/trade-outcome";
 
 export async function GET(_req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   let user;
@@ -154,7 +158,9 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
     body.commissionCents !== undefined ||
     body.swapCents !== undefined ||
     body.slippageCents !== undefined ||
-    body.direction !== undefined;
+    body.direction !== undefined ||
+    body.outcome !== undefined ||
+    body.status !== undefined;
 
   if (hasFinancialChange) {
     // Replace the executions ledger if new executions were provided.
@@ -238,6 +244,39 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
       pointValueCents: instrumentEconomics.pointValueCents,
       fxResolution,
     });
+
+    const isCancelled = (body.status ?? trade.status) === "cancelled";
+    const recomputedNetPnlCents = !isCancelled && economicsTrusted ? (engineResult.convertedNetPnlCents ?? 0) : 0;
+
+    // Validate outcome selection against lifecycle & authoritative realized P&L
+    const existingOutcome = parseStoredOutcomeSelection(
+      typeof allowed.setupJson === "string" ? allowed.setupJson : trade.setupJson,
+    );
+    const requestedOutcome =
+      "outcome" in body
+        ? body.outcome
+        : hasExitInFills
+          ? undefined
+          : existingOutcome;
+    const outcomeResolution = resolveTradeStatusAndOutcome({
+      requestedStatus: body.status ?? trade.status,
+      requestedOutcome,
+      hasExitFill: hasExitInFills,
+      engineStatus: engineResult.status,
+      engineOutcome: engineResult.outcome,
+      netPnlCents: recomputedNetPnlCents,
+      economicsTrusted,
+      isDraft: body.isDraft ?? trade.isDraft,
+    });
+    if (!outcomeResolution.ok) {
+      return bad(outcomeResolution.error ?? "Selected trade outcome conflicts with lifecycle or realized P&L.");
+    }
+    const outcomeSelectionMeta: OutcomeSelectionMetadata = {
+      selectedOutcome: outcomeResolution.selectedOutcome,
+      source: "outcome" in body ? "user" : "auto",
+      recordedAt: new Date().toISOString(),
+    };
+
     let existingSetupObj: Record<string, unknown> = {};
     try {
       const rawSetup = typeof allowed.setupJson === "string" ? allowed.setupJson : trade.setupJson;
@@ -246,13 +285,13 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
     allowed.setupJson = JSON.stringify({
       ...existingSetupObj,
       _economicsProvenance: economicsProvenance,
+      _outcomeSelection: outcomeSelectionMeta,
     });
 
-    const isCancelled = (body.status ?? trade.status) === "cancelled";
     allowed.entryPriceAvg = engineResult.entryPriceAvg;
     allowed.exitPriceAvg = engineResult.exitPriceAvg;
     allowed.grossPnlCents = !isCancelled && economicsTrusted ? (engineResult.convertedGrossPnlCents ?? 0) : 0;
-    allowed.netPnlCents = !isCancelled && economicsTrusted ? (engineResult.convertedNetPnlCents ?? 0) : 0;
+    allowed.netPnlCents = recomputedNetPnlCents;
     allowed.actualR = !isCancelled && economicsTrusted ? engineResult.actualR : null;
     allowed.plannedRiskAmountCents = !isCancelled && economicsTrusted
       ? (engineResult.convertedRiskAmountCents ?? engineResult.plannedRiskAmountCents)
@@ -261,28 +300,7 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
     if (engineResult.entryQuantity && engineResult.entryQuantity !== "0") {
       allowed.positionSize = engineResult.entryQuantity;
     }
-    if (isCancelled) {
-      allowed.status = "cancelled";
-    } else if (hasExecutions) {
-      const hasExit = body.executions.some((e: any) => e.kind === "exit");
-      if (hasExit) {
-        allowed.status = derivePersistedTradeStatus({
-          requestedStatus: body.status,
-          engineStatus: engineResult.status,
-          engineOutcome: engineResult.outcome,
-          economicsTrusted,
-        });
-      } else {
-        allowed.status = body.status ?? trade.status;
-      }
-    } else if (fills.some((f) => f.kind === "exit")) {
-      allowed.status = derivePersistedTradeStatus({
-        requestedStatus: body.status,
-        engineStatus: engineResult.status,
-        engineOutcome: engineResult.outcome,
-        economicsTrusted,
-      });
-    }
+    allowed.status = outcomeResolution.persistedStatus;
   }
 
   // ── CHECKLIST ANTI-CHEAT (Fix #1) ────────────────────────────────
@@ -420,13 +438,33 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
       include: {
         executions: { orderBy: { seq: "asc" } },
         targets: { orderBy: { createdAt: "asc" } },
+        account: true,
+        instrument: true,
+        strategy: { include: { versions: { orderBy: { effectiveDate: "desc" } } } },
+        strategyVersion: true,
+        checklistVersion: { include: { checklist: true } },
+        checklistEvaluations: {
+          include: {
+            checklistVersion: { include: { checklist: true } },
+            strategyVersion: true,
+          },
+          orderBy: { evaluatedAt: "desc" },
+        },
+        media: { include: { annotations: true }, orderBy: { createdAt: "asc" } },
       },
     });
+    const updatedWithUrls = {
+      ...updated,
+      media: await Promise.all(
+        updated.media.map(async (m) => ({ ...m, url: await buildSignedUrl(m.storedPath) })),
+      ),
+    };
     await audit("trade.updated", "trade", id);
     invalidateCache(`dashboard:${user.id}`);
     invalidateCache(`analytics:${user.id}`);
     invalidateCache(`trades:${user.id}`);
     invalidateCache(`accounts:${user.id}`);
+    invalidateCache(`strategies:${user.id}`);
     invalidateCache(`trade:${user.id}:${id}`);
 
     // Attach any newly attached media before Telegram event hooks
@@ -475,7 +513,7 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
       triggerChallengeRuleAlertsForAccount(user.id, targetAccountId).catch(() => {});
     }
 
-    return ok(telegramStatus ? { ...updated, telegramStatus } : updated);
+    return ok(telegramStatus ? { ...updatedWithUrls, telegramStatus } : updatedWithUrls);
   } catch (err: any) {
     if (err?.code === "P2003") {
       return bad("Invalid reference: one of the provided IDs (strategy, instrument, etc.) does not exist.");

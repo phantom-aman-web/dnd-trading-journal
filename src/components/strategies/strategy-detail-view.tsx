@@ -244,7 +244,7 @@ export function StrategyDetailView({ strategyId, onBack }: StrategyDetailViewPro
                   <ListChecks className="h-4 w-4 text-primary" /> Active Rules Checklist (v{latestVersion?.versionLabel ?? "1.0"})
                 </h3>
                 <Badge variant="outline" className="text-xs">
-                  {activeChecklist.filter((r) => r.required).length} Required
+                  {activeChecklist.filter((r) => r.required).length} Required · {activeChecklist.filter((r) => !r.required).length} Confluence
                 </Badge>
               </div>
 
@@ -260,11 +260,15 @@ export function StrategyDetailView({ strategyId, onBack }: StrategyDetailViewPro
                       className="p-3 rounded-lg border border-border bg-muted/20 flex items-start justify-between gap-3 text-xs"
                     >
                       <div className="space-y-0.5">
-                        <div className="font-medium text-foreground flex items-center gap-2">
+                        <div className="font-medium text-foreground flex items-center gap-2 flex-wrap">
                           <span>{rule.title}</span>
-                          {rule.required && (
+                          {rule.required ? (
                             <Badge variant="outline" className="text-[10px] bg-background text-amber-600 dark:text-amber-400 border-amber-500/30">
-                              Required
+                              Required Rule
+                            </Badge>
+                          ) : (
+                            <Badge variant="secondary" className="text-[10px]">
+                              Additional Confluence
                             </Badge>
                           )}
                         </div>
@@ -425,12 +429,17 @@ export function StrategyDetailView({ strategyId, onBack }: StrategyDetailViewPro
 
             {/* Checklist Adherence */}
             <div className="p-3.5 bg-card rounded-xl border border-border shadow-sm space-y-1">
-              <div className="text-muted-foreground font-medium">Checklist Adherence</div>
+              <div className="text-muted-foreground font-medium">Required Adherence</div>
               <div className="text-2xl font-bold text-foreground">
-                {strategy.checklistAdherencePct !== null ? `${strategy.checklistAdherencePct}%` : "—"}
+                {strategy.checklistAdherencePct !== null && strategy.checklistAdherencePct !== undefined
+                  ? `${strategy.checklistAdherencePct}%`
+                  : "—"}
               </div>
               <div className="text-[11px] text-muted-foreground">
-                Plan execution compliance
+                Confluence:{" "}
+                {strategy.checklistConfluencePct !== null && strategy.checklistConfluencePct !== undefined
+                  ? `${strategy.checklistConfluencePct}%`
+                  : "N/A"}
               </div>
             </div>
           </div>

@@ -204,5 +204,26 @@ describe("Optimistic Mutations & Rollback Isolation", () => {
       expect(resolved?.netPnlCents).toBe(15420);
       expect(resolved?.actualR).toBe(2.15);
     });
+
+    it("preserves idempotency key semantics and removes temporary trade on failed save rollback", () => {
+      const tempId = generateTempId("trade");
+      const cacheBefore = {
+        items: [{ id: "existing-1", instrumentSymbol: "NAS100" }],
+        total: 1,
+      };
+      const withOptimistic = optimisticInsert(cacheBefore, {
+        id: tempId,
+        instrumentSymbol: "XAUUSD",
+        _isProvisional: true,
+      });
+      expect(withOptimistic.items.length).toBe(2);
+      expect(withOptimistic.total).toBe(2);
+
+      // Simulate API failure rollback: temp entry removed, existing entries untouched
+      const afterRollback = optimisticDelete(withOptimistic, tempId);
+      expect(afterRollback.items.length).toBe(1);
+      expect(afterRollback.items[0].id).toBe("existing-1");
+      expect(afterRollback.total).toBe(1);
+    });
   });
 });

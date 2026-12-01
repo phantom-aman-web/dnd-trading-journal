@@ -3,25 +3,9 @@ import { db } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { ok, bad, notFound, toApiError, parseJson } from "@/lib/api";
 import { audit } from "@/lib/audit";
-import { computeAggregateMetrics, type TradeMetricRow, type TradeOutcome } from "@/lib/financial-engine";
+import { computeAggregateMetrics, normalizeTradeOutcome, type TradeMetricRow, type TradeOutcome } from "@/lib/financial-engine";
 import { isSyntheticSampleTrade } from "@/lib/prop-firm-engine";
-
-function computeAdherencePct(planAdherenceJson: string | null | undefined): number | null {
-  if (!planAdherenceJson) return null;
-  try {
-    const pa = JSON.parse(planAdherenceJson);
-    if (pa && typeof pa.adherencePct === "number") return Math.round(pa.adherencePct);
-    if (pa && typeof pa.followedPlan === "boolean") return pa.followedPlan ? 100 : 0;
-    const rc = pa?.ruleCompliance;
-    if (!rc || typeof rc !== "object") return null;
-    const values = Object.values(rc);
-    if (values.length === 0) return null;
-    const truthy = values.filter((v) => v === true).length;
-    return Math.round((truthy / values.length) * 100);
-  } catch {
-    return null;
-  }
-}
+import { computeChecklistAdherence, type TradeChecklistRecord } from "@/lib/checklist-adherence";
 
 function mapToTradeMetricRow(t: any): TradeMetricRow {
   let outcome: TradeOutcome = "open";
@@ -73,6 +57,15 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
       ],
       isArchived: false,
     },
+    include: {
+      checklistEvaluations: {
+        orderBy: { evaluatedAt: "desc" },
+        take: 1,
+      },
+      strategyVersion: {
+        select: { id: true, versionLabel: true, rulesJson: true },
+      },
+    },
     orderBy: { entryTime: "asc" },
   });
   const trades = rawTrades.filter((t) => !isSyntheticSampleTrade(t));
@@ -116,24 +109,38 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
     avgHoldMinutes = Math.round(totalMin / closedWithDur.length);
   }
 
-  // Checklist adherence
-  const adherenceScores = trades
-    .map((t) => computeAdherencePct(t.planAdherenceJson))
-    .filter((s): s is number => s !== null);
-  const avgAdherencePct = adherenceScores.length > 0
-    ? Math.round(adherenceScores.reduce((a, b) => a + b, 0) / adherenceScores.length)
-    : null;
+  // Canonical checklist adherence (Required Rules vs Additional Confluence)
+  const versionMap = new Map<string, { label: string; rulesJson: string }>();
+  for (const v of strat.versions) {
+    versionMap.set(v.id, { label: v.versionLabel, rulesJson: v.rulesJson });
+  }
+  const strategyMetaMap = new Map([
+    [strat.id, { name: strat.name, versions: versionMap }],
+  ]);
+
+  const tradeChecklistRecords: TradeChecklistRecord[] = trades.map((t) => ({
+    id: t.id,
+    strategyId: t.strategyId ?? strat.id,
+    strategyName: strat.name,
+    strategyVersionId: t.strategyVersionId,
+    strategyVersionLabel: t.strategyVersion?.versionLabel ?? null,
+    rulesJson: t.strategyVersion?.rulesJson ?? null,
+    rawAnswersJson: t.checklistEvaluations?.[0]?.rawAnswersJson ?? null,
+    outcome: normalizeTradeOutcome(t).outcome,
+    netPnlCents: t.netPnlCents,
+    actualR: t.actualR,
+  }));
+
+  const adherenceSummary = computeChecklistAdherence(tradeChecklistRecords, strategyMetaMap);
+  const stratAdherence = adherenceSummary.strategies.find((s) => s.strategyId === strat.id);
+  const avgAdherencePct = adherenceSummary.overallAdherencePct;
+  const avgConfluencePct = adherenceSummary.overallConfluencePct;
 
   // Performance per version using authoritative financial engine
   const versionPerf = strat.versions.map((v) => {
     const vTrades = trades.filter((t) => t.strategyVersionId === v.id);
     const m = computeAggregateMetrics(vTrades.map(mapToTradeMetricRow), null);
-    const vAdherence = vTrades
-      .map((t) => computeAdherencePct(t.planAdherenceJson))
-      .filter((s): s is number => s !== null);
-    const vAvgAdh = vAdherence.length > 0
-      ? Math.round(vAdherence.reduce((a, b) => a + b, 0) / vAdherence.length)
-      : null;
+    const vAdherence = stratAdherence?.versions.find((ver) => ver.versionId === v.id);
 
     return {
       versionId: v.id,
@@ -155,7 +162,8 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
       expectancyCents: m.expectancyCents,
       avgR: m.avgR,
       totalR: m.totalR,
-      checklistAdherencePct: vAvgAdh,
+      checklistAdherencePct: vAdherence?.adherencePct ?? null,
+      checklistConfluencePct: vAdherence?.confluencePct ?? null,
       isLowSample: vTrades.length < 20,
     };
   });
@@ -171,6 +179,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
     byInstrument,
     avgHoldMinutes,
     checklistAdherencePct: avgAdherencePct,
+    checklistConfluencePct: avgConfluencePct,
     versionPerformance: versionPerf,
   });
 }

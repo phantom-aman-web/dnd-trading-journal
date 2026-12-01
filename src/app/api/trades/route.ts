@@ -26,6 +26,11 @@ import { audit } from "@/lib/audit";
 import { persistAndQueueTradeTelegramPost, type TradeSaveTelegramResult } from "@/lib/telegram/delivery-engine";
 import { triggerChallengeRuleAlertsForAccount } from "@/lib/prop-simulator-engine";
 import {
+  resolveTradeStatusAndOutcome,
+  type OutcomeSelectionMetadata,
+} from "@/lib/trade-outcome";
+import { buildSignedUrl } from "@/lib/storage";
+import {
   computeTradePayloadHash,
   claimIdempotencyKey,
   finalizeIdempotencyKey,
@@ -89,6 +94,7 @@ const TradeCreateSchema = z.object({
   ruleCompliance: z.record(z.string(), z.any()).optional().nullable(),
   behaviorFlags: z.array(z.string()).default([]),
   status: z.string().default("open"),
+  outcome: z.enum(["pending", "win", "loss", "breakeven", "partial"]).optional().nullable(),
   isDraft: z.boolean().default(false),
   partialExits: z.array(PartialExitSchema).default([]),
   mediaIds: z.array(z.string()).default([]),
@@ -104,7 +110,7 @@ const ListQuerySchema = z.object({
   strategyId: z.string().optional(),
   session: z.string().optional(),
   status: z.string().optional(),
-  outcome: z.enum(["all", "win", "loss", "breakeven", "open"]).optional(),
+  outcome: z.enum(["all", "win", "loss", "breakeven", "partial", "pending", "open"]).optional(),
   direction: z.enum(["long", "short"]).optional(),
   setupGrade: z.string().optional(),
   tag: z.string().optional(),
@@ -195,17 +201,20 @@ export async function GET(req: NextRequest) {
   if (q.outcome && q.outcome !== "all") {
     if (q.outcome === "win") {
       where.netPnlCents = { gt: 0 };
-      where.status = { notIn: ["open", "planned"] };
+      where.status = { notIn: ["open", "planned", "partial", "partial_win", "partial_loss", "partial_breakeven", "cancelled"] };
       where.isDraft = false;
     } else if (q.outcome === "loss") {
       where.netPnlCents = { lt: 0 };
-      where.status = { notIn: ["open", "planned"] };
+      where.status = { notIn: ["open", "planned", "partial", "partial_win", "partial_loss", "partial_breakeven", "cancelled"] };
       where.isDraft = false;
     } else if (q.outcome === "breakeven") {
       where.netPnlCents = 0;
-      where.status = { notIn: ["open", "planned"] };
+      where.status = { notIn: ["open", "planned", "partial", "partial_win", "partial_loss", "partial_breakeven", "cancelled"] };
       where.isDraft = false;
-    } else if (q.outcome === "open") {
+    } else if (q.outcome === "partial") {
+      where.status = { in: ["partial", "partial_win", "partial_loss", "partial_breakeven"] };
+      where.isDraft = false;
+    } else if (q.outcome === "open" || q.outcome === "pending") {
       where.OR = [
         ...(where.OR || []),
         { status: "open" },
@@ -472,6 +481,28 @@ export async function POST(req: NextRequest) {
     }),
   };
 
+  const outcomeResolution = resolveTradeStatusAndOutcome({
+    requestedStatus: data.status,
+    requestedOutcome: data.outcome ?? null,
+    hasExitFill,
+    engineStatus: engineResult.status,
+    engineOutcome: engineResult.outcome,
+    netPnlCents: calc.netPnlCents,
+    economicsTrusted,
+    isDraft: data.isDraft,
+  });
+  if (!outcomeResolution.ok) {
+    if (claimedIdempotencyKey) {
+      await releaseIdempotencyKey(user.id, claimedIdempotencyKey);
+    }
+    return bad(outcomeResolution.error ?? "Selected trade outcome conflicts with lifecycle or realized P&L.");
+  }
+  const outcomeSelectionMeta: OutcomeSelectionMetadata = {
+    selectedOutcome: outcomeResolution.selectedOutcome,
+    source: data.outcome ? "user" : "auto",
+    recordedAt: new Date().toISOString(),
+  };
+
   // ── CHECKLIST ANTI-CHEAT (Fix #1) ────────────────────────────────
   // The SERVER is the authoritative source for checklist score/grade.
   // The client may send setupGrade/setupScore as a preview, but the server
@@ -593,15 +624,8 @@ export async function POST(req: NextRequest) {
         instrumentSymbol: data.instrumentSymbol,
         market: data.market ?? instrument.market ?? null,
         direction: data.direction,
-        // Derive status from P&L when executions are present (win/loss/breakeven),
-        // otherwise use the user-supplied status (open/planned/draft).
-        status: data.isDraft ? "open" : (
-          // BUG-CALC-2 fix: only derive status from calc when a real EXIT
-          // execution exists. Without exits, calc.status is always "open"
-          // (because exitQty=0 → deriveStatus returns "open"), which would
-          // silently override the user's explicit "closed" selection.
-          data.executions.some((e) => e.kind === "exit") ? calc.status : data.status
-        ),
+        // Persist validated status & outcome combination (lifecycle vs outcome never fabricated)
+        status: outcomeResolution.persistedStatus,
         session: data.session,
         newsEvent: data.newsEvent ?? "none",
         strategyId: data.strategyId,
@@ -636,6 +660,7 @@ export async function POST(req: NextRequest) {
           ...(data.setup || {}),
           ...(idempotencyKey ? { _idempotencyKey: idempotencyKey } : {}),
           _economicsProvenance: economicsProvenance,
+          _outcomeSelection: outcomeSelectionMeta,
           ...(activeSv ? {
             strategySnapshot: {
               versionId: activeSv.id,
@@ -725,6 +750,8 @@ export async function POST(req: NextRequest) {
   invalidateCache(`analytics:${user.id}`);
   invalidateCache(`trades:${user.id}`);
   invalidateCache(`accounts:${user.id}`);
+  invalidateCache(`strategies:${user.id}`);
+  invalidateCache(`trade:${user.id}:`);
 
   // Attach all uploaded media directly to trade before Telegram queueing
   if (Array.isArray(body.mediaIds) && body.mediaIds.length > 0) {
@@ -770,6 +797,36 @@ export async function POST(req: NextRequest) {
   // Non-fatal: triggers evaluation of linked prop challenge rules on new trades.
   if (trade.accountId) {
     triggerChallengeRuleAlertsForAccount(user.id, trade.accountId).catch(() => {});
+  }
+
+  // Return authoritative enriched trade record so client caches (Trades Log,
+  // Trade Detail, Dashboard Recent Trades) render 100% completely immediately.
+  const enrichedTrade = await db.trade.findFirst({
+    where: { id: trade.id, userId: user.id },
+    include: {
+      executions: { orderBy: { seq: "asc" } },
+      targets: { orderBy: { createdAt: "asc" } },
+      account: true,
+      instrument: true,
+      strategy: { include: { versions: { orderBy: { effectiveDate: "desc" } } } },
+      strategyVersion: true,
+      checklistVersion: { include: { checklist: true } },
+      checklistEvaluations: {
+        include: {
+          checklistVersion: { include: { checklist: true } },
+          strategyVersion: true,
+        },
+        orderBy: { evaluatedAt: "desc" },
+      },
+      media: { include: { annotations: true }, orderBy: { createdAt: "asc" } },
+    },
+  });
+
+  if (enrichedTrade) {
+    const mediaWithUrls = await Promise.all(
+      enrichedTrade.media.map(async (m) => ({ ...m, url: await buildSignedUrl(m.storedPath) })),
+    );
+    return ok({ ...enrichedTrade, media: mediaWithUrls, telegramStatus });
   }
 
   return ok({ ...trade, telegramStatus });

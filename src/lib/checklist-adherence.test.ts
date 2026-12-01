@@ -4,7 +4,7 @@ import {
   evaluateTradeAdherence,
   type TradeChecklistRecord,
 } from "./checklist-adherence";
-import { ChecklistItem } from "./checklist-evaluation";
+import { ChecklistItem, evaluateChecklist } from "./checklist-evaluation";
 
 describe("Checklist Adherence Engine (Decoupled from Win Rate)", () => {
   const sampleItems: ChecklistItem[] = [
@@ -207,5 +207,170 @@ describe("Checklist Adherence Engine (Decoupled from Win Rate)", () => {
     const v2 = strat.versions.find((v) => v.versionLabel === "2.0");
     expect(v1?.adherencePct).toBe(100);
     expect(v2?.adherencePct).toBe(66.7);
+  });
+
+  describe("Required Rules vs Additional Confluence Scoring Matrix", () => {
+    const fourReqTwoConf: ChecklistItem[] = [
+      { id: "req1", text: "Req 1", required: true, weight: 1, evidenceRequired: false },
+      { id: "req2", text: "Req 2", required: true, weight: 1, evidenceRequired: false },
+      { id: "req3", text: "Req 3", required: true, weight: 1, evidenceRequired: false },
+      { id: "req4", text: "Req 4", required: true, weight: 1, evidenceRequired: false },
+      { id: "conf1", text: "Conf 1", required: false, weight: 1, evidenceRequired: false },
+      { id: "conf2", text: "Conf 2", required: false, weight: 1, evidenceRequired: false },
+    ];
+
+    it("4/4 required + 0/2 confluence -> 100% Required Adherence, 0% Confluence, Grade A (never penalized)", () => {
+      const res = evaluateChecklist(fourReqTwoConf, {
+        req1: { checked: true },
+        req2: { checked: true },
+        req3: { checked: true },
+        req4: { checked: true },
+        conf1: { checked: false },
+        conf2: { checked: false },
+      });
+      expect(res.requiredAdherencePct).toBe(100);
+      expect(res.confluenceScorePct).toBe(0);
+      expect(res.requiredItemsMissing).toBe(false);
+      expect(res.confluenceBonusApplied).toBe(0);
+      expect(res.score).toBeCloseTo(0.78, 4);
+      expect(res.grade).toBe("A");
+    });
+
+    it("4/4 required + 1/2 confluence -> 100% Required Adherence, 50% Confluence, Grade A with partial bonus", () => {
+      const res = evaluateChecklist(fourReqTwoConf, {
+        req1: { checked: true },
+        req2: { checked: true },
+        req3: { checked: true },
+        req4: { checked: true },
+        conf1: { checked: true },
+        conf2: { checked: false },
+      });
+      expect(res.requiredAdherencePct).toBe(100);
+      expect(res.confluenceScorePct).toBe(50);
+      expect(res.score).toBeCloseTo(0.89, 4);
+      expect(res.grade).toBe("A");
+    });
+
+    it("4/4 required + 2/2 confluence -> 100% Required Adherence, 100% Confluence, Grade A+", () => {
+      const res = evaluateChecklist(fourReqTwoConf, {
+        req1: { checked: true },
+        req2: { checked: true },
+        req3: { checked: true },
+        req4: { checked: true },
+        conf1: { checked: true },
+        conf2: { checked: true },
+      });
+      expect(res.requiredAdherencePct).toBe(100);
+      expect(res.confluenceScorePct).toBe(100);
+      expect(res.score).toBe(1);
+      expect(res.grade).toBe("A+");
+    });
+
+    it("3/4 required + 2/2 confluence -> 75% Required Adherence, bonus locked, capped at C", () => {
+      const res = evaluateChecklist(fourReqTwoConf, {
+        req1: { checked: true },
+        req2: { checked: true },
+        req3: { checked: true },
+        req4: { checked: false },
+        conf1: { checked: true },
+        conf2: { checked: true },
+      });
+      expect(res.requiredAdherencePct).toBe(75);
+      expect(res.confluenceScorePct).toBe(100);
+      expect(res.requiredItemsMissing).toBe(true);
+      expect(res.confluenceBonusApplied).toBe(0);
+      expect(res.grade).toBe("C");
+    });
+
+    it("2/4 required + 2/2 confluence -> 50% Required Adherence, capped at C (never compensated)", () => {
+      const res = evaluateChecklist(fourReqTwoConf, {
+        req1: { checked: true },
+        req2: { checked: true },
+        req3: { checked: false },
+        req4: { checked: false },
+        conf1: { checked: true },
+        conf2: { checked: true },
+      });
+      expect(res.requiredAdherencePct).toBe(50);
+      expect(res.confluenceScorePct).toBe(100);
+      expect(res.confluenceBonusApplied).toBe(0);
+      expect(res.grade).toBe("C");
+    });
+
+    it("0/4 required + 2/2 confluence -> 0% Required Adherence, Grade Invalid", () => {
+      const res = evaluateChecklist(fourReqTwoConf, {
+        conf1: { checked: true },
+        conf2: { checked: true },
+      });
+      expect(res.requiredAdherencePct).toBe(0);
+      expect(res.confluenceScorePct).toBe(100);
+      expect(res.confluenceBonusApplied).toBe(0);
+      expect(res.score).toBe(0);
+      expect(res.grade).toBe("Invalid");
+    });
+
+    it("4/4 required with 0 optional rules configured -> 100% Required Adherence, N/A confluence, Grade A+", () => {
+      const onlyRequired = fourReqTwoConf.slice(0, 4);
+      const res = evaluateChecklist(onlyRequired, {
+        req1: { checked: true },
+        req2: { checked: true },
+        req3: { checked: true },
+        req4: { checked: true },
+      });
+      expect(res.requiredAdherencePct).toBe(100);
+      expect(res.optionalTotalCount).toBe(0);
+      expect(res.confluenceScorePct).toBeNull();
+      expect(res.grade).toBe("A+");
+    });
+
+    it("0 required with 2 optional rules -> requiredAdherencePct null, confluence scored purely on optional items", () => {
+      const onlyOptional = fourReqTwoConf.slice(4);
+      const res = evaluateChecklist(onlyOptional, {
+        conf1: { checked: true },
+      });
+      expect(res.requiredTotalCount).toBe(0);
+      expect(res.requiredAdherencePct).toBeNull();
+      expect(res.confluenceScorePct).toBe(50);
+    });
+
+    it("unanswered required item is unmet; unanswered optional item is unchecked without reducing required adherence", () => {
+      const res = evaluateChecklist(fourReqTwoConf, {
+        req1: { checked: true },
+        req2: { checked: true },
+        req3: { checked: true },
+        // req4 omitted (unanswered)
+        // conf1/conf2 omitted
+      });
+      expect(res.requiredCheckedCount).toBe(3);
+      expect(res.requiredAdherencePct).toBe(75);
+      expect(res.confluenceScorePct).toBe(0);
+      expect(res.grade).toBe("C");
+    });
+
+    it("historical snapshot immutability preserves evaluation even when later strategy rules change", () => {
+      const laterMutatedRules: ChecklistItem[] = [
+        ...fourReqTwoConf,
+        { id: "req5", text: "New Mandatory Rule Added Later", required: true, weight: 1, evidenceRequired: false },
+      ];
+      const snapshotRawAnswersJson = JSON.stringify({
+        answers: {
+          req1: { checked: true },
+          req2: { checked: true },
+          req3: { checked: true },
+          req4: { checked: true },
+          conf1: { checked: false },
+          conf2: { checked: false },
+        },
+        items: fourReqTwoConf,
+      });
+
+      const res = evaluateTradeAdherence(laterMutatedRules, snapshotRawAnswersJson);
+      expect(res.requiredTotal).toBe(4);
+      expect(res.requiredCompleted).toBe(4);
+      expect(res.requiredAdherencePct).toBe(100);
+      expect(res.optionalTotal).toBe(2);
+      expect(res.optionalCompleted).toBe(0);
+      expect(res.confluenceScorePct).toBe(0);
+    });
   });
 });

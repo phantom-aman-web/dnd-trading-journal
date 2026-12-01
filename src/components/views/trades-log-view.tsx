@@ -55,6 +55,7 @@ import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import { formatSignedCents, formatR } from "@/lib/money";
 import { hasUnverifiedEconomics } from "@/lib/instrument-bridge";
+import { getTradeDisplayLifecycleAndOutcome, type TradeOutcomeSelection } from "@/lib/trade-outcome";
 import { dToNumber } from "@/lib/decimal";
 import { CloseTradeModal } from "@/components/trade/close-trade-modal";
 import { ExecuteTradeModal } from "@/components/trade/execute-trade-modal";
@@ -186,25 +187,47 @@ function classifyOutcome(t: TradeRow): OutcomeKey {
   return "breakeven";
 }
 
-/** Map a trade row to a UI status label (Draft/Planned/Open/Closed/Partial/Cancelled). */
-function statusLabel(t: TradeRow): { label: string; className: string } {
-  if (t.isDraft) {
-    return { label: "Draft", className: "bg-background text-muted-foreground border border-border" };
+function outcomeBadgeStyle(outcome: TradeOutcomeSelection | "cancelled"): string {
+  switch (outcome) {
+    case "win":
+      return "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30";
+    case "loss":
+      return "bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/30";
+    case "breakeven":
+      return "bg-slate-500/15 text-foreground border border-slate-500/30";
+    case "partial":
+      return "bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30";
+    case "cancelled":
+    case "pending":
+    default:
+      return "bg-muted/60 text-muted-foreground border border-border";
   }
-  if (t.status === "planned") {
-    return { label: "Planned", className: "bg-primary/10 text-primary" };
+}
+
+/** Map a trade row to UI lifecycle & outcome labels. */
+function statusLabel(t: TradeRow): {
+  label: string;
+  className: string;
+  outcomeKey: TradeOutcomeSelection | "cancelled";
+  outcomeLabel: string;
+  outcomeClassName: string;
+} {
+  const display = getTradeDisplayLifecycleAndOutcome(t);
+  let className = "bg-background text-muted-foreground border border-border";
+  if (display.lifecycleKey === "planned") {
+    className = "bg-primary/10 text-primary";
+  } else if (display.lifecycleKey === "open") {
+    className = "bg-warning/15 text-warning";
+  } else if (display.lifecycleKey === "partial") {
+    className = "bg-amber-500/10 text-amber-600 dark:text-amber-400";
   }
-  if (t.status === "open") {
-    return { label: "Open", className: "bg-warning/15 text-warning" };
-  }
-  if (t.status === "cancelled") {
-    return { label: "Cancelled", className: "bg-background text-muted-foreground" };
-  }
-  if (t.status === "partial" || t.status.startsWith("partial_")) {
-    return { label: "Partial", className: "bg-background text-muted-foreground" };
-  }
-  // Closed — win/loss/breakeven/closed
-  return { label: "Closed", className: "bg-background text-muted-foreground" };
+  return {
+    label: display.lifecycleLabel,
+    className,
+    outcomeKey: display.outcomeKey,
+    outcomeLabel: display.outcomeLabel,
+    outcomeClassName: outcomeBadgeStyle(display.outcomeKey),
+  };
 }
 
 function setupName(t: TradeRow): string | null {
@@ -860,6 +883,8 @@ export function TradesLogView() {
                             <SelectItem value="win">Win</SelectItem>
                             <SelectItem value="loss">Loss</SelectItem>
                             <SelectItem value="breakeven">Breakeven</SelectItem>
+                            <SelectItem value="partial">Partial</SelectItem>
+                            <SelectItem value="pending">Pending</SelectItem>
                           </SelectContent>
                         </Select>
                       </div>
@@ -1015,6 +1040,8 @@ export function TradesLogView() {
                   <SelectItem value="win">Win</SelectItem>
                   <SelectItem value="loss">Loss</SelectItem>
                   <SelectItem value="breakeven">Breakeven</SelectItem>
+                  <SelectItem value="partial">Partial</SelectItem>
+                  <SelectItem value="pending">Pending</SelectItem>
                 </SelectContent>
               </Select>
             </div>
@@ -1171,8 +1198,8 @@ export function TradesLogView() {
                     }}
                     className="p-3.5 hover:bg-muted/50 active:bg-muted/70 cursor-pointer transition-colors space-y-2"
                   >
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-center gap-1.5 flex-wrap min-w-0">
                         <button
                           type="button"
                           onClick={(e) => {
@@ -1196,6 +1223,14 @@ export function TradesLogView() {
                         >
                           {st.label}
                         </span>
+                        <span
+                          className={cn(
+                            "inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-medium",
+                            st.outcomeClassName,
+                          )}
+                        >
+                          {st.outcomeLabel}
+                        </span>
                         {isSyntheticSampleTrade(t) && (
                           <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-500/10 text-amber-500 border border-amber-500/30">
                             DEMO RECORD
@@ -1204,7 +1239,7 @@ export function TradesLogView() {
                       </div>
                       <div
                         className={cn(
-                          "text-base font-semibold tabular-nums text-right",
+                          "text-base font-semibold tabular-nums text-right shrink-0 whitespace-nowrap",
                           pnl.sign < 0 ? "text-loss" : pnl.sign > 0 ? "text-profit" : "text-muted-foreground",
                         )}
                       >
@@ -1387,6 +1422,7 @@ export function TradesLogView() {
                     return (
                       <tr
                         key={t.id}
+                        data-trade-id={t.id}
                         onClick={() => {
                           useWorkspaceStore.getState().setLinkedTrade(t.id);
                           navigate("tradeDetail", { id: t.id });
@@ -1432,14 +1468,24 @@ export function TradesLogView() {
                           {setup ?? <span className="text-muted-foreground/70">—</span>}
                         </td>
                         <td className="px-4 py-3">
-                          <span
-                            className={cn(
-                              "inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium",
-                              st.className,
-                            )}
-                          >
-                            {st.label}
-                          </span>
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span
+                              className={cn(
+                                "inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium",
+                                st.className,
+                              )}
+                            >
+                              {st.label}
+                            </span>
+                            <span
+                              className={cn(
+                                "inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium",
+                                st.outcomeClassName,
+                              )}
+                            >
+                              {st.outcomeLabel}
+                            </span>
+                          </div>
                         </td>
                         <td
                           className={cn(

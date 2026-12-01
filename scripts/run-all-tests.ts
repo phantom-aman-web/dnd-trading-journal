@@ -46,6 +46,7 @@ const OFFLINE_TEST_FILES = [
   "src/lib/terminal-theme.test.ts",
   "src/lib/test-db-guard.test.ts",
   "src/lib/trade-form-risk.test.ts",
+  "src/lib/trade-outcome.test.ts",
   "src/lib/trades-filtering.test.ts",
   "src/lib/trades-log-tabs.test.ts",
   "src/lib/trades-pagination-search.test.ts",

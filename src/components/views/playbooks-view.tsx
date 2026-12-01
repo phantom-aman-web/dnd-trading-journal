@@ -340,6 +340,12 @@ function SetupCard({
             required
           </span>
         )}
+        {checklistCount - requiredCount > 0 && (
+          <span className="inline-flex items-center gap-1">
+            <span className="tnum">{checklistCount - requiredCount}</span>
+            confluence
+          </span>
+        )}
       </div>
 
       <div className="flex items-center justify-between pt-2 border-t border-border mt-auto">
@@ -695,7 +701,7 @@ function SetupDialog({ open, onOpenChange, strategyId, onSaved }: SetupDialogPro
               <div>
                 <div className="text-sm font-medium">Checklist Rules</div>
                 <p className="text-xs text-muted-foreground">
-                  Required rules gate the A+ grade.
+                  Required rules govern mandatory adherence and gate A+ grades; unchecked rules act as Additional Confluence.
                 </p>
               </div>
               <Button size="sm" variant="ghost" onClick={addItem} className="shrink-0">
@@ -745,6 +751,14 @@ function SetupDialog({ open, onOpenChange, strategyId, onSaved }: SetupDialogPro
                       placeholder={`Checklist rule #${idx + 1}`}
                       className="flex-1"
                     />
+                    <Badge
+                      variant={it.required ?? true ? "destructive" : "secondary"}
+                      className="mt-1.5 text-[10px] uppercase shrink-0 cursor-pointer"
+                      onClick={() => updateItem(idx, { required: !(it.required ?? true) })}
+                      title="Click to toggle between Required Rule and Additional Confluence"
+                    >
+                      {it.required ?? true ? "Required" : "Additional Confluence"}
+                    </Badge>
                     <button
                       onClick={() => removeItem(idx)}
                       className="mt-2 text-muted-foreground hover:text-loss shrink-0"

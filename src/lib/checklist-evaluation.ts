@@ -70,17 +70,20 @@ export type ChecklistAnswer = Record<string, ChecklistAnswerValue>;
  * Score→grade thresholds. Each value is the minimum score required for that
  * grade. Stored as `ChecklistVersion.gradingThresholdsJson`.
  *
- * Example: { "A+": 0.9, "A": 0.75, "B": 0.6, "C": 0.4 }
+ * Example: { "A+": 0.9, "A": 0.75, "B": 0.6, "C": 0.4, "confluenceBonusWeight": 0.22 }
  */
-export type GradingThresholds = Partial<Record<Exclude<Grade, "Invalid">, number>>;
+export type GradingThresholds = Partial<Record<Exclude<Grade, "Invalid">, number>> & {
+  /** Secondary weight (0..0.25) awarded for Additional Confluence ONLY once all required rules are met. */
+  confluenceBonusWeight?: number;
+};
 
 /** Result of a full checklist evaluation. */
 export interface ChecklistEvaluation {
-  /** Weighted score in [0, 1]. */
+  /** Composite setup quality score in [0, 1] prioritizing Required rules cleanly over Additional Confluence. */
   score: number;
-  /** Grade after applying the required-item cap. */
+  /** Grade after applying mandatory-rule gating and confluence bonus distinction. */
   grade: Grade;
-  /** Grade that would have been assigned without the required-item cap. */
+  /** Uncapped grade derived purely from execution score before mandatory-rule capping. */
   rawGrade: Grade;
   /** True if any required item is unchecked. */
   requiredItemsMissing: boolean;
@@ -88,6 +91,20 @@ export interface ChecklistEvaluation {
   requiredCheckedCount: number;
   /** Total number of required items. */
   requiredTotalCount: number;
+  /** Weighted completion ratio (0..1) of Required rules, or null when no required rules exist. */
+  requiredScore: number | null;
+  /** Required Rule Adherence percentage (0..100), or null when no required rules exist. */
+  requiredAdherencePct: number | null;
+  /** Number of Additional Confluence (optional) items currently checked. */
+  optionalCheckedCount: number;
+  /** Total number of Additional Confluence (optional) items. */
+  optionalTotalCount: number;
+  /** Weighted completion ratio (0..1) of Additional Confluence rules, or null when none exist. */
+  confluenceScore: number | null;
+  /** Additional Confluence percentage (0..100), or null when no additional confluence rules exist. */
+  confluenceScorePct: number | null;
+  /** Bonus weight [0..1] contributed by Additional Confluence to `score`. */
+  confluenceBonusApplied: number;
   /** IDs of items that are checked + `evidenceRequired` but have no note. */
   evidenceMissing: string[];
 }
@@ -108,6 +125,18 @@ export const DEFAULT_GRADING_THRESHOLDS: GradingThresholds = {
 };
 
 /**
+ * Default share (22%) of the composite setup score reserved as a positive
+ * supporting bonus for Additional Confluence once 100% of Required rules are
+ * satisfied. Required rules hold the remaining 78% baseline (above the "A"
+ * threshold of 0.75), ensuring:
+ *   - 4/4 Req + 0/2 Conf -> 100% Required Adherence, 0.78 score -> Grade "A"
+ *   - 4/4 Req + 1/2 Conf -> 100% Required Adherence, 0.89 score -> Grade "A"
+ *   - 4/4 Req + 2/2 Conf -> 100% Required Adherence, 1.00 score -> Grade "A+"
+ * Missing any required rule strips the confluence bonus and caps grade <= "C".
+ */
+export const DEFAULT_CONFLUENCE_WEIGHT = 0.22;
+
+/**
  * Ordered list of grade bands, from highest to lowest. Used to find the
  * highest threshold that the score meets.
  */
@@ -117,49 +146,87 @@ const GRADE_ORDER: ReadonlyArray<Exclude<Grade, "Invalid">> = ["A+", "A", "B", "
 // Core scoring
 // ---------------------------------------------------------------------------
 
-/**
- * Compute the weighted score for a checklist evaluation.
- *
- * Formula:
- *   score = sum(weight of checked items) / sum(weight of all items)
- *
- * - Returns a finite number in [0, 1].
- * - Empty `items`, or all-zero weights → 0 (never NaN/Infinity, per spec
- *   section 110).
- * - An item without a corresponding answer entry is treated as unchecked.
- * - Negative weights are clamped to 0 (defensive).
- * - Result is rounded to 4 decimal places to avoid float noise.
- *
- * Note: this function does NOT apply the required-item cap. It is the raw
- * weighted ratio. Use `evaluateChecklist` for the capped grade.
- */
-export function calculateChecklistScore(
-  items: ChecklistItem[],
-  answers: ChecklistAnswer,
-): number {
-  if (!Array.isArray(items) || items.length === 0) return 0;
+function resolveConfluenceWeight(thresholds?: GradingThresholds | null): number {
+  const raw = thresholds && typeof thresholds === "object" ? thresholds.confluenceBonusWeight : undefined;
+  if (typeof raw === "number" && Number.isFinite(raw)) {
+    return Math.max(0, Math.min(0.25, raw));
+  }
+  return DEFAULT_CONFLUENCE_WEIGHT;
+}
 
+function computeBucketMetrics(
+  bucketItems: ChecklistItem[],
+  answers: ChecklistAnswer,
+): {
+  checkedCount: number;
+  totalCount: number;
+  weightedRatio: number | null;
+  pct: number | null;
+} {
+  const totalCount = bucketItems.length;
+  if (totalCount === 0) {
+    return { checkedCount: 0, totalCount: 0, weightedRatio: null, pct: null };
+  }
+
+  let checkedCount = 0;
   let totalWeight = 0;
   let checkedWeight = 0;
 
-  for (const item of items) {
-    // Defensive: ignore malformed entries.
-    if (!item || typeof item.id !== "string") continue;
-
+  for (const item of bucketItems) {
     const w = toFiniteNonNegative(item.weight);
     totalWeight += w;
-
-    const ans = answers?.[item.id];
-    if (ans && ans.checked === true) {
+    if (answers?.[item.id]?.checked === true) {
+      checkedCount++;
       checkedWeight += w;
     }
   }
 
-  if (totalWeight <= 0) return 0;
+  const ratioRaw = totalWeight > 0 ? checkedWeight / totalWeight : checkedCount / totalCount;
+  const clamped = Math.max(0, Math.min(1, ratioRaw));
+  const weightedRatio = Math.round(clamped * 1e4) / 1e4;
+  const pct = Math.round((checkedCount / totalCount) * 1000) / 10;
 
-  const score = checkedWeight / totalWeight;
-  const clamped = Math.max(0, Math.min(1, score));
-  return Math.round(clamped * 1e4) / 1e4;
+  return { checkedCount, totalCount, weightedRatio, pct };
+}
+
+/**
+ * Compute the canonical composite checklist score in [0, 1].
+ *
+ * Uses Required rules as the mandatory primary determinant and Additional
+ * Confluence (`required: false`) as a secondary positive factor unlocked only
+ * when all Required rules are satisfied.
+ */
+export function calculateChecklistScore(
+  items: ChecklistItem[],
+  answers: ChecklistAnswer,
+  thresholds?: GradingThresholds | null,
+): number {
+  if (!Array.isArray(items) || items.length === 0) return 0;
+
+  const valid = items.filter((it) => it && typeof it.id === "string");
+  if (valid.length === 0) return 0;
+
+  const reqItems = valid.filter((it) => it.required === true);
+  const optItems = valid.filter((it) => it.required !== true);
+
+  const req = computeBucketMetrics(reqItems, answers);
+  const opt = computeBucketMetrics(optItems, answers);
+  const wc = resolveConfluenceWeight(thresholds);
+
+  if (req.totalCount > 0 && opt.totalCount > 0) {
+    if (req.checkedCount === req.totalCount) {
+      const score = (1 - wc) + wc * (opt.weightedRatio ?? 0);
+      return Math.round(Math.max(0, Math.min(1, score)) * 1e4) / 1e4;
+    }
+    const penalized = (1 - wc) * (req.weightedRatio ?? 0);
+    return Math.round(Math.max(0, Math.min(1, penalized)) * 1e4) / 1e4;
+  }
+
+  if (req.totalCount > 0) {
+    return req.weightedRatio ?? 0;
+  }
+
+  return opt.weightedRatio ?? 0;
 }
 
 // ---------------------------------------------------------------------------
@@ -169,8 +236,7 @@ export function calculateChecklistScore(
 /**
  * Normalize a thresholds object into a guaranteed-complete, ordered list of
  * [grade, threshold] pairs. Falls back to DEFAULT_GRADING_THRESHOLDS for
- * missing entries so the caller can always rely on all four grades being
- * present.
+ * missing or null thresholds so passing `null` never degrades bands to 0.
  */
 function resolveThresholds(
   thresholds?: GradingThresholds | null,
@@ -178,9 +244,13 @@ function resolveThresholds(
   const src =
     thresholds && typeof thresholds === "object" && !Array.isArray(thresholds)
       ? thresholds
-      : {};
+      : DEFAULT_GRADING_THRESHOLDS;
   return GRADE_ORDER.map((g) => {
-    const v = toFiniteNonNegative(src[g]);
+    const raw = src[g];
+    const v =
+      typeof raw === "number" && Number.isFinite(raw)
+        ? toFiniteNonNegative(raw)
+        : (DEFAULT_GRADING_THRESHOLDS[g] ?? 0);
     return [g, v] as [Exclude<Grade, "Invalid">, number];
   });
 }
@@ -272,33 +342,49 @@ export function evaluateChecklist(
   answers: ChecklistAnswer,
   thresholds?: GradingThresholds | null,
 ): ChecklistEvaluation {
-  const score = calculateChecklistScore(items, answers);
-  const rawGrade = deriveGrade(score, thresholds);
-  const grade = applyRequiredItemCap(rawGrade, items, answers);
+  const valid = Array.isArray(items)
+    ? items.filter((it) => it && typeof it.id === "string")
+    : [];
+  const reqItems = valid.filter((it) => it.required === true);
+  const optItems = valid.filter((it) => it.required !== true);
 
-  let requiredCheckedCount = 0;
-  let requiredTotalCount = 0;
+  const req = computeBucketMetrics(reqItems, answers);
+  const opt = computeBucketMetrics(optItems, answers);
+  const wc = resolveConfluenceWeight(thresholds);
+
+  const score = calculateChecklistScore(valid, answers, thresholds);
+  const requiredItemsMissing = req.checkedCount < req.totalCount;
+
+  // Baseline grade evaluation:
+  // - If all Required rules are met (or no Required rules exist), grade derives from `score`.
+  // - If any Required rule is missing, derive execution band from Required score only (so
+  //   optional confluences cannot lift a non-compliant trade) and cap strictly at <= "C".
+  const baselineForGrade =
+    requiredItemsMissing && req.weightedRatio != null ? req.weightedRatio : score;
+  const rawGrade = valid.length === 0 ? "Invalid" : deriveGrade(baselineForGrade, thresholds);
+  const grade =
+    valid.length === 0
+      ? "Invalid"
+      : applyRequiredItemCap(rawGrade, valid, answers);
+
+  const confluenceBonusApplied =
+    req.totalCount > 0 && opt.totalCount > 0 && !requiredItemsMissing
+      ? Math.round(wc * (opt.weightedRatio ?? 0) * 1e4) / 1e4
+      : req.totalCount === 0 && opt.totalCount > 0
+        ? score
+        : 0;
+
   const evidenceMissing: string[] = [];
-
-  if (Array.isArray(items)) {
-    for (const item of items) {
-      if (!item || typeof item.id !== "string") continue;
-      const ans = answers?.[item.id];
-      const checked = !!ans && ans.checked === true;
-
-      if (item.required === true) {
-        requiredTotalCount++;
-        if (checked) requiredCheckedCount++;
-      }
-
-      // Evidence is only "missing" when the item is checked (so the user is
-      // claiming it was met) but `evidenceRequired` is true and no note was
-      // provided. The caller can decide whether to warn or block on this.
-      if (checked && item.evidenceRequired === true) {
-        const note = typeof ans?.note === "string" ? ans.note.trim() : "";
-        if (note === "") {
-          evidenceMissing.push(item.id);
-        }
+  for (const item of valid) {
+    const ans = answers?.[item.id];
+    const checked = !!ans && ans.checked === true;
+    // Evidence is only "missing" when the item is checked (so the user is
+    // claiming it was met) but `evidenceRequired` is true and no note was
+    // provided.
+    if (checked && item.evidenceRequired === true) {
+      const note = typeof ans?.note === "string" ? ans.note.trim() : "";
+      if (note === "") {
+        evidenceMissing.push(item.id);
       }
     }
   }
@@ -307,9 +393,16 @@ export function evaluateChecklist(
     score,
     grade,
     rawGrade,
-    requiredItemsMissing: requiredCheckedCount < requiredTotalCount,
-    requiredCheckedCount,
-    requiredTotalCount,
+    requiredItemsMissing,
+    requiredCheckedCount: req.checkedCount,
+    requiredTotalCount: req.totalCount,
+    requiredScore: req.weightedRatio,
+    requiredAdherencePct: req.pct,
+    optionalCheckedCount: opt.checkedCount,
+    optionalTotalCount: opt.totalCount,
+    confluenceScore: opt.weightedRatio,
+    confluenceScorePct: opt.pct,
+    confluenceBonusApplied,
     evidenceMissing,
   };
 }

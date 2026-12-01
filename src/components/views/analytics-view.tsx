@@ -1064,11 +1064,14 @@ function SetupBreakdown({
 
 interface ChecklistAdherenceData {
   overallAdherencePct: number | null;
+  overallConfluencePct: number | null;
   totalTrades: number;
   totalEvaluatedTrades: number;
   totalMissingDataTrades: number;
   totalCompletedRequiredItems: number;
   totalApplicableRequiredItems: number;
+  totalCompletedOptionalItems: number;
+  totalApplicableOptionalItems: number;
   strategies: Array<{
     strategyId: string;
     strategyName: string;
@@ -1078,6 +1081,9 @@ interface ChecklistAdherenceData {
     completedRequiredItems: number;
     totalRequiredItems: number;
     adherencePct: number | null;
+    completedOptionalItems: number;
+    totalOptionalItems: number;
+    confluencePct: number | null;
     winRate: number | null;
     wins: number;
     losses: number;
@@ -1093,6 +1099,9 @@ interface ChecklistAdherenceData {
       completedRequiredItems: number;
       totalRequiredItems: number;
       adherencePct: number | null;
+      completedOptionalItems: number;
+      totalOptionalItems: number;
+      confluencePct: number | null;
       winRate: number | null;
     }>;
   }>;
@@ -1111,11 +1120,16 @@ function ChecklistAdherence({ data }: { data: any }) {
   return (
     <div className="space-y-6">
       {/* KPI Overview Strip */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 sm:grid-cols-5 gap-4">
         <DistributionMetric
-          label="Overall Discipline"
+          label="Required Adherence"
           value={summary.overallAdherencePct != null ? `${summary.overallAdherencePct}%` : "Insufficient data"}
           tone={summary.overallAdherencePct != null && summary.overallAdherencePct >= 70 ? "profit" : summary.overallAdherencePct != null && summary.overallAdherencePct >= 50 ? "neutral" : "loss"}
+        />
+        <DistributionMetric
+          label="Additional Confluence"
+          value={summary.overallConfluencePct != null ? `${summary.overallConfluencePct}%` : "N/A"}
+          tone="neutral"
         />
         <DistributionMetric
           label="Evaluated Trades"
@@ -1136,8 +1150,8 @@ function ChecklistAdherence({ data }: { data: any }) {
       <Card>
         <SectionHeading>Checklist Adherence by Strategy</SectionHeading>
         <p className="text-xs text-muted-foreground mt-1">
-          Adherence is calculated strictly from actual checklist answers against applicable required strategy rules:{" "}
-          <span className="font-mono text-foreground font-semibold">Completed Required / Total Applicable Required × 100</span>. Strategy win rate is shown independently and is never used as a discipline proxy.
+          Required Adherence measures mandatory strategy discipline:{" "}
+          <span className="font-mono text-foreground font-semibold">Completed Required / Total Applicable Required × 100</span>. Additional Confluence is tracked separately so missing optional confluences never dilute required-rule compliance, and win rate is never used as a discipline proxy.
         </p>
 
         <div className="space-y-4 mt-5">
@@ -1163,7 +1177,15 @@ function ChecklistAdherence({ data }: { data: any }) {
                     <div className="text-xs text-muted-foreground mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
                       <span>{s.evaluatedTrades} evaluated trade{s.evaluatedTrades === 1 ? "" : "s"}</span>
                       <span>·</span>
-                      <span>{s.completedRequiredItems} of {s.totalRequiredItems} required items completed</span>
+                      <span>{s.completedRequiredItems} of {s.totalRequiredItems} required rules met</span>
+                      {s.totalOptionalItems > 0 && (
+                        <>
+                          <span>·</span>
+                          <span>
+                            Confluence: {s.completedOptionalItems}/{s.totalOptionalItems} ({s.confluencePct != null ? `${s.confluencePct}%` : "N/A"})
+                          </span>
+                        </>
+                      )}
                       <span>·</span>
                       <span className="font-medium text-foreground">
                         Strategy Win Rate: {winRatePct != null ? `${winRatePct}%` : "N/A"} (Independent)
@@ -1183,8 +1205,13 @@ function ChecklistAdherence({ data }: { data: any }) {
                           {adherence}%
                         </div>
                         <div className="text-[10px] uppercase tracking-wide text-muted-foreground font-semibold">
-                          Checklist Adherence
+                          Required Adherence
                         </div>
+                        {s.confluencePct != null && (
+                          <div className="text-[11px] font-mono text-muted-foreground mt-0.5">
+                            Confluence {s.confluencePct}%
+                          </div>
+                        )}
                       </>
                     ) : (
                       <div className="text-xs text-muted-foreground italic bg-muted/40 px-3 py-1.5 rounded-md border border-border">
@@ -1226,7 +1253,8 @@ function ChecklistAdherence({ data }: { data: any }) {
                             </span>
                           </div>
                           <div className="text-[10px] text-muted-foreground mt-0.5">
-                            {v.evaluatedTrades} trades · {v.completedRequiredItems}/{v.totalRequiredItems} req items
+                            {v.evaluatedTrades} trades · {v.completedRequiredItems}/{v.totalRequiredItems} req
+                            {v.totalOptionalItems > 0 ? ` · ${v.completedOptionalItems}/${v.totalOptionalItems} conf (${v.confluencePct ?? 0}%)` : ""}
                           </div>
                         </div>
                       ))}

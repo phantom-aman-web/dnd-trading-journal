@@ -5,7 +5,7 @@ import { ok, toApiError } from "@/lib/api";
 import { getCached, setCached } from "@/lib/server-cache";
 import { TradeMetricRow, computeAggregateMetrics, groupBy, safeParsePsychTags, normalizeTradeOutcome } from "@/lib/financial-engine";
 import { computeTimeInTradeAnalytics } from "@/lib/duration-analytics";
-import { computeChecklistAdherence, type TradeChecklistRecord } from "@/lib/checklist-adherence";
+import { computeChecklistAdherence, evaluateTradeAdherence, type TradeChecklistRecord } from "@/lib/checklist-adherence";
 import { extractChecklist } from "@/lib/checklist-evaluation";
 import { evaluateDataQuality, type ScannableTradeRecord } from "@/lib/data-quality-engine";
 import { computeDrawdownAnalytics } from "@/lib/drawdown-analytics-engine";
@@ -20,6 +20,53 @@ import {
 function safeParseArr(json: string | null): string[] {
   if (!json) return [];
   try { const v = JSON.parse(json); return Array.isArray(v) ? v : []; } catch { return []; }
+}
+
+function buildBehaviorRows(trades: any[]): TradeBehaviorRow[] {
+  return trades.map((t) => {
+    const flags = safeParseArr(t.behaviorFlagsJson);
+    const latestEval = t.checklistEvaluations?.[0];
+    const items = extractChecklist(t.strategyVersion?.rulesJson);
+    const adh = latestEval?.rawAnswersJson
+      ? evaluateTradeAdherence(items, latestEval.rawAnswersJson)
+      : null;
+    const checklistScore =
+      adh?.hasRecordedAnswers && adh.requiredAdherencePct !== null
+        ? adh.requiredAdherencePct
+        : null;
+
+    let processCompliant: boolean | null = null;
+    if (flags.length > 0) {
+      processCompliant = false;
+    } else if (checklistScore !== null) {
+      processCompliant = checklistScore >= 100;
+    } else if (t.planAdherenceJson) {
+      try {
+        const pa = JSON.parse(t.planAdherenceJson);
+        if (pa?.followedPlan === false) processCompliant = false;
+        else if (pa?.followedPlan === true) processCompliant = true;
+      } catch {}
+    }
+
+    const norm = normalizeTradeOutcome(t);
+    return {
+      id: t.id,
+      instrumentSymbol: t.instrumentSymbol,
+      direction: t.direction as "long" | "short",
+      entryTime: t.entryTime ? t.entryTime.toISOString() : null,
+      exitTime: t.exitTime ? t.exitTime.toISOString() : null,
+      status: (["win", "loss", "breakeven"].includes(norm.outcome) ? norm.outcome : "open") as any,
+      netPnlCents: t.netPnlCents,
+      actualR: t.actualR ? parseFloat(t.actualR) : null,
+      plannedRiskCents: t.plannedRiskAmountCents,
+      plannedRiskPct: t.plannedRiskPct ? parseFloat(t.plannedRiskPct) : null,
+      session: t.session,
+      processCompliant,
+      checklistScore,
+      behaviorFlags: flags,
+      notes: t.notes,
+    };
+  });
 }
 
 export async function GET(req: NextRequest) {
@@ -112,7 +159,19 @@ export async function GET(req: NextRequest) {
       startingBalanceCents = null;
     }
   }
-  const rawTrades = await db.trade.findMany({ where, orderBy: { exitTime: "asc" } });
+  const rawTrades = await db.trade.findMany({
+    where,
+    include: {
+      checklistEvaluations: {
+        orderBy: { evaluatedAt: "desc" },
+        take: 1,
+      },
+      strategyVersion: {
+        select: { rulesJson: true },
+      },
+    },
+    orderBy: { exitTime: "asc" },
+  });
   const trades = rawTrades.filter((t) => !isSyntheticSampleTrade(t));
   const rows: TradeMetricRow[] = trades
     .map((t): TradeMetricRow | null => {
@@ -508,72 +567,10 @@ export async function GET(req: NextRequest) {
     return send(report);
   }
   if (dimension === "process-matrix") {
-    const behaviorRows: TradeBehaviorRow[] = trades.map((t) => {
-      const flags = safeParseArr(t.behaviorFlagsJson);
-      let processCompliant: boolean | null = null;
-      if (flags.length > 0) {
-        processCompliant = false;
-      } else if (t.planAdherenceJson) {
-        try {
-          const pa = JSON.parse(t.planAdherenceJson);
-          if (pa?.followedPlan === false) processCompliant = false;
-          else if (pa?.followedPlan === true) processCompliant = true;
-        } catch {}
-      }
-
-      const norm = normalizeTradeOutcome(t);
-      return {
-        id: t.id,
-        instrumentSymbol: t.instrumentSymbol,
-        direction: t.direction as "long" | "short",
-        entryTime: t.entryTime ? t.entryTime.toISOString() : null,
-        exitTime: t.exitTime ? t.exitTime.toISOString() : null,
-        status: (["win", "loss", "breakeven"].includes(norm.outcome) ? norm.outcome : "open") as any,
-        netPnlCents: t.netPnlCents,
-        actualR: t.actualR ? parseFloat(t.actualR) : null,
-        plannedRiskCents: t.plannedRiskAmountCents,
-        plannedRiskPct: t.plannedRiskPct ? parseFloat(t.plannedRiskPct) : null,
-        session: t.session,
-        processCompliant,
-        behaviorFlags: flags,
-        notes: t.notes,
-      };
-    });
-    return send(computeProcessOutcomeMatrix(behaviorRows));
+    return send(computeProcessOutcomeMatrix(buildBehaviorRows(trades)));
   }
   if (dimension === "behavioral") {
-    const behaviorRows: TradeBehaviorRow[] = trades.map((t) => {
-      const flags = safeParseArr(t.behaviorFlagsJson);
-      let processCompliant: boolean | null = null;
-      if (flags.length > 0) {
-        processCompliant = false;
-      } else if (t.planAdherenceJson) {
-        try {
-          const pa = JSON.parse(t.planAdherenceJson);
-          if (pa?.followedPlan === false) processCompliant = false;
-          else if (pa?.followedPlan === true) processCompliant = true;
-        } catch {}
-      }
-
-      const norm = normalizeTradeOutcome(t);
-      return {
-        id: t.id,
-        instrumentSymbol: t.instrumentSymbol,
-        direction: t.direction as "long" | "short",
-        entryTime: t.entryTime ? t.entryTime.toISOString() : null,
-        exitTime: t.exitTime ? t.exitTime.toISOString() : null,
-        status: (["win", "loss", "breakeven"].includes(norm.outcome) ? norm.outcome : "open") as any,
-        netPnlCents: t.netPnlCents,
-        actualR: t.actualR ? parseFloat(t.actualR) : null,
-        plannedRiskCents: t.plannedRiskAmountCents,
-        plannedRiskPct: t.plannedRiskPct ? parseFloat(t.plannedRiskPct) : null,
-        session: t.session,
-        processCompliant,
-        behaviorFlags: flags,
-        notes: t.notes,
-      };
-    });
-    return send(computeBehavioralAnalytics(behaviorRows));
+    return send(computeBehavioralAnalytics(buildBehaviorRows(trades)));
   }
   return send({ aggregate: computeAggregateMetrics(rows, startingBalanceCents) });
 }

@@ -13,6 +13,7 @@ import {
   reconcileTempId,
   rollbackOptimisticInsert,
   generateTempId,
+  isTempId,
   notifyOptimisticFailure,
 } from "@/lib/optimistic";
 import {
@@ -39,9 +40,12 @@ import {
   parseAnswers,
   parseSnapshotItems,
   extractChecklist,
+  evaluateChecklist,
   type ChecklistItem,
   type ChecklistAnswer,
+  type ChecklistAnswerValue,
 } from "@/lib/checklist-evaluation";
+import { getTradeDisplayLifecycleAndOutcome } from "@/lib/trade-outcome";
 import { isSyntheticSampleTrade } from "@/lib/prop-firm-engine";
 import {
   ArrowLeft,
@@ -103,10 +107,11 @@ export function TradeDetailView({ tradeId, onBack }: { tradeId?: string; onBack?
   const id = tradeId || params.id;
   const { isFavorite, toggleFavorite } = useFavorites();
   const isFav = id ? isFavorite(id) : false;
-  const { data: trade, isLoading } = useQuery({
+  const { data: trade, isLoading, isError, error, refetch } = useQuery({
     queryKey: ["trade", id],
     queryFn: () => fetchTrade(id),
-    enabled: !!id,
+    enabled: !!id && !isTempId(id),
+    retry: 1,
   });
   const [viewerOpen, setViewerOpen] = useState(false);
   const [viewerIndex, setViewerIndex] = useState(0);
@@ -158,8 +163,12 @@ export function TradeDetailView({ tradeId, onBack }: { tradeId?: string; onBack?
           reconcileTempId(old, tempId, realTrade.id, realTrade)
         );
       }
-      qc.invalidateQueries({ queryKey: ["trades"] });
-      qc.invalidateQueries({ queryKey: ["trades-log"] });
+      qc.invalidateQueries({ queryKey: ["trades"], refetchType: "all" });
+      qc.invalidateQueries({ queryKey: ["trades-log"], refetchType: "all" });
+      qc.invalidateQueries({ queryKey: ["dashboard"], refetchType: "all" });
+      qc.invalidateQueries({ queryKey: ["dashboard-recent-trades"], refetchType: "all" });
+      qc.invalidateQueries({ queryKey: ["accounts"], refetchType: "all" });
+      qc.invalidateQueries({ queryKey: ["strategies"], refetchType: "all" });
     } catch (err: any) {
       rollbackOptimisticInsert(qc, ["trades"], tempId);
       rollbackOptimisticInsert(qc, ["trades-log"], tempId);
@@ -195,8 +204,12 @@ export function TradeDetailView({ tradeId, onBack }: { tradeId?: string; onBack?
         const errorData = await res.json().catch(() => ({}));
         throw new Error(errorData.error || "Failed to archive trade.");
       }
-      qc.invalidateQueries({ queryKey: ["trades"] });
-      qc.invalidateQueries({ queryKey: ["trades-log"] });
+      qc.invalidateQueries({ queryKey: ["trades"], refetchType: "all" });
+      qc.invalidateQueries({ queryKey: ["trades-log"], refetchType: "all" });
+      qc.invalidateQueries({ queryKey: ["dashboard"], refetchType: "all" });
+      qc.invalidateQueries({ queryKey: ["dashboard-recent-trades"], refetchType: "all" });
+      qc.invalidateQueries({ queryKey: ["accounts"], refetchType: "all" });
+      qc.invalidateQueries({ queryKey: ["strategies"], refetchType: "all" });
       qc.invalidateQueries({ queryKey: ["prop-challenges"] });
     } catch (err: any) {
       prevTrades.forEach(([queryKey, data]) => qc.setQueryData(queryKey, data));
@@ -283,6 +296,9 @@ export function TradeDetailView({ tradeId, onBack }: { tradeId?: string; onBack?
     const answers: ChecklistAnswer = parseAnswers(latest.rawAnswersJson);
     const checklistName = latest.checklistVersion?.checklist?.name ?? trade.strategy?.name ?? "Checklist";
     const versionLabel = latest.checklistVersion?.versionLabel ?? setup?.strategySnapshot?.versionLabel ?? latest.strategyVersion?.versionLabel ?? trade.strategyVersion?.versionLabel ?? "1.0";
+    const evalSummary = items.length > 0
+      ? evaluateChecklist(items, answers as Record<string, ChecklistAnswerValue>, null)
+      : null;
 
     return {
       checklistName,
@@ -292,6 +308,7 @@ export function TradeDetailView({ tradeId, onBack }: { tradeId?: string; onBack?
       evaluatedAt: latest.evaluatedAt,
       items,
       answers,
+      evalSummary,
     };
   }, [trade, setup]);
 
@@ -301,7 +318,7 @@ export function TradeDetailView({ tradeId, onBack }: { tradeId?: string; onBack?
     return extractCustomFields(rulesSource);
   }, [setup?.strategySnapshot?.rulesJson, trade?.strategyVersion?.rulesJson]);
 
-  if (isLoading) {
+  if (isLoading || (id && isTempId(id))) {
     return (
       <div className="p-4 md:p-6 space-y-3">
         <Skeleton className="h-8 w-32" />
@@ -311,7 +328,34 @@ export function TradeDetailView({ tradeId, onBack }: { tradeId?: string; onBack?
     );
   }
 
-  if (!trade) return null;
+  if (!trade && (isError || !isLoading)) {
+    return (
+      <div
+        className="p-4 md:p-6"
+        data-trade-id={id ?? "MISSING"}
+        data-is-error={String(isError)}
+        data-error-msg={error instanceof Error ? error.message : String(error ?? "")}
+      >
+        <Card className="p-6 max-w-md mx-auto text-center space-y-3">
+          <AlertTriangle className="h-8 w-8 text-amber-500 mx-auto" />
+          <h2 className="text-base font-semibold">Trade Not Available</h2>
+          <p className="text-sm text-muted-foreground">
+            We couldn&apos;t load this trade record yet. It may still be syncing or no longer exists.
+          </p>
+          <div className="flex items-center justify-center gap-2 pt-1">
+            <Button variant="outline" size="sm" onClick={() => navigate("tradesLog")}>
+              <ArrowLeft className="h-4 w-4 mr-1" /> Back to Trades Log
+            </Button>
+            <Button size="sm" onClick={() => refetch()}>
+              Retry
+            </Button>
+          </div>
+        </Card>
+      </div>
+    );
+  }
+
+  const displayStatus = getTradeDisplayLifecycleAndOutcome(trade);
 
   const pnl = formatSignedCents(trade.netPnlCents);
   const thesis = safeJson(trade.thesisJson, {});
@@ -369,11 +413,24 @@ export function TradeDetailView({ tradeId, onBack }: { tradeId?: string; onBack?
               variant="secondary"
               className={cn(
                 "capitalize",
-                trade.status === "planned" && "bg-primary/10 text-primary",
-                trade.status === "open" && "bg-warning/15 text-warning",
+                displayStatus.lifecycleKey === "planned" && "bg-primary/10 text-primary",
+                displayStatus.lifecycleKey === "open" && "bg-warning/15 text-warning",
+                displayStatus.lifecycleKey === "partial" && "bg-amber-500/10 text-amber-600 dark:text-amber-400",
               )}
             >
-              {trade.status}
+              {displayStatus.lifecycleLabel}
+            </Badge>
+            <Badge
+              variant="outline"
+              className={cn(
+                "capitalize",
+                displayStatus.outcomeKey === "win" && "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30",
+                displayStatus.outcomeKey === "loss" && "bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-500/30",
+                displayStatus.outcomeKey === "breakeven" && "bg-slate-500/15 text-foreground border-slate-500/30",
+                displayStatus.outcomeKey === "partial" && "bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/30",
+              )}
+            >
+              {displayStatus.outcomeLabel}
             </Badge>
             {isSyntheticSampleTrade(trade) && (
               <Badge variant="outline" className="bg-amber-500/10 text-amber-500 border-amber-500/30 text-[10px] font-semibold">
@@ -516,11 +573,14 @@ export function TradeDetailView({ tradeId, onBack }: { tradeId?: string; onBack?
                 try {
                   const res = await fetch(`/api/trades/${id}`, { method: "DELETE" });
                   if (!res.ok) throw new Error("Failed to delete trade.");
-                  qc.invalidateQueries({ queryKey: ["trades"] });
-                  qc.invalidateQueries({ queryKey: ["trades-log"] });
-                  qc.invalidateQueries({ queryKey: ["dashboard"] });
-                  qc.invalidateQueries({ queryKey: ["analytics"] });
-                  qc.invalidateQueries({ queryKey: ["prop-challenges"] });
+                  qc.invalidateQueries({ queryKey: ["trades"], refetchType: "all" });
+                  qc.invalidateQueries({ queryKey: ["trades-log"], refetchType: "all" });
+                  qc.invalidateQueries({ queryKey: ["dashboard"], refetchType: "all" });
+                  qc.invalidateQueries({ queryKey: ["dashboard-recent-trades"], refetchType: "all" });
+                  qc.invalidateQueries({ queryKey: ["accounts"], refetchType: "all" });
+                  qc.invalidateQueries({ queryKey: ["strategies"], refetchType: "all" });
+                  qc.invalidateQueries({ queryKey: ["analytics"], refetchType: "all" });
+                  qc.invalidateQueries({ queryKey: ["prop-challenges"], refetchType: "all" });
                 } catch (err: any) {
                   if (prevTrades) {
                     for (const [k, v] of prevTrades) qc.setQueryData(k, v);
@@ -637,11 +697,15 @@ export function TradeDetailView({ tradeId, onBack }: { tradeId?: string; onBack?
             // Optimistically remove trade from caches
             const prevTrades = qc.getQueriesData({ queryKey: ["trades"] });
             const prevTradesLog = qc.getQueriesData({ queryKey: ["trades-log"] });
+            const prevRecent = qc.getQueriesData({ queryKey: ["dashboard-recent-trades"] });
 
             qc.setQueriesData({ queryKey: ["trades"] }, (old: any) =>
               optimisticDelete(old, id)
             );
             qc.setQueriesData({ queryKey: ["trades-log"] }, (old: any) =>
+              optimisticDelete(old, id)
+            );
+            qc.setQueriesData({ queryKey: ["dashboard-recent-trades"] }, (old: any) =>
               optimisticDelete(old, id)
             );
 
@@ -651,17 +715,23 @@ export function TradeDetailView({ tradeId, onBack }: { tradeId?: string; onBack?
             try {
               const res = await fetch(`/api/trades/${id}`, { method: "DELETE" });
               if (!res.ok) throw new Error("Failed to delete trade.");
-              qc.invalidateQueries({ queryKey: ["trades"] });
-              qc.invalidateQueries({ queryKey: ["trades-log"] });
-              qc.invalidateQueries({ queryKey: ["dashboard"] });
-              qc.invalidateQueries({ queryKey: ["analytics"] });
-              qc.invalidateQueries({ queryKey: ["prop-challenges"] });
+              qc.invalidateQueries({ queryKey: ["trades"], refetchType: "all" });
+              qc.invalidateQueries({ queryKey: ["trades-log"], refetchType: "all" });
+              qc.invalidateQueries({ queryKey: ["dashboard"], refetchType: "all" });
+              qc.invalidateQueries({ queryKey: ["dashboard-recent-trades"], refetchType: "all" });
+              qc.invalidateQueries({ queryKey: ["accounts"], refetchType: "all" });
+              qc.invalidateQueries({ queryKey: ["strategies"], refetchType: "all" });
+              qc.invalidateQueries({ queryKey: ["analytics"], refetchType: "all" });
+              qc.invalidateQueries({ queryKey: ["prop-challenges"], refetchType: "all" });
             } catch (err: any) {
               if (prevTrades) {
                 for (const [k, v] of prevTrades) qc.setQueryData(k, v);
               }
               if (prevTradesLog) {
                 for (const [k, v] of prevTradesLog) qc.setQueryData(k, v);
+              }
+              if (prevRecent) {
+                for (const [k, v] of prevRecent) qc.setQueryData(k, v);
               }
               notifyOptimisticFailure(err, "Failed to delete trade.");
             }
@@ -869,24 +939,86 @@ export function TradeDetailView({ tradeId, onBack }: { tradeId?: string; onBack?
                 </span>
               </div>
 
-              {/* Score progress bar */}
-              <div className="space-y-1.5">
-                <div className="h-2 w-full rounded-full bg-muted overflow-hidden">
-                  <div
-                    className={cn(
-                      "h-full transition-all duration-300",
-                      checklistEvaluation.finalGrade === "A+" ? "bg-profit" :
-                      checklistEvaluation.finalGrade === "A" ? "bg-profit/80" :
-                      checklistEvaluation.finalGrade === "B" ? "bg-warning" :
-                      checklistEvaluation.finalGrade === "C" ? "bg-muted-foreground" :
-                      "bg-destructive",
-                    )}
-                    style={{
-                      width: `${Math.round(dToNumber(checklistEvaluation.weightedScore) * 100)}%`,
-                    }}
-                  />
+              {/* Required Rule Adherence & Additional Confluence summary */}
+              {checklistEvaluation.evalSummary ? (
+                <div className="grid sm:grid-cols-2 gap-3">
+                  <div className="rounded-md border border-border bg-muted/20 p-2.5 space-y-1.5">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="text-muted-foreground font-medium">Required Rule Adherence</span>
+                      <span className="font-semibold tabular-nums">
+                        {checklistEvaluation.evalSummary.requiredAdherencePct != null
+                          ? `${checklistEvaluation.evalSummary.requiredAdherencePct}%`
+                          : "N/A"}
+                      </span>
+                    </div>
+                    <div className="h-2 w-full rounded-full bg-muted overflow-hidden">
+                      <div
+                        className={cn(
+                          "h-full transition-all duration-300",
+                          (checklistEvaluation.evalSummary.requiredAdherencePct ?? 100) >= 100
+                            ? "bg-profit"
+                            : (checklistEvaluation.evalSummary.requiredAdherencePct ?? 0) >= 60
+                              ? "bg-warning"
+                              : "bg-destructive",
+                        )}
+                        style={{
+                          width: `${checklistEvaluation.evalSummary.requiredAdherencePct ?? 100}%`,
+                        }}
+                      />
+                    </div>
+                    <div className="text-[11px] text-muted-foreground tabular-nums">
+                      {checklistEvaluation.evalSummary.requiredCheckedCount}/
+                      {checklistEvaluation.evalSummary.requiredTotalCount} Required rules met
+                    </div>
+                  </div>
+
+                  <div className="rounded-md border border-border bg-muted/20 p-2.5 space-y-1.5">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="text-muted-foreground font-medium">Additional Confluence</span>
+                      <span className="font-semibold tabular-nums">
+                        {checklistEvaluation.evalSummary.confluenceScorePct != null
+                          ? `${checklistEvaluation.evalSummary.confluenceScorePct}%`
+                          : "N/A"}
+                      </span>
+                    </div>
+                    <div className="h-2 w-full rounded-full bg-muted overflow-hidden">
+                      <div
+                        className={cn(
+                          "h-full transition-all duration-300",
+                          checklistEvaluation.evalSummary.confluenceBonusApplied
+                            ? "bg-primary"
+                            : "bg-muted-foreground/40",
+                        )}
+                        style={{
+                          width: `${checklistEvaluation.evalSummary.confluenceScorePct ?? 0}%`,
+                        }}
+                      />
+                    </div>
+                    <div className="text-[11px] text-muted-foreground tabular-nums">
+                      {checklistEvaluation.evalSummary.optionalCheckedCount}/
+                      {checklistEvaluation.evalSummary.optionalTotalCount} Confluence checked
+                    </div>
+                  </div>
                 </div>
-              </div>
+              ) : (
+                <div className="space-y-1.5">
+                  <div className="h-2 w-full rounded-full bg-muted overflow-hidden">
+                    <div
+                      className={cn(
+                        "h-full transition-all duration-300",
+                        checklistEvaluation.finalGrade === "A+" ? "bg-profit" :
+                        checklistEvaluation.finalGrade === "A" ? "bg-profit/80" :
+                        checklistEvaluation.finalGrade === "B" ? "bg-warning" :
+                        checklistEvaluation.finalGrade === "C" ? "bg-muted-foreground" :
+                        "bg-destructive",
+                      )}
+                      style={{
+                        width: `${Math.round(dToNumber(checklistEvaluation.weightedScore) * 100)}%`,
+                      }}
+                    />
+                  </div>
+                </div>
+              )}
 
               {/* Per-item answers */}
               {checklistEvaluation.items.length > 0 ? (
@@ -911,9 +1043,13 @@ export function TradeDetailView({ tradeId, onBack }: { tradeId?: string; onBack?
                         <span className={cn("flex-1 min-w-0", !ans.checked && "text-muted-foreground line-through")}>
                           {item.text}
                         </span>
-                        {item.required && (
-                          <Badge variant="outline" className="text-[10px] py-0 px-1 shrink-0">
+                        {item.required ? (
+                          <Badge variant="destructive" className="text-[10px] py-0 px-1.5 shrink-0 uppercase">
                             Required
+                          </Badge>
+                        ) : (
+                          <Badge variant="secondary" className="text-[10px] py-0 px-1.5 shrink-0 uppercase">
+                            Additional Confluence
                           </Badge>
                         )}
                         <Badge variant="secondary" className="text-[10px] py-0 px-1 shrink-0">
@@ -931,7 +1067,7 @@ export function TradeDetailView({ tradeId, onBack }: { tradeId?: string; onBack?
 
               {checklistEvaluation.items.length > 0 && (
                 <p className="text-xs text-muted-foreground">
-                  Score = sum(weights of checked) / sum(weights of all). Required items must all be checked to keep an A+/A/B grade; otherwise the grade is capped at C.
+                  Required rules govern core adherence (100% when all required rules pass) and cap the Setup Grade at C if any required rule is missed. Additional Confluence contributes bonus score only after all required rules are satisfied.
                 </p>
               )}
             </Card>

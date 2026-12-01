@@ -19,7 +19,7 @@
  * (ref-site-alignment) and is NOT rendered here.
  */
 
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, keepPreviousData } from "@tanstack/react-query";
 import { useState, useMemo } from "react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -225,9 +225,10 @@ export function DashboardView() {
     return [...widgets].sort((a, b) => a.order - b.order);
   }, [widgets]);
 
-  const { data: dash, isLoading: dashLoading } = useQuery({
+  const { data: dash, isLoading: dashLoading, isFetching: dashFetching } = useQuery({
     queryKey: ["dashboard", preset, accountId],
     queryFn: () => fetchDashboard(preset, accountId),
+    placeholderData: keepPreviousData,
   });
 
   const { data: accountsData } = useQuery({
@@ -251,6 +252,7 @@ export function DashboardView() {
   const { data: tradesData, isLoading: tradesLoading } = useQuery({
     queryKey: ["dashboard-recent-trades", accountId],
     queryFn: () => fetchRecentTrades(accountId),
+    placeholderData: keepPreviousData,
   });
 
   const { data: behavioralData } = useQuery({

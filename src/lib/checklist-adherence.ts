@@ -15,7 +15,13 @@
  *   - Strategy versioning: respects the checklist rules of each trade's recorded StrategyVersion
  */
 
-import { ChecklistItem, parseAnswers, extractChecklist } from "./checklist-evaluation";
+import {
+  ChecklistItem,
+  evaluateChecklist,
+  parseAnswers,
+  parseSnapshotItems,
+  extractChecklist,
+} from "./checklist-evaluation";
 
 export interface TradeChecklistRecord {
   id: string;
@@ -25,7 +31,7 @@ export interface TradeChecklistRecord {
   strategyVersionLabel?: string | null;
   rulesJson?: string | null;
   rawAnswersJson?: string | null;
-  outcome: string; // win | loss | breakeven | open | etc.
+  outcome: string; // win | loss | breakeven | partial | open | etc.
   netPnlCents?: number;
   actualR?: string | null;
 }
@@ -38,7 +44,10 @@ export interface StrategyVersionAdherence {
   missingDataTrades: number;
   completedRequiredItems: number;
   totalRequiredItems: number;
-  adherencePct: number | null; // 0..100 or null if no required items or 0 evaluated trades
+  adherencePct: number | null; // Required adherence 0..100 or null if no required items or 0 evaluated trades
+  completedOptionalItems: number;
+  totalOptionalItems: number;
+  confluencePct: number | null; // Optional confluence 0..100 or null if no optional items
   winRate: number | null; // 0..1 or null (independent metric!)
 }
 
@@ -50,7 +59,10 @@ export interface StrategyChecklistAdherence {
   missingDataTrades: number;
   completedRequiredItems: number;
   totalRequiredItems: number;
-  adherencePct: number | null; // 0..100 or null if insufficient data
+  adherencePct: number | null; // Required adherence 0..100 or null if insufficient data
+  completedOptionalItems: number;
+  totalOptionalItems: number;
+  confluencePct: number | null; // Optional confluence 0..100 or null if no optional items
   winRate: number | null; // 0..1 or null (completely independent!)
   wins: number;
   losses: number;
@@ -62,17 +74,21 @@ export interface StrategyChecklistAdherence {
 
 export interface ChecklistAdherenceSummary {
   overallAdherencePct: number | null;
+  overallConfluencePct: number | null;
   totalTrades: number;
   totalEvaluatedTrades: number;
   totalMissingDataTrades: number;
   totalCompletedRequiredItems: number;
   totalApplicableRequiredItems: number;
+  totalCompletedOptionalItems: number;
+  totalApplicableOptionalItems: number;
   strategies: StrategyChecklistAdherence[];
 }
 
 /**
- * Calculates checklist adherence for a single trade given its checklist definition
- * and recorded answers.
+ * Calculates checklist adherence & additional confluence for a single trade
+ * through the canonical `evaluateChecklist` domain helper.
+ * Prefers historical snapshotted rules stored in `rawAnswersJson` when present.
  */
 export function evaluateTradeAdherence(
   items: ChecklistItem[],
@@ -81,45 +97,40 @@ export function evaluateTradeAdherence(
   hasRecordedAnswers: boolean;
   requiredTotal: number;
   requiredCompleted: number;
+  requiredAdherencePct: number | null;
   optionalTotal: number;
   optionalCompleted: number;
+  confluenceScorePct: number | null;
 } {
+  const snapshotItems = parseSnapshotItems(rawAnswersJson);
+  const resolvedItems =
+    snapshotItems && snapshotItems.length > 0 ? snapshotItems : items;
+
   if (!rawAnswersJson || rawAnswersJson.trim() === "" || rawAnswersJson === "{}") {
-    const requiredTotal = items.filter((i) => i.required).length;
+    const emptyEval = evaluateChecklist(resolvedItems, {});
     return {
       hasRecordedAnswers: false,
-      requiredTotal,
+      requiredTotal: emptyEval.requiredTotalCount,
       requiredCompleted: 0,
-      optionalTotal: items.filter((i) => !i.required).length,
+      requiredAdherencePct: null,
+      optionalTotal: emptyEval.optionalTotalCount,
       optionalCompleted: 0,
+      confluenceScorePct: null,
     };
   }
 
   const answers = parseAnswers(rawAnswersJson);
   const hasRecordedAnswers = Object.keys(answers).length > 0;
-
-  let requiredTotal = 0;
-  let requiredCompleted = 0;
-  let optionalTotal = 0;
-  let optionalCompleted = 0;
-
-  for (const item of items) {
-    const isChecked = answers[item.id]?.checked === true;
-    if (item.required) {
-      requiredTotal++;
-      if (isChecked) requiredCompleted++;
-    } else {
-      optionalTotal++;
-      if (isChecked) optionalCompleted++;
-    }
-  }
+  const evalResult = evaluateChecklist(resolvedItems, answers);
 
   return {
     hasRecordedAnswers,
-    requiredTotal,
-    requiredCompleted,
-    optionalTotal,
-    optionalCompleted,
+    requiredTotal: evalResult.requiredTotalCount,
+    requiredCompleted: evalResult.requiredCheckedCount,
+    requiredAdherencePct: hasRecordedAnswers ? evalResult.requiredAdherencePct : null,
+    optionalTotal: evalResult.optionalTotalCount,
+    optionalCompleted: evalResult.optionalCheckedCount,
+    confluenceScorePct: hasRecordedAnswers ? evalResult.confluenceScorePct : null,
   };
 }
 
@@ -142,6 +153,8 @@ export function computeChecklistAdherence(
 
   let overallCompletedRequired = 0;
   let overallTotalRequired = 0;
+  let overallCompletedOptional = 0;
+  let overallTotalOptional = 0;
   let overallEvaluatedTrades = 0;
   let overallMissingTrades = 0;
 
@@ -155,6 +168,8 @@ export function computeChecklistAdherence(
 
     let stratCompletedRequired = 0;
     let stratTotalRequired = 0;
+    let stratCompletedOptional = 0;
+    let stratTotalOptional = 0;
     let stratEvaluatedTrades = 0;
     let stratMissingTrades = 0;
 
@@ -184,7 +199,7 @@ export function computeChecklistAdherence(
       vBucket.push(t);
       versionBuckets.set(vId, vBucket);
 
-      // Determine checklist items: prefer version's rulesJson from meta or trade
+      // Determine checklist items: snapshot takes priority inside evaluateTradeAdherence; fallback to version's rulesJson
       let rulesJson = t.rulesJson;
       if (!rulesJson && sMeta && t.strategyVersionId) {
         rulesJson = sMeta.versions.get(t.strategyVersionId)?.rulesJson;
@@ -193,10 +208,12 @@ export function computeChecklistAdherence(
       const items = extractChecklist(rulesJson);
       const evalResult = evaluateTradeAdherence(items, t.rawAnswersJson);
 
-      if (evalResult.hasRecordedAnswers && evalResult.requiredTotal > 0) {
+      if (evalResult.hasRecordedAnswers && (evalResult.requiredTotal > 0 || evalResult.optionalTotal > 0)) {
         stratEvaluatedTrades++;
         stratCompletedRequired += evalResult.requiredCompleted;
         stratTotalRequired += evalResult.requiredTotal;
+        stratCompletedOptional += evalResult.optionalCompleted;
+        stratTotalOptional += evalResult.optionalTotal;
       } else {
         stratMissingTrades++;
       }
@@ -207,6 +224,8 @@ export function computeChecklistAdherence(
     for (const [vId, vTrades] of versionBuckets.entries()) {
       let vCompleted = 0;
       let vTotalReq = 0;
+      let vCompletedOpt = 0;
+      let vTotalOpt = 0;
       let vEvaluated = 0;
       let vMissing = 0;
       let vWins = 0;
@@ -227,10 +246,12 @@ export function computeChecklistAdherence(
         }
         const items = extractChecklist(rulesJson);
         const res = evaluateTradeAdherence(items, vt.rawAnswersJson);
-        if (res.hasRecordedAnswers && res.requiredTotal > 0) {
+        if (res.hasRecordedAnswers && (res.requiredTotal > 0 || res.optionalTotal > 0)) {
           vEvaluated++;
           vCompleted += res.requiredCompleted;
           vTotalReq += res.requiredTotal;
+          vCompletedOpt += res.optionalCompleted;
+          vTotalOpt += res.optionalTotal;
         } else {
           vMissing++;
         }
@@ -238,6 +259,7 @@ export function computeChecklistAdherence(
 
       const vWinRate = (vWins + vLosses > 0) ? Math.round((vWins / (vWins + vLosses)) * 1000) / 1000 : null;
       const vAdherence = (vTotalReq > 0 && vEvaluated > 0) ? Math.round((vCompleted / vTotalReq) * 1000) / 10 : null;
+      const vConfluence = (vTotalOpt > 0 && vEvaluated > 0) ? Math.round((vCompletedOpt / vTotalOpt) * 1000) / 10 : null;
 
       versions.push({
         versionId: vId,
@@ -248,12 +270,19 @@ export function computeChecklistAdherence(
         completedRequiredItems: vCompleted,
         totalRequiredItems: vTotalReq,
         adherencePct: vAdherence,
+        completedOptionalItems: vCompletedOpt,
+        totalOptionalItems: vTotalOpt,
+        confluencePct: vConfluence,
         winRate: vWinRate,
       });
     }
 
     const stratAdherence = (stratTotalRequired > 0 && stratEvaluatedTrades > 0)
       ? Math.round((stratCompletedRequired / stratTotalRequired) * 1000) / 10
+      : null;
+
+    const stratConfluence = (stratTotalOptional > 0 && stratEvaluatedTrades > 0)
+      ? Math.round((stratCompletedOptional / stratTotalOptional) * 1000) / 10
       : null;
 
     const stratWinRate = (wins + losses > 0)
@@ -273,6 +302,9 @@ export function computeChecklistAdherence(
       completedRequiredItems: stratCompletedRequired,
       totalRequiredItems: stratTotalRequired,
       adherencePct: stratAdherence,
+      completedOptionalItems: stratCompletedOptional,
+      totalOptionalItems: stratTotalOptional,
+      confluencePct: stratConfluence,
       winRate: stratWinRate,
       wins,
       losses,
@@ -284,6 +316,8 @@ export function computeChecklistAdherence(
 
     overallCompletedRequired += stratCompletedRequired;
     overallTotalRequired += stratTotalRequired;
+    overallCompletedOptional += stratCompletedOptional;
+    overallTotalOptional += stratTotalOptional;
     overallEvaluatedTrades += stratEvaluatedTrades;
     overallMissingTrades += stratMissingTrades;
   }
@@ -292,13 +326,20 @@ export function computeChecklistAdherence(
     ? Math.round((overallCompletedRequired / overallTotalRequired) * 1000) / 10
     : null;
 
+  const overallConfluencePct = (overallTotalOptional > 0 && overallEvaluatedTrades > 0)
+    ? Math.round((overallCompletedOptional / overallTotalOptional) * 1000) / 10
+    : null;
+
   return {
     overallAdherencePct,
+    overallConfluencePct,
     totalTrades: trades.length,
     totalEvaluatedTrades: overallEvaluatedTrades,
     totalMissingDataTrades: overallMissingTrades,
     totalCompletedRequiredItems: overallCompletedRequired,
     totalApplicableRequiredItems: overallTotalRequired,
+    totalCompletedOptionalItems: overallCompletedOptional,
+    totalApplicableOptionalItems: overallTotalOptional,
     strategies: strategies.sort((a, b) => b.totalTrades - a.totalTrades),
   };
 }

@@ -463,14 +463,16 @@ export function EditStrategyVersionModal({
                         placeholder={`Rule ${idx + 1} (e.g. Liquidity sweep on 15m)`}
                         className="h-8 text-xs font-medium"
                       />
-                      <label className="flex items-center gap-1.5 cursor-pointer text-[11px] text-muted-foreground shrink-0">
+                      <label className="flex items-center gap-1.5 cursor-pointer text-[11px] shrink-0">
                         <Checkbox
                           checked={rule.required ?? true}
                           onCheckedChange={(checked) =>
                             updateRule(idx, { required: Boolean(checked) })
                           }
                         />
-                        <span>Required</span>
+                        <span className={rule.required ?? true ? "font-medium text-foreground" : "text-muted-foreground"}>
+                          {rule.required ?? true ? "Required Rule" : "Additional Confluence"}
+                        </span>
                       </label>
                     </div>
                     <Input
