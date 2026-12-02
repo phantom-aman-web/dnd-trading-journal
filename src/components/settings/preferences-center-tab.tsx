@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   usePreferences,
   useTheme,
@@ -165,6 +166,7 @@ const PREFERENCE_CATEGORIES = [
 ];
 
 export function PreferencesCenterTab() {
+  const qc = useQueryClient();
   const {
     theme,
     font,
@@ -220,6 +222,11 @@ export function PreferencesCenterTab() {
         body: JSON.stringify(updates),
       });
       if (res.ok) {
+        await Promise.all([
+          qc.invalidateQueries({ queryKey: ["settings"], refetchType: "all" }),
+          qc.invalidateQueries({ queryKey: ["me"], refetchType: "all" }),
+          qc.invalidateQueries({ queryKey: ["calendar"], refetchType: "all" }),
+        ]);
         toast.success("Regional preference saved.");
       } else {
         toast.error("Failed to save regional setting.");

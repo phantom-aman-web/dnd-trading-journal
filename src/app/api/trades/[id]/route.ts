@@ -13,6 +13,7 @@ import {
   parseInitialRiskSnapshot,
 } from "@/lib/instrument-bridge";
 import { resolveInstrumentForServer } from "@/lib/instrument-resolver";
+import { reconcilePropChallengesForAccount } from "@/lib/prop-reconciliation";
 import {
   evaluateChecklist,
   parseChecklistItems,
@@ -30,6 +31,7 @@ import {
   type TradeSaveTelegramResult,
 } from "@/lib/telegram/delivery-engine";
 import { triggerChallengeRuleAlertsForAccount } from "@/lib/prop-simulator-engine";
+import { classifyTradingSession, isValidIanaTimezone } from "@/lib/trading-session";
 import {
   computePositionExposure,
   resolveTradeStatusAndOutcome,
@@ -124,16 +126,18 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
   }
   if ("tags" in body) allowed.tagsJson = JSON.stringify(body.tags ?? []);
   if ("setup" in body) {
-    let existingSnapshot: any = null;
+    let existingSetupParsed: Record<string, any> = {};
     if (trade.setupJson) {
       try {
-        const parsed = JSON.parse(trade.setupJson);
-        if (parsed?.strategySnapshot) existingSnapshot = parsed.strategySnapshot;
+        existingSetupParsed = JSON.parse(trade.setupJson) || {};
       } catch {}
     }
     const mergedSetup = body.setup ? {
+      ...existingSetupParsed,
       ...body.setup,
-      ...(existingSnapshot && !body.setup.strategySnapshot ? { strategySnapshot: existingSnapshot } : {}),
+      ...(existingSetupParsed.strategySnapshot && !body.setup.strategySnapshot
+        ? { strategySnapshot: existingSetupParsed.strategySnapshot }
+        : {}),
     } : null;
     allowed.setupJson = mergedSetup ? JSON.stringify(mergedSetup) : null;
   }
@@ -152,6 +156,35 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
   const instrument = resolved.def;
   if (resolved.instrumentId) {
     allowed.instrumentId = resolved.instrumentId;
+  }
+
+  // Auto-derive execution session if in auto mode (or when transitioning planned -> open via ExecuteTradeModal)
+  {
+    let setupAfter: Record<string, any> = {};
+    try {
+      const rawSetup = typeof allowed.setupJson === "string" ? allowed.setupJson : trade.setupJson;
+      if (rawSetup) setupAfter = JSON.parse(rawSetup) || {};
+    } catch {}
+    const sessionMode = setupAfter._sessionMode === "manual" ? "manual" : setupAfter._sessionMode === "auto" ? "auto" : null;
+    const effectiveEntryTimeRaw = allowed.entryTime !== undefined ? allowed.entryTime : trade.entryTime;
+    const effectiveEntryTime = effectiveEntryTimeRaw ? new Date(effectiveEntryTimeRaw as string | Date) : null;
+    const effectiveMarket = (allowed.market as string | undefined) ?? trade.market ?? instrument.market ?? null;
+
+    if (
+      effectiveEntryTime &&
+      !isNaN(effectiveEntryTime.getTime()) &&
+      (sessionMode === "auto" || (body.entryTime !== undefined && body.session === undefined && sessionMode !== "manual"))
+    ) {
+      const classified = classifyTradingSession(effectiveEntryTime, { market: effectiveMarket });
+      allowed.session = classified.session;
+      setupAfter._actualExecutionSession = classified.session;
+      if (!("setup" in body)) {
+        allowed.setupJson = JSON.stringify(setupAfter);
+      }
+    }
+    if (body.tradingTimezone && isValidIanaTimezone(String(body.tradingTimezone))) {
+      allowed.tradingTimezone = String(body.tradingTimezone).trim();
+    }
   }
 
   // If executions or financial/result fields changed, validate BEFORE writing executions ledger.
@@ -749,10 +782,13 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
       }
     }
 
-    // Rule Alerts Hook (Feature 73)
-    // Non-fatal: triggers evaluation of linked prop challenge rules on trade updates/closures.
+    // Prop Challenge Reconciliation + Rule Alerts Hook (Feature 73)
     const targetAccountId = updated.accountId || trade.accountId;
+    if (trade.accountId && trade.accountId !== updated.accountId) {
+      await reconcilePropChallengesForAccount(user.id, trade.accountId).catch(() => {});
+    }
     if (targetAccountId) {
+      await reconcilePropChallengesForAccount(user.id, targetAccountId).catch(() => {});
       triggerChallengeRuleAlertsForAccount(user.id, targetAccountId).catch(() => {});
     }
 
@@ -773,6 +809,9 @@ export async function DELETE(_req: NextRequest, ctx: { params: Promise<{ id: str
   if (!trade) return notFound("Trade not found");
   await db.trade.delete({ where: { id } });
   await audit("trade.deleted", "trade", id);
+  if (trade.accountId) {
+    await reconcilePropChallengesForAccount(user.id, trade.accountId).catch(() => {});
+  }
   invalidateCache(`dashboard:${user.id}`);
   invalidateCache(`analytics:${user.id}`);
   invalidateCache(`trades:${user.id}`);

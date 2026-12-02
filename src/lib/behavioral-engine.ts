@@ -6,6 +6,8 @@
  * - Feature 43: Behavioral Analytics (streak impact, risk consistency, session discipline, mistake tag cost)
  */
 
+import { getSessionLabel } from "./trading-session";
+
 export interface TradeBehaviorRow {
   id: string;
   instrumentSymbol: string;
@@ -541,25 +543,17 @@ export function computeBehavioralAnalytics(trades: TradeBehaviorRow[]): Behavior
     sessionMap.set(s, existing);
   }
 
-  const sessionLabels: Record<string, string> = {
-    london: "London Session",
-    ny_am: "New York AM",
-    ny_pm: "New York PM",
-    asia: "Asian Session",
-    unspecified: "Off-Session / Unspecified",
-  };
-
   const sessionDiscipline: SessionDisciplineStats[] = Array.from(sessionMap.entries()).map(([k, arr]) => {
     const count = arr.length;
     const wins = arr.filter((t) => t.netPnlCents > 0 || t.status === "win").length;
     const winRate = count > 0 ? Math.round((wins / count) * 100) : 0;
-    const totalPnl = arr.reduce((acc, t) => acc + (t.netPnlCents || 0), 0);
-    const rVals = arr.map((t) => t.actualR).filter((r): r is number => r !== null && !isNaN(r));
+    const totalPnl = arr.reduce((acc, x) => acc + (x.netPnlCents || 0), 0);
+    const rVals = arr.map((x) => x.actualR).filter((r): r is number => r !== null && !isNaN(r));
     const avgR = rVals.length > 0 ? Math.round((rVals.reduce((a, b) => a + b, 0) / rVals.length) * 100) / 100 : 0;
 
     return {
       session: k,
-      label: sessionLabels[k] || k,
+      label: k === "unspecified" ? "Off-Session / Unspecified" : getSessionLabel(k, false),
       tradesCount: count,
       winRate,
       totalPnlCents: totalPnl,

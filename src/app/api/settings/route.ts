@@ -1,8 +1,9 @@
 import { NextRequest } from "next/server";
 import { db } from "@/lib/db";
-import { requireUser } from "@/lib/auth";
+import { requireUser, invalidateUserSession } from "@/lib/auth";
 import { ok, bad, toApiError, parseJson } from "@/lib/api";
 import { audit } from "@/lib/audit";
+import { invalidateCache } from "@/lib/server-cache";
 
 export async function GET() {
   let user;
@@ -42,6 +43,12 @@ export async function PATCH(req: NextRequest) {
   ];
   for (const f of fields) {
     if (f in body) allowed[f] = body[f];
+  }
+  if (typeof allowed.timezone === "string" && allowed.timezone.trim()) {
+    const tz = allowed.timezone.trim();
+    allowed.timezone = tz;
+    if (!("displayTimezone" in allowed)) allowed.displayTimezone = tz;
+    if (!("tradingTimezone" in allowed)) allowed.tradingTimezone = tz;
   }
   // Ensure Prisma column types match cleanly (String? vs Int?)
   if ("dailyLossLimitPct" in allowed) {
@@ -101,6 +108,9 @@ export async function PATCH(req: NextRequest) {
     });
   }
   await audit("settings.updated", "user_settings", user.id);
+  invalidateUserSession(user.id);
+  invalidateCache(`me:${user.id}`);
+  invalidateCache(`calendar:${user.id}`);
   return ok({
     ...settings,
     user: { name: nameValue !== undefined ? (nameValue.trim() || null) : user.name },

@@ -256,6 +256,12 @@ export interface CloseExitPreview {
   isLiveBrokerFeed: boolean;
 }
 
+export type InitialRiskSource =
+  | "execution_stop"
+  | "planned_stop_confirmed"
+  | "historical_stop_entry"
+  | "user_entered";
+
 export interface InitialRiskSnapshot {
   initialStopPrice: string;
   actualEntryPrice: string;
@@ -266,6 +272,8 @@ export interface InitialRiskSnapshot {
   fxRateUsed: number | null;
   fxRateSource: string;
   capturedAt: string;
+  source?: InitialRiskSource;
+  correctedAt?: string;
 }
 
 export function parseInitialRiskSnapshot(
@@ -276,13 +284,42 @@ export function parseInitialRiskSnapshot(
     const parsed = JSON.parse(setupJson);
     const snap = parsed?._initialRiskSnapshot;
     if (
-      snap &&
+      !snap ||
+      typeof snap !== "object" ||
+      typeof snap.initialRiskAccountCents !== "number" ||
+      !Number.isFinite(snap.initialRiskAccountCents) ||
+      snap.initialRiskAccountCents <= 0
+    ) {
+      return null;
+    }
+
+    // Explicit manual account-currency risk entered when entry/stop prices are unavailable
+    if (snap.source === "user_entered" && typeof snap.accountCurrency === "string") {
+      return {
+        initialStopPrice: typeof snap.initialStopPrice === "string" ? snap.initialStopPrice : "",
+        actualEntryPrice: typeof snap.actualEntryPrice === "string" ? snap.actualEntryPrice : "",
+        actualQuantity: typeof snap.actualQuantity === "string" ? snap.actualQuantity : "",
+        initialRiskNativeCents:
+          typeof snap.initialRiskNativeCents === "number" && snap.initialRiskNativeCents > 0
+            ? snap.initialRiskNativeCents
+            : snap.initialRiskAccountCents,
+        initialRiskAccountCents: snap.initialRiskAccountCents,
+        accountCurrency: snap.accountCurrency,
+        fxRateUsed: typeof snap.fxRateUsed === "number" ? snap.fxRateUsed : 1,
+        fxRateSource: typeof snap.fxRateSource === "string" ? snap.fxRateSource : "user_entered",
+        capturedAt: typeof snap.capturedAt === "string" ? snap.capturedAt : new Date().toISOString(),
+        source: "user_entered",
+        ...(typeof snap.correctedAt === "string" ? { correctedAt: snap.correctedAt } : {}),
+      };
+    }
+
+    if (
       typeof snap.initialStopPrice === "string" &&
       snap.initialStopPrice.trim() !== "" &&
       typeof snap.actualEntryPrice === "string" &&
+      snap.actualEntryPrice.trim() !== "" &&
       typeof snap.actualQuantity === "string" &&
-      typeof snap.initialRiskAccountCents === "number" &&
-      snap.initialRiskAccountCents > 0
+      snap.actualQuantity.trim() !== ""
     ) {
       return snap as InitialRiskSnapshot;
     }
@@ -300,6 +337,8 @@ export function buildInitialRiskSnapshot(params: {
   initialRiskAccountCents: number | null | undefined;
   accountCurrency: string;
   fxResolution: QuoteToAccountFxResolution;
+  source?: InitialRiskSource;
+  correctedAt?: string;
 }): InitialRiskSnapshot | null {
   if (
     !params.initialStopPrice ||
@@ -313,6 +352,7 @@ export function buildInitialRiskSnapshot(params: {
   ) {
     return null;
   }
+  const nowIso = new Date().toISOString();
   return {
     initialStopPrice: params.initialStopPrice.trim(),
     actualEntryPrice: params.actualEntryPrice,
@@ -322,7 +362,39 @@ export function buildInitialRiskSnapshot(params: {
     accountCurrency: params.accountCurrency,
     fxRateUsed: params.fxResolution.conversionRate,
     fxRateSource: params.fxResolution.rateSource,
-    capturedAt: new Date().toISOString(),
+    capturedAt: nowIso,
+    source: params.source ?? "execution_stop",
+    ...(params.correctedAt ? { correctedAt: params.correctedAt } : {}),
+  };
+}
+
+export function buildManualInitialRiskSnapshot(params: {
+  manualInitialRiskAccountCents: number;
+  accountCurrency: string;
+  actualEntryPrice?: string | null;
+  actualQuantity?: string | null;
+  initialStopPrice?: string | null;
+}): InitialRiskSnapshot | null {
+  if (
+    !Number.isFinite(params.manualInitialRiskAccountCents) ||
+    params.manualInitialRiskAccountCents <= 0
+  ) {
+    return null;
+  }
+  const cents = Math.round(params.manualInitialRiskAccountCents);
+  const nowIso = new Date().toISOString();
+  return {
+    initialStopPrice: params.initialStopPrice?.trim() || "",
+    actualEntryPrice: params.actualEntryPrice?.trim() || "",
+    actualQuantity: params.actualQuantity?.trim() || "",
+    initialRiskNativeCents: cents,
+    initialRiskAccountCents: cents,
+    accountCurrency: params.accountCurrency || "USD",
+    fxRateUsed: 1,
+    fxRateSource: "user_entered",
+    capturedAt: nowIso,
+    source: "user_entered",
+    correctedAt: nowIso,
   };
 }
 

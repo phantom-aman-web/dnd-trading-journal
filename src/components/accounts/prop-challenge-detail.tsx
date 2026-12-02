@@ -25,6 +25,7 @@ import {
   Info,
   Building,
   RotateCcw,
+  RefreshCw,
   Percent,
   Wallet,
   AlertOctagon,
@@ -65,6 +66,7 @@ import {
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { formatProfitFactor } from "@/lib/money";
+import { formatInstantInTimezone } from "@/lib/trading-session";
 import {
   simulateHypotheticalScenario,
   isSyntheticSampleTrade,
@@ -418,6 +420,7 @@ export function PropChallengeDetail({ challengeId, onBack }: PropChallengeDetail
   const [isDisputeModalOpen, setIsDisputeModalOpen] = useState(false);
   const [isPayoutModalOpen, setIsPayoutModalOpen] = useState(false);
   const [isRuleModalOpen, setIsRuleModalOpen] = useState(false);
+  const [isReconcileModalOpen, setIsReconcileModalOpen] = useState(false);
   const [selectedFundedPhase, setSelectedFundedPhase] = useState<PropPhaseConfig | null>(null);
 
   // Transition policy state
@@ -529,6 +532,48 @@ export function PropChallengeDetail({ challengeId, onBack }: PropChallengeDetail
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ["prop-challenge", challengeId] });
       queryClient.invalidateQueries({ queryKey: ["prop-challenges"] });
+    },
+  });
+
+  const reconciliationPreviewQuery = useQuery({
+    queryKey: ["prop-challenge-reconcile-preview", challengeId],
+    queryFn: async () => {
+      const res = await fetch(`/api/prop-challenges/${challengeId}/reconcile`, { cache: "no-store" });
+      if (!res.ok) throw new Error("Failed to preview historical reconciliation");
+      return res.json();
+    },
+    enabled: isReconcileModalOpen,
+    staleTime: 0,
+  });
+
+  const reconcileMutation = useMutation({
+    mutationFn: async () => {
+      const res = await fetch(`/api/prop-challenges/${challengeId}/reconcile`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => null);
+        throw new Error(err?.error || "Failed to recalculate from trade history");
+      }
+      return res.json();
+    },
+    onSuccess: (res: any) => {
+      queryClient.invalidateQueries({ queryKey: ["prop-challenge", challengeId] });
+      queryClient.invalidateQueries({ queryKey: ["prop-challenge-reconcile-preview", challengeId] });
+      queryClient.invalidateQueries({ queryKey: ["prop-challenges"] });
+      const eligibleCount = res?.counts?.eligibleCount ?? res?.tradeCount ?? 0;
+      const excludedCount = res?.counts?.excludedCount ?? 0;
+      const statusMsg = res?.statusChanged
+        ? ` Status updated: ${res.previousStatus} -> ${res.nextStatus}.`
+        : "";
+      toast.success(
+        `Reconciled ${eligibleCount} eligible trade${eligibleCount === 1 ? "" : "s"} (${excludedCount} excluded) across ${res?.tradingDaysCount ?? 0} trading day${(res?.tradingDaysCount ?? 0) === 1 ? "" : "s"}.${statusMsg}`,
+      );
+      setIsReconcileModalOpen(false);
+    },
+    onError: (err: any) => {
+      toast.error(err?.message || "Failed to recalculate challenge");
     },
   });
 
@@ -738,6 +783,16 @@ export function PropChallengeDetail({ challengeId, onBack }: PropChallengeDetail
           )}
 
           <Button
+            onClick={() => setIsReconcileModalOpen(true)}
+            variant="outline"
+            size="sm"
+            className="gap-1.5 text-xs text-foreground cursor-pointer"
+          >
+            <RefreshCw className={cn("h-3.5 w-3.5 text-primary", reconcileMutation.isPending && "animate-spin")} />
+            Recalculate from History
+          </Button>
+
+          <Button
             onClick={() => setIsDisputeModalOpen(true)}
             variant="outline"
             size="sm"
@@ -748,6 +803,57 @@ export function PropChallengeDetail({ challengeId, onBack }: PropChallengeDetail
           </Button>
         </div>
       </div>
+
+      {/* Historical Trade Reconciliation Summary Banner */}
+      {challenge.reconciliation && (
+        <div className="p-3.5 rounded-xl border border-border/70 bg-card/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="font-semibold text-foreground">Historical Trade Reconciliation</span>
+              <Badge variant="outline" className="font-mono text-[10px]">
+                {challenge.reconciliation.counts?.eligibleCount ?? 0} eligible
+              </Badge>
+              {(challenge.reconciliation.counts?.excludedCount ?? 0) > 0 && (
+                <Badge variant="secondary" className="font-mono text-[10px]">
+                  {challenge.reconciliation.counts.excludedCount} excluded
+                </Badge>
+              )}
+              {(challenge.reconciliation.overlappingChallenges?.length ?? 0) > 0 && (
+                <Badge className="bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/30 font-mono text-[10px]">
+                  Overlapping challenge ambiguity flagged
+                </Badge>
+              )}
+            </div>
+            <p className="text-[11px] text-muted-foreground">
+              Window: <span className="font-mono">{formatInstantInTimezone(challenge.reconciliation.windowStart, challenge.resetTimezone || "America/New_York")}</span>
+              {" -> "}
+              <span className="font-mono">{challenge.reconciliation.windowEnd ? formatInstantInTimezone(challenge.reconciliation.windowEnd, challenge.resetTimezone || "America/New_York") : "Ongoing"}</span>
+              {" • "}Firm TZ: <span className="font-mono">{challenge.resetTimezone || "America/New_York"}</span>
+            </p>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setIsReconcileModalOpen(true)}
+              className="h-8 text-xs cursor-pointer"
+            >
+              Inspect History
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => reconcileMutation.mutate()}
+              disabled={reconcileMutation.isPending}
+              className="h-8 text-xs gap-1.5 cursor-pointer"
+            >
+              <RefreshCw className={cn("h-3 w-3", reconcileMutation.isPending && "animate-spin")} />
+              Recalculate
+            </Button>
+          </div>
+        </div>
+      )}
 
       {/* Rule Alerts Banner (Feature 73) */}
       {activeAlerts.length > 0 && (
@@ -2360,6 +2466,167 @@ export function PropChallengeDetail({ challengeId, onBack }: PropChallengeDetail
         phase={selectedFundedPhase || activePhase}
         lifecycle={lifecycle}
       />
+
+      {/* MODAL 6: Historical Trade Reconciliation Preview & Audit */}
+      <Dialog open={isReconcileModalOpen} onOpenChange={setIsReconcileModalOpen}>
+        <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <RefreshCw className="h-4 w-4 text-primary" />
+              Reconcile Historical Trades
+            </DialogTitle>
+            <DialogDescription className="text-xs">
+              Deterministic replay of account trades matching this challenge window (
+              {challenge.resetTimezone || "America/New_York"}, reset{" "}
+              {String(challenge.resetHour ?? 17).padStart(2, "0")}:00). Does not double-count or overwrite Challenge Start Date.
+            </DialogDescription>
+          </DialogHeader>
+
+          {(() => {
+            const preview = reconciliationPreviewQuery.data || challenge.reconciliation;
+            if (reconciliationPreviewQuery.isLoading && !preview) {
+              return (
+                <div className="py-8 text-center text-xs text-muted-foreground">
+                  Computing reconciliation preview from trade history...
+                </div>
+              );
+            }
+            if (!preview) {
+              return (
+                <div className="py-6 text-center text-xs text-muted-foreground">
+                  No reconciliation preview available yet.
+                </div>
+              );
+            }
+
+            const counts = preview.counts || {};
+            const previewEligible: any[] = preview.eligibleTrades || [];
+            const previewExcluded: any[] = preview.excludedTrades || [];
+            const overlapping: any[] = preview.overlappingChallenges || [];
+
+            return (
+              <div className="space-y-4 text-xs py-2">
+                {overlapping.length > 0 && (
+                  <div className="p-3 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-700 dark:text-amber-300 space-y-1">
+                    <div className="font-semibold flex items-center gap-1.5">
+                      <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                      Overlapping Challenge Window Detected
+                    </div>
+                    <p className="text-[11px]">
+                      Another active/non-expired challenge on this same account overlaps this period (
+                      {overlapping.map((o: any) => o.name).join(", ")}). Overlapping trades are flagged and excluded to prevent silent double-counting.
+                    </p>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                  <div className="p-2.5 rounded-lg bg-muted/40 border border-border/50">
+                    <div className="text-[10px] font-mono uppercase text-muted-foreground">Eligible Trades</div>
+                    <div className="font-bold font-mono text-sm text-profit mt-0.5">{counts.eligibleCount ?? 0}</div>
+                  </div>
+                  <div className="p-2.5 rounded-lg bg-muted/40 border border-border/50">
+                    <div className="text-[10px] font-mono uppercase text-muted-foreground">Excluded Trades</div>
+                    <div className="font-bold font-mono text-sm text-foreground mt-0.5">{counts.excludedCount ?? 0}</div>
+                  </div>
+                  <div className="p-2.5 rounded-lg bg-muted/40 border border-border/50">
+                    <div className="text-[10px] font-mono uppercase text-muted-foreground">Net P&amp;L</div>
+                    <div
+                      className={cn(
+                        "font-bold font-mono text-sm mt-0.5",
+                        (preview.netPnlCents ?? 0) >= 0 ? "text-profit" : "text-loss",
+                      )}
+                    >
+                      {isPrivate ? "••••••" : formatSignedCents(preview.netPnlCents ?? 0, currency).text}
+                    </div>
+                  </div>
+                  <div className="p-2.5 rounded-lg bg-muted/40 border border-border/50">
+                    <div className="text-[10px] font-mono uppercase text-muted-foreground">Status</div>
+                    <div className="font-bold font-mono text-sm uppercase mt-0.5">
+                      {preview.statusChanged ? `${preview.previousStatus} -> ${preview.nextStatus}` : (preview.nextStatus || challenge.status)}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="rounded-lg border border-border/60 p-3 space-y-2">
+                    <div className="font-semibold text-foreground flex items-center justify-between">
+                      <span>Contributing Eligible Trades ({previewEligible.length})</span>
+                    </div>
+                    {previewEligible.length === 0 ? (
+                      <p className="text-[11px] text-muted-foreground">No eligible closed/realized trades in window.</p>
+                    ) : (
+                      <div className="max-h-44 overflow-y-auto space-y-1.5 pr-1">
+                        {previewEligible.map((t: any) => (
+                          <div key={t.id} className="flex items-center justify-between gap-2 p-1.5 rounded bg-muted/30 text-[11px]">
+                            <div className="min-w-0">
+                              <div className="font-mono font-medium truncate">
+                                {t.symbol} • {(t.direction || "").toUpperCase()}
+                              </div>
+                              <div className="text-[10px] text-muted-foreground">
+                                {formatInstantInTimezone(t.exitTime || t.entryTime, challenge.resetTimezone || "America/New_York")}
+                              </div>
+                            </div>
+                            <span
+                              className={cn(
+                                "font-mono font-semibold shrink-0",
+                                (t.attributedPnlCents ?? t.netPnlCents) >= 0 ? "text-profit" : "text-loss",
+                              )}
+                            >
+                              {isPrivate ? "•••" : formatSignedCents(t.attributedPnlCents ?? t.netPnlCents, currency).text}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="rounded-lg border border-border/60 p-3 space-y-2">
+                    <div className="font-semibold text-foreground flex items-center justify-between">
+                      <span>Excluded / Flagged ({previewExcluded.length})</span>
+                    </div>
+                    {previewExcluded.length === 0 ? (
+                      <p className="text-[11px] text-muted-foreground">No trades excluded from this account.</p>
+                    ) : (
+                      <div className="max-h-44 overflow-y-auto space-y-1.5 pr-1">
+                        {previewExcluded.map((t: any) => (
+                          <div key={t.id} className="p-1.5 rounded bg-muted/20 text-[11px] space-y-0.5">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-mono font-medium truncate">
+                                {t.symbol} ({t.status})
+                              </span>
+                              <span className="font-mono text-muted-foreground shrink-0">
+                                {isPrivate ? "•••" : formatSignedCents(t.netPnlCents || 0, currency).text}
+                              </span>
+                            </div>
+                            <div className="text-[10px] text-amber-600 dark:text-amber-400">
+                              {t.reasonLabel}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
+
+          <DialogFooter className="gap-2">
+            <Button variant="outline" size="sm" onClick={() => setIsReconcileModalOpen(false)}>
+              Close
+            </Button>
+            <Button
+              size="sm"
+              onClick={() => reconcileMutation.mutate()}
+              disabled={reconcileMutation.isPending}
+              className="gap-1.5 cursor-pointer"
+            >
+              <RefreshCw className={cn("h-3.5 w-3.5", reconcileMutation.isPending && "animate-spin")} />
+              {reconcileMutation.isPending ? "Recalculating..." : "Recalculate from Trade History"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

@@ -19,7 +19,9 @@ import {
   resolveBrokerReportedPnl,
 } from "@/lib/instrument-bridge";
 import { resolveInstrumentForServer } from "@/lib/instrument-resolver";
+import { reconcilePropChallengesForAccount } from "@/lib/prop-reconciliation";
 import { normalizeCsvDecimal, parseCsvMoneyCents } from "@/lib/broker-csv-presets";
+import { classifyTradingSession, resolveAppTimezone } from "@/lib/trading-session";
 
 /**
  * Validates request timestamp for replay protection (max age 5 minutes)
@@ -240,6 +242,12 @@ export async function executeBrokerSync(
   const matchedTicketIds = new Set(matches.map((m) => m.brokerTrade.ticketId));
 
   // Ingest missing broker trades as server-normalized journal trades
+  const userSettings = await db.userSettings.findUnique({
+    where: { userId },
+    select: { timezone: true, displayTimezone: true, tradingTimezone: true },
+  });
+  const appTimezone = resolveAppTimezone(userSettings);
+
   let newImportedTrades = 0;
   for (const bTrade of incomingBrokerTrades) {
     if (matchedTicketIds.has(bTrade.ticketId)) continue;
@@ -333,6 +341,10 @@ export async function executeBrokerSync(
           })
         : null;
 
+      const derivedSession = parsedEntryTime && !isNaN(parsedEntryTime.getTime())
+        ? classifyTradingSession(parsedEntryTime, { market: instr.market }).session
+        : null;
+
       await db.trade.create({
         data: {
           userId,
@@ -341,6 +353,8 @@ export async function executeBrokerSync(
           instrumentSymbol: instr.symbol,
           market: instr.market,
           direction: bTrade.direction,
+          session: derivedSession,
+          tradingTimezone: appTimezone,
           status: derivePersistedTradeStatus({
             engineStatus: calc.status,
             engineOutcome: calc.outcome,
@@ -393,6 +407,10 @@ export async function executeBrokerSync(
     } catch (importErr) {
       console.warn(`Failed to ingest broker trade #${bTrade.ticketId}:`, importErr);
     }
+  }
+
+  if (newImportedTrades > 0) {
+    await reconcilePropChallengesForAccount(userId, accountId).catch(() => {});
   }
 
   return {

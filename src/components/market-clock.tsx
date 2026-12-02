@@ -9,6 +9,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Clock } from "lucide-react";
+import { classifyTradingSession } from "@/lib/trading-session";
 
 /**
  * DnD — New York Market Clock.
@@ -163,8 +164,8 @@ function buildNyTimeParts(date: Date): NyTimeParts {
   if (dayPeriod === "AM" && hourNum === 12) hourNum = 0;
   const minuteNum = parseInt(minute, 10) || 0;
 
-  const session = getSessionForNyHour(hourNum, minuteNum);
-  const sessionLabel = SESSION_LABELS[session] ?? "—";
+  const classified = classifyTradingSession(date);
+  const sessionLabel = classified.shortLabel;
   const offsetLabel = getNyOffsetLabel(date);
 
   return {

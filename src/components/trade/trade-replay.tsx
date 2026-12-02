@@ -51,6 +51,12 @@ interface TradeReplayProps {
     plannedEntryPrice?: string | null;
     plannedStopPrice?: string | null;
     plannedTargetPrice?: string | null;
+    actualR?: string | null;
+    netPnlCents?: number | null;
+    feesCents?: number | null;
+    commissionCents?: number | null;
+    swapCents?: number | null;
+    slippageCents?: number | null;
   };
 }
 
@@ -153,15 +159,30 @@ export function TradeReplay({ trade }: TradeReplayProps) {
       }
 
       const activeQty = DecimalJs.max(0, cumEntryQty.minus(cumExitQty)).toNumber();
-      const realizedCents = fxResolution.conversionRate != null
-        ? runningNativeCents
-            .times(fxResolution.conversionRate)
-            .toDecimalPlaces(0, DecimalJs.ROUND_HALF_EVEN)
-            .toNumber()
-        : 0;
-      const currentR = riskCents > 0 && fxResolution.conversionRate != null
-        ? realizedCents / riskCents
-        : null;
+      const isFinalClosedStep =
+        i === sortedFills.length - 1 &&
+        activeQty <= 0.0001 &&
+        (trade.status === "closed" ||
+          trade.status === "win" ||
+          trade.status === "loss" ||
+          trade.status === "breakeven");
+      const rawStepPnlCents =
+        fxResolution.conversionRate != null
+          ? runningNativeCents
+              .times(fxResolution.conversionRate)
+              .toDecimalPlaces(0, DecimalJs.ROUND_HALF_EVEN)
+              .toNumber()
+          : 0;
+      const realizedCents =
+        isFinalClosedStep && trade.netPnlCents != null && replayTrustStatus !== "unavailable"
+          ? trade.netPnlCents
+          : rawStepPnlCents;
+      const currentR =
+        riskCents > 0 && fxResolution.conversionRate != null && replayTrustStatus !== "unavailable"
+          ? isFinalClosedStep && trade.actualR != null && trade.actualR !== ""
+            ? Number(trade.actualR)
+            : realizedCents / riskCents
+          : null;
 
       let phase = "Building Position";
       if (fill.kind === "exit") {
@@ -479,8 +500,27 @@ export function TradeReplay({ trade }: TradeReplayProps) {
                 </span>
               </div>
               <div className="font-mono text-[11px] text-muted-foreground mt-0.5">
-                Return R: <span className={cn("font-semibold", activeState.realizedR != null && activeState.realizedR > 0 ? "text-profit" : activeState.realizedR != null && activeState.realizedR < 0 ? "text-loss" : "text-muted-foreground")}>
-                  {activeState.realizedR != null ? formatR(String(activeState.realizedR)) : "Unavailable"}
+                {activeState.activeRemainingQty <= 0.0001 ? "Actual R:" : "Step R:"}{" "}
+                <span
+                  className={cn(
+                    "font-semibold",
+                    activeState.realizedR != null && activeState.realizedR > 0
+                      ? "text-profit"
+                      : activeState.realizedR != null && activeState.realizedR < 0
+                        ? "text-loss"
+                        : "text-muted-foreground",
+                  )}
+                  title={
+                    activeState.realizedR != null
+                      ? initialRiskSnapshot?.source === "user_entered"
+                        ? "Computed from User-Entered Historical Initial Risk"
+                        : "Computed from locked Actual Initial Risk"
+                      : riskCents <= 0
+                        ? "Initial protective stop not confirmed — record in Trade Detail Summary to unlock step-by-step R"
+                        : "Financial result unverified"
+                  }
+                >
+                  {activeState.realizedR != null ? formatR(String(activeState.realizedR)) : "R Unavailable"}
                 </span>
               </div>
             </div>

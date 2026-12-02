@@ -900,5 +900,100 @@ describe("Initial Risk Provenance, Snapshot Immutability & Missing Initial Stop 
     expect(finDisplay.actualInitialRiskCents).toBeNull();
     expect(finDisplay.plannedRiskCents).toBe(50000);
     expect(finDisplay.actualRBasis).toBe("unavailable");
+    expect(finDisplay.actualRUnavailableReason).toBeTruthy();
+  });
+
+  it("computes and exposes Actual R clearly alongside explicit unavailable reasons across all trade states", () => {
+    const winWithSnapshot = getTradeFinancialDisplay({
+      status: "closed",
+      netPnlCents: 125000,
+      actualR: "2.5",
+      plannedRiskAmountCents: 50000,
+      setupJson: JSON.stringify({
+        _initialRiskSnapshot: {
+          initialStopPrice: "1.0950",
+          actualEntryPrice: "1.1000",
+          actualQuantity: "1.00",
+          initialRiskNativeCents: 50000,
+          initialRiskAccountCents: 50000,
+          accountCurrency: "USD",
+          conversionRate: 1,
+          conversionDirection: "IDENTITY",
+          rateSource: "identity",
+          capturedAt: "2026-10-02T14:00:00.000Z",
+        },
+        _economicsProvenance: buildTradeProvenanceRecord({
+          economicsStatus: "verified_catalog",
+          instrumentSource: "catalog",
+          quoteCurrency: "USD",
+          pointValueCents: 100000,
+          fxResolution: resolveQuoteToAccountConversion("USD", "USD"),
+        }),
+      }),
+    });
+    expect(winWithSnapshot.actualRAvailable).toBe(true);
+    expect(winWithSnapshot.actualInitialRiskCents).toBe(50000);
+    expect(winWithSnapshot.actualRBasis).toBe("actual_initial_risk");
+    expect(winWithSnapshot.actualRUnavailableReason).toBeNull();
+
+    const lossWithSnapshot = getTradeFinancialDisplay({
+      status: "closed",
+      netPnlCents: -50000,
+      actualR: "-1.0",
+      plannedRiskAmountCents: 50000,
+      setupJson: JSON.stringify({
+        _initialRiskSnapshot: {
+          initialStopPrice: "1.0950",
+          actualEntryPrice: "1.1000",
+          actualQuantity: "1.00",
+          initialRiskNativeCents: 50000,
+          initialRiskAccountCents: 50000,
+          accountCurrency: "USD",
+          conversionRate: 1,
+          conversionDirection: "IDENTITY",
+          rateSource: "identity",
+          capturedAt: "2026-10-02T14:00:00.000Z",
+        },
+        _economicsProvenance: buildTradeProvenanceRecord({
+          economicsStatus: "verified_catalog",
+          instrumentSource: "catalog",
+          quoteCurrency: "USD",
+          pointValueCents: 100000,
+          fxResolution: resolveQuoteToAccountConversion("USD", "USD"),
+        }),
+      }),
+    });
+    expect(lossWithSnapshot.actualRAvailable).toBe(true);
+    expect(lossWithSnapshot.actualInitialRiskCents).toBe(50000);
+    expect(lossWithSnapshot.actualRBasis).toBe("actual_initial_risk");
+    expect(lossWithSnapshot.actualRUnavailableReason).toBeNull();
+
+    const closedMissingInitialStop = getTradeFinancialDisplay({
+      status: "closed",
+      netPnlCents: 60000,
+      actualR: null,
+      plannedRiskAmountCents: 50000,
+      setupJson: JSON.stringify({
+        _economicsProvenance: buildTradeProvenanceRecord({
+          economicsStatus: "verified_catalog",
+          instrumentSource: "catalog",
+          quoteCurrency: "USD",
+          pointValueCents: 100000,
+          fxResolution: resolveQuoteToAccountConversion("USD", "USD"),
+        }),
+      }),
+    });
+    expect(closedMissingInitialStop.actualRAvailable).toBe(false);
+    expect(closedMissingInitialStop.actualInitialRiskCents).toBeNull();
+    expect(closedMissingInitialStop.actualRUnavailableReason).toContain("Initial protective stop");
+
+    const openTrade = getTradeFinancialDisplay({
+      status: "open",
+      netPnlCents: 0,
+      actualR: null,
+      plannedRiskAmountCents: 50000,
+    });
+    expect(openTrade.actualRAvailable).toBe(false);
+    expect(openTrade.actualRUnavailableReason).toContain("still open");
   });
 });

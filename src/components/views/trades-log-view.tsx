@@ -63,6 +63,7 @@ import {
 import { dToNumber } from "@/lib/decimal";
 import { CloseTradeModal } from "@/components/trade/close-trade-modal";
 import { ExecuteTradeModal } from "@/components/trade/execute-trade-modal";
+import { HistoricalRiskModal } from "@/components/trade/historical-risk-modal";
 import { SavedFilterPresets, type FilterState } from "@/components/trades/saved-filter-presets";
 import { useWorkspaceStore } from "@/lib/workspace-store";
 import { usePrivacyStore, maskSignedCents } from "@/lib/privacy-store";
@@ -70,6 +71,8 @@ import { resolveTradesLogTab, type TradesLogTab } from "@/lib/trades-log-tabs";
 import { ObservationDetailDialog } from "@/components/no-trades/observation-detail-dialog";
 import { TradeTelegramComposerDialog } from "@/components/telegram/trade-telegram-composer-dialog";
 import { isSyntheticSampleTrade } from "@/lib/prop-firm-engine";
+import { useAppTimezone } from "@/lib/use-app-timezone";
+import { formatInstantInTimezone, getSessionLabel } from "@/lib/trading-session";
 
 /* ------------------------------------------------------------------ */
 /* Data fetching                                                       */
@@ -86,13 +89,14 @@ interface TradeRow {
   exitTime: string | null;
   netPnlCents: number;
   actualR: string | null;
+  plannedRR?: string | null;
   isDraft: boolean;
   accountId: string;
   strategyId: string | null;
   strategyVersionId?: string | null;
   strategy?: { id: string; name: string } | null;
   strategyVersion?: { id: string; versionLabel: string; strategyId?: string } | null;
-  account?: { id: string; name: string } | null;
+  account?: { id: string; name: string; currency?: string | null } | null;
   planAdherenceJson: string | null;
   setupJson?: string | null;
   tagsJson?: string | null;
@@ -258,6 +262,7 @@ function getPageNumbers(currentPage: number, totalPages: number): (number | "...
 export function TradesLogView() {
   const { navigate, params, setParams, selectedAccountId, setSelectedAccountId } = useNav();
   const { user } = useAuth();
+  const { timezone: appTimezone } = useAppTimezone();
 
   const accountFilter = selectedAccountId || params.accountId || "all";
   function setAccountFilter(v: string) {
@@ -288,6 +293,7 @@ export function TradesLogView() {
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
   const [closeTradeId, setCloseTradeId] = useState<string | null>(null);
   const [executeTradeId, setExecuteTradeId] = useState<string | null>(null);
+  const [riskCorrectionTrade, setRiskCorrectionTrade] = useState<TradeRow | null>(null);
   const [telegramComposerTradeId, setTelegramComposerTradeId] = useState<string | null>(null);
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState<boolean>(false);
 
@@ -1199,9 +1205,10 @@ export function TradesLogView() {
                 const rNum = finDisplay.actualRAvailable && t.actualR ? dToNumber(t.actualR) : null;
                 const isFav = isFavorite(t.id);
                 const dateStr = t.entryTime
-                  ? new Date(t.entryTime).toLocaleDateString("en-US", {
-                      month: "short",
-                      day: "numeric",
+                  ? formatInstantInTimezone(t.entryTime, appTimezone, {
+                      includeDate: true,
+                      includeTime: false,
+                      includeTz: false,
                     })
                   : "—";
 
@@ -1263,9 +1270,15 @@ export function TradesLogView() {
                       </div>
                     </div>
 
-                    <div className="flex items-center justify-between text-xs text-muted-foreground">
-                      <div className="flex items-center gap-1.5 truncate max-w-[210px]">
+                    <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+                      <div className="flex items-center gap-1.5 truncate min-w-0">
                         <span>{dateStr}</span>
+                        {t.session && (
+                          <>
+                            <span>•</span>
+                            <span className="truncate">{getSessionLabel(t.session, true)}</span>
+                          </>
+                        )}
                         {setup && (
                           <>
                             <span>•</span>
@@ -1273,19 +1286,49 @@ export function TradesLogView() {
                           </>
                         )}
                       </div>
-                      <div className="flex items-center gap-2">
-                        {formatR(t.actualR) && (
+                      <div className="flex items-center gap-2 shrink-0">
+                        {finDisplay.actualRAvailable ? (
                           <span
                             className={cn(
-                              "tabular-nums font-medium",
+                              "tabular-nums font-semibold",
                               rNum != null && rNum > 0
                                 ? "text-profit"
                                 : rNum != null && rNum < 0
                                   ? "text-loss"
                                   : "text-muted-foreground",
                             )}
+                            title="Actual R (Realized Net P&L ÷ Actual Initial Risk)"
                           >
                             {isPrivate ? "••••••" : formatR(t.actualR)}
+                          </span>
+                        ) : st.label === "Planned" && t.plannedRR ? (
+                          <span
+                            className="tabular-nums text-[11px] text-muted-foreground"
+                            title="Planned R:R (not executed yet)"
+                          >
+                            Plan {formatR(t.plannedRR)}
+                          </span>
+                        ) : finDisplay.pnlAvailable && st.label === "Closed" && !finDisplay.isPartialRealized ? (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setRiskCorrectionTrade(t);
+                            }}
+                            className="text-[11px] text-amber-600 dark:text-amber-400 hover:underline underline-offset-2 font-medium cursor-pointer"
+                            title={
+                              (finDisplay.actualRUnavailableReason ?? "Actual initial risk snapshot missing.") +
+                              " Click to confirm stop or set historical initial risk."
+                            }
+                          >
+                            R Unavailable · Set Risk
+                          </button>
+                        ) : (
+                          <span
+                            className="text-[11px] text-muted-foreground/80"
+                            title={finDisplay.actualRUnavailableReason ?? "Actual R unavailable"}
+                          >
+                            R Unavailable
                           </span>
                         )}
                         {!t.isDraft && (
@@ -1348,7 +1391,7 @@ export function TradesLogView() {
                         )}
                       </div>
                     </th>
-                    <th className="px-4 py-3 text-right hidden sm:table-cell">R Multiple</th>
+                    <th className="px-4 py-3 text-right hidden sm:table-cell">Actual R</th>
                     <th className="px-4 py-3 text-right hidden lg:table-cell">Adherence / Notes</th>
                     <th className="px-4 py-3 text-right"></th>
                   </tr>
@@ -1472,10 +1515,10 @@ export function TradesLogView() {
                         </td>
                         <td className="px-4 py-3 whitespace-nowrap tabular-nums text-muted-foreground">
                           {t.entryTime
-                            ? new Date(t.entryTime).toLocaleDateString("en-US", {
-                                month: "short",
-                                day: "numeric",
-                                year: "numeric",
+                            ? formatInstantInTimezone(t.entryTime, appTimezone, {
+                                includeDate: true,
+                                includeTime: false,
+                                includeTz: false,
                               })
                             : "—"}
                         </td>
@@ -1527,19 +1570,47 @@ export function TradesLogView() {
                           className={cn(
                             "px-4 py-3 text-right tabular-nums whitespace-nowrap hidden sm:table-cell",
                             rNum == null
-                              ? "text-muted-foreground/70"
+                              ? "text-muted-foreground/80"
                               : rNum > 0
-                                ? "text-profit font-medium"
+                                ? "text-profit font-semibold"
                                 : rNum < 0
-                                  ? "text-loss font-medium"
-                                  : "text-muted-foreground",
+                                  ? "text-loss font-semibold"
+                                  : "text-muted-foreground font-medium",
                           )}
+                          title={
+                            finDisplay.actualRAvailable
+                              ? "Actual R (Realized Net P&L ÷ Actual Initial Risk)"
+                              : st.label === "Planned" && t.plannedRR
+                                ? "Planned R:R (not executed yet)"
+                                : finDisplay.actualRUnavailableReason ?? "Actual R unavailable"
+                          }
                         >
-                          {!finDisplay.actualRAvailable
-                            ? "—"
-                            : isPrivate
-                              ? "••••••"
-                              : formatR(t.actualR)}
+                          {finDisplay.actualRAvailable ? (
+                            isPrivate ? "••••••" : formatR(t.actualR)
+                          ) : st.label === "Planned" && t.plannedRR ? (
+                            <span className="text-[11px] text-muted-foreground">
+                              Plan {formatR(t.plannedRR)}
+                            </span>
+                          ) : finDisplay.pnlAvailable && st.label === "Closed" && !finDisplay.isPartialRealized ? (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setRiskCorrectionTrade(t);
+                              }}
+                              className="text-[11px] text-amber-600 dark:text-amber-400 hover:underline underline-offset-2 font-medium cursor-pointer"
+                              title={
+                                (finDisplay.actualRUnavailableReason ?? "Actual initial risk snapshot missing.") +
+                                " Click to confirm stop or set historical initial risk."
+                              }
+                            >
+                              R Unavailable · Set Risk
+                            </button>
+                          ) : (
+                            <span className="text-[11px] text-muted-foreground/80">
+                              R Unavailable
+                            </span>
+                          )}
                         </td>
                         <td className="px-4 py-3 text-right tabular-nums text-muted-foreground hidden lg:table-cell">
                           {adherence == null ? (
@@ -1811,6 +1882,17 @@ export function TradesLogView() {
         tradeId={executeTradeId}
         onClose={() => setExecuteTradeId(null)}
       />
+
+      {/* Historical Initial Risk & Actual R Correction Modal */}
+      {riskCorrectionTrade && (
+        <HistoricalRiskModal
+          open={Boolean(riskCorrectionTrade)}
+          onOpenChange={(open) => {
+            if (!open) setRiskCorrectionTrade(null);
+          }}
+          trade={riskCorrectionTrade}
+        />
+      )}
 
       {/* Custom Per-Trade Telegram Post Composer */}
       <TradeTelegramComposerDialog

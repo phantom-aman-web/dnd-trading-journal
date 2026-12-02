@@ -3,18 +3,17 @@ import { db } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { ok, bad, toApiError, parseJson } from "@/lib/api";
 import {
-  evaluatePropChallenge,
-  type TradeForChallenge,
-} from "@/lib/prop-firm-engine";
-import {
-  parsePropLifecycleMetadata,
   serializePropLifecycleMetadata,
   generateDefaultPhasesForModel,
-  evaluatePropLifecycle,
   calculatePropAggregates,
   type PropAccountModel,
-  type TradeForLifecycle,
 } from "@/lib/prop-lifecycle-engine";
+import {
+  computePropChallengeReconciliation,
+  reconcilePropChallengeFromHistory,
+} from "@/lib/prop-reconciliation";
+import { isRealizedChallengeTrade } from "@/lib/prop-firm-engine";
+import { getZonedDateTimeParts, zonedDateTimeToUtc } from "@/lib/trading-session";
 
 export async function GET(req: NextRequest) {
   let user;
@@ -49,123 +48,112 @@ export async function GET(req: NextRequest) {
     orderBy: { createdAt: "desc" },
   });
 
-  // Calculate live metrics & lifecycle intelligence for each challenge
+  // Calculate live metrics & lifecycle intelligence for each challenge using strict configured startDate/endDate
   const items = await Promise.all(
     challenges.map(async (c) => {
-      // Find the earliest trade for this linked account (excluding archived trades)
-      const earliestTrade = await db.trade.findFirst({
-        where: { userId: user.id, accountId: c.accountId, isArchived: false },
-        orderBy: { entryTime: "asc" },
-        select: { entryTime: true, exitTime: true },
-      });
+      const [accountTrades, siblings] = await Promise.all([
+        db.trade.findMany({
+          where: {
+            userId: user.id,
+            accountId: c.accountId,
+            isArchived: false,
+          },
+          select: {
+            id: true,
+            instrumentSymbol: true,
+            direction: true,
+            entryPriceAvg: true,
+            grossPnlCents: true,
+            netPnlCents: true,
+            feesCents: true,
+            commissionCents: true,
+            entryTime: true,
+            exitTime: true,
+            createdAt: true,
+            status: true,
+            isDraft: true,
+            positionSize: true,
+            plannedRiskAmountCents: true,
+            plannedRiskPct: true,
+            newsEvent: true,
+            tagsJson: true,
+            notes: true,
+            setupGrade: true,
+            setupJson: true,
+            executions: {
+              select: {
+                id: true,
+                kind: true,
+                price: true,
+                quantity: true,
+                timestamp: true,
+              },
+              orderBy: { timestamp: "asc" },
+            },
+          },
+          orderBy: [{ exitTime: "asc" }, { entryTime: "asc" }, { createdAt: "asc" }],
+        }),
+        db.propChallenge.findMany({
+          where: {
+            userId: user.id,
+            accountId: c.accountId,
+            id: { not: c.id },
+            status: { not: "expired" },
+          },
+          select: {
+            id: true,
+            name: true,
+            propFirm: true,
+            status: true,
+            startDate: true,
+            endDate: true,
+          },
+        }),
+      ]);
 
-      let effectiveStartDate = c.startDate;
-      if (earliestTrade) {
-        const earliestTime = earliestTrade.entryTime || earliestTrade.exitTime;
-        if (earliestTime && new Date(earliestTime).getTime() < new Date(c.startDate).getTime()) {
-          effectiveStartDate = earliestTime;
-        }
+      const recon = computePropChallengeReconciliation(c as any, accountTrades as any, siblings);
+
+      if (
+        recon.nextStatus !== c.status ||
+        (recon.highWaterMarkCents && recon.highWaterMarkCents !== c.trailingHighWaterMarkCents)
+      ) {
+        await db.propChallenge
+          .update({
+            where: { id: c.id },
+            data: {
+              status: recon.nextStatus,
+              trailingHighWaterMarkCents: recon.highWaterMarkCents,
+            },
+          })
+          .catch(() => null);
       }
 
-      const trades = await db.trade.findMany({
-        where: {
-          userId: user.id,
-          accountId: c.accountId,
-          isArchived: false,
-          ...(c.endDate ? {
-            OR: [
-              { exitTime: { lte: c.endDate } },
-              { entryTime: { lte: c.endDate } },
-              { exitTime: null },
-            ],
-          } : {}),
-        },
-        select: {
-          id: true,
-          netPnlCents: true,
-          entryTime: true,
-          exitTime: true,
-          status: true,
-          isDraft: true,
-          positionSize: true,
-          plannedRiskAmountCents: true,
-          newsEvent: true,
-          instrumentSymbol: true,
-          tagsJson: true,
-          notes: true,
-          setupJson: true,
-        },
-      });
-
-      // Parse full lifecycle metadata
-      const lifecycleMeta = parsePropLifecycleMetadata(c.notes, c.account?.consistencyRate, {
-        startingBalanceCents: c.startingBalanceCents,
-        propFirm: c.propFirm,
-        stage: c.stage,
-        status: c.status,
-        profitTargetCents: c.profitTargetCents,
-        dailyLossLimitCents: c.dailyLossLimitCents,
-        dailyLossLimitPct: c.dailyLossLimitPct,
-        maxDrawdownCents: c.maxDrawdownCents,
-        maxDrawdownPct: c.maxDrawdownPct,
-        drawdownType: c.drawdownType,
-        minTradingDays: c.minTradingDays,
-        maxTradingDays: c.maxTradingDays,
-        startDate: effectiveStartDate,
-      });
-
-      // Standard engine evaluation for backward compatibility
-      const activePhase = lifecycleMeta.phases.find((p) => p.id === lifecycleMeta.currentPhaseId) || lifecycleMeta.phases[0];
-      const consistencyRule = activePhase?.rules.find((r) => r.ruleKey === "consistency");
-
-      const metrics = evaluatePropChallenge(
-        {
-          ...c,
-          consistencyRuleType: consistencyRule ? "single_day_max" : "none",
-          consistencyThresholdPct: consistencyRule?.config?.threshold ? Number(consistencyRule.config.threshold) : null,
-          consistencyAction: consistencyRule?.config?.consistencyAction || "dilution_required",
-          startDate: effectiveStartDate,
-          endDate: c.endDate,
-        },
-        trades as TradeForChallenge[]
-      );
-
-      // Advanced lifecycle & compliance evaluation
-      const lifecycleEval = evaluatePropLifecycle(
-        {
-          id: c.id,
-          propFirm: c.propFirm,
-          resetTimezone: c.resetTimezone,
-          resetHour: c.resetHour,
-          startDate: effectiveStartDate,
-          endDate: c.endDate,
-        },
-        lifecycleMeta,
-        trades as TradeForLifecycle[]
-      );
-
-      // Auto-update challenge status if changed
-      const nextStatus = lifecycleEval.status === "passed" || lifecycleEval.status === "breached"
-        ? lifecycleEval.status
-        : c.status;
-
-      if (nextStatus !== c.status) {
-        await db.propChallenge.update({
-          where: { id: c.id },
-          data: { status: nextStatus },
-        }).catch(() => null);
-      }
+      const accountTotalPnlCents = accountTrades
+        .filter((t) => isRealizedChallengeTrade(t as any))
+        .reduce((sum, t) => sum + (t.netPnlCents || 0), 0);
 
       return {
         ...c,
-        startDate: effectiveStartDate,
-        status: nextStatus,
-        userNotes: lifecycleMeta.userNotes,
-        metrics,
-        lifecycle: lifecycleEval,
-        meta: lifecycleMeta,
+        account: c.account
+          ? {
+              ...c.account,
+              currentBalanceCents: (c.account.startingBalanceCents ?? 0) + accountTotalPnlCents,
+            }
+          : c.account,
+        status: recon.nextStatus,
+        userNotes: recon.meta.userNotes,
+        metrics: recon.metrics,
+        lifecycle: recon.lifecycle,
+        meta: recon.meta,
+        reconciliation: {
+          counts: recon.counts,
+          overlappingChallenges: recon.overlappingChallenges,
+          windowStart: recon.windowStart,
+          windowEnd: recon.windowEnd,
+          reconciledAt: recon.reconciledAt,
+        },
       };
-    })
+    }),
   );
 
   // Compute aggregated statistics across all user challenges
@@ -209,6 +197,7 @@ export async function POST(req: NextRequest) {
     resetTimezone?: string;
     resetHour?: number;
     startDate?: string;
+    reconcileExistingHistory?: boolean;
     notes?: string;
     accountCostCents?: number;
     consistencyRuleType?: "single_day_max" | "daily_pnl_consistency" | "none";
@@ -237,6 +226,7 @@ export async function POST(req: NextRequest) {
     resetTimezone = "America/New_York",
     resetHour = 17,
     startDate,
+    reconcileExistingHistory = false,
     notes,
     accountCostCents = 54000,
     consistencyRuleType,
@@ -276,17 +266,55 @@ export async function POST(req: NextRequest) {
     ? (account.consistencyRate > 1 ? Math.round(account.consistencyRate) : Math.round(account.consistencyRate * 100))
     : null;
 
-  // Auto-detect earliest trade if startDate not explicitly provided
+  // Anchor startDate cleanly without dragging back across unrelated earlier months.
+  // If YYYY-MM-DD is provided, align to 00:00 in resetTimezone so all trades on that calendar date count.
   let effectiveStartDate: Date;
   if (startDate) {
-    effectiveStartDate = new Date(startDate);
-  } else {
-    const earliestTrade = await db.trade.findFirst({
-      where: { userId: user.id, accountId },
-      orderBy: { entryTime: "asc" },
-      select: { entryTime: true, exitTime: true },
+    const trimmedStart = String(startDate).trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(trimmedStart)) {
+      const conv = zonedDateTimeToUtc(trimmedStart, "00:00", resetTimezone);
+      effectiveStartDate = conv.instant ?? new Date(`${trimmedStart}T00:00:00.000Z`);
+    } else {
+      const parsed = new Date(trimmedStart);
+      if (Number.isNaN(parsed.getTime())) {
+        return bad("Invalid startDate format");
+      }
+      effectiveStartDate = parsed;
+    }
+  } else if (reconcileExistingHistory) {
+    const accountTrades = await db.trade.findMany({
+      where: { userId: user.id, accountId, isArchived: false },
+      select: {
+        id: true,
+        status: true,
+        isDraft: true,
+        tagsJson: true,
+        notes: true,
+        setupJson: true,
+        entryTime: true,
+        exitTime: true,
+      },
+      orderBy: [{ exitTime: "asc" }, { entryTime: "asc" }],
     });
-    effectiveStartDate = earliestTrade?.entryTime || earliestTrade?.exitTime || new Date();
+    const firstRealized = accountTrades.find((t) => isRealizedChallengeTrade(t as any));
+    const anchor = firstRealized?.exitTime || firstRealized?.entryTime;
+    const anchorParts = anchor ? getZonedDateTimeParts(anchor, resetTimezone) : null;
+    if (anchorParts) {
+      effectiveStartDate = zonedDateTimeToUtc(anchorParts.dateStr, "00:00", resetTimezone).instant ?? new Date(anchor!);
+    } else {
+      const todayParts = getZonedDateTimeParts(new Date(), resetTimezone);
+      effectiveStartDate = todayParts
+        ? (zonedDateTimeToUtc(todayParts.dateStr, "00:00", resetTimezone).instant ?? new Date())
+        : new Date();
+    }
+  } else {
+    const todayParts = getZonedDateTimeParts(new Date(), resetTimezone);
+    if (todayParts) {
+      const conv = zonedDateTimeToUtc(todayParts.dateStr, "00:00", resetTimezone);
+      effectiveStartDate = conv.instant ?? new Date();
+    } else {
+      effectiveStartDate = new Date();
+    }
   }
 
   // Generate full lifecycle metadata
@@ -359,7 +387,44 @@ export async function POST(req: NextRequest) {
       startDate: effectiveStartDate,
       notes: serializedNotes,
     },
+    include: {
+      account: {
+        select: {
+          id: true,
+          name: true,
+          currency: true,
+          startingBalanceCents: true,
+          currentBalanceCents: true,
+          consistencyRate: true,
+        },
+      },
+    },
   });
 
-  return ok(challenge, 201);
+  // Immediately reconcile pre-existing eligible trades in the challenge window
+  const recon = await reconcilePropChallengeFromHistory(user.id, challenge.id);
+
+  return ok(
+    recon
+      ? {
+          ...challenge,
+          status: recon.nextStatus,
+          trailingHighWaterMarkCents: recon.highWaterMarkCents,
+          userNotes: recon.meta.userNotes,
+          metrics: recon.metrics,
+          lifecycle: recon.lifecycle,
+          meta: recon.meta,
+          reconciliation: {
+            counts: recon.counts,
+            eligibleTrades: recon.eligibleTrades,
+            excludedTrades: recon.excludedTrades,
+            overlappingChallenges: recon.overlappingChallenges,
+            windowStart: recon.windowStart,
+            windowEnd: recon.windowEnd,
+            reconciledAt: recon.reconciledAt,
+          },
+        }
+      : challenge,
+    201,
+  );
 }

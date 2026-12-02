@@ -4,6 +4,10 @@ import { Card } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 import { formatSignedCents, formatR, formatPct } from "@/lib/money";
 import { dToNumber } from "@/lib/decimal";
+import { getTradeFinancialDisplay } from "@/lib/trade-outcome";
+import { getSessionLabel } from "@/lib/trading-session";
+import { useAppTimezone } from "@/lib/use-app-timezone";
+import { formatInstantInTimezone } from "@/lib/trading-session";
 
 interface Row {
   id: string;
@@ -16,6 +20,8 @@ interface Row {
   exitTime: string | null;
   netPnlCents: number;
   actualR: string | null;
+  plannedRR?: string | null;
+  setupJson?: string | null;
   tagsJson: string;
 }
 
@@ -25,6 +31,7 @@ interface TradeTableProps {
 }
 
 export function TradeTable({ trades, onRowClick }: TradeTableProps) {
+  const { timezone: appTimezone } = useAppTimezone();
   if (trades.length === 0) {
     return (
       <div className="rounded-md border border-dashed border-border p-8 text-center text-sm text-muted-foreground">
@@ -44,13 +51,14 @@ export function TradeTable({ trades, onRowClick }: TradeTableProps) {
               <th className="px-3 py-2 font-medium hidden md:table-cell">Session</th>
               <th className="px-3 py-2 font-medium hidden lg:table-cell">Grade</th>
               <th className="px-3 py-2 font-medium text-right">P&L</th>
-              <th className="px-3 py-2 font-medium text-right">R</th>
+              <th className="px-3 py-2 font-medium text-right">Actual R</th>
               <th className="px-3 py-2 font-medium text-right hidden sm:table-cell">Status</th>
             </tr>
           </thead>
           <tbody>
             {trades.map((t) => {
               const pnl = formatSignedCents(t.netPnlCents);
+              const finDisplay = getTradeFinancialDisplay(t);
               return (
                 <tr
                   key={t.id}
@@ -61,7 +69,13 @@ export function TradeTable({ trades, onRowClick }: TradeTableProps) {
                   onClick={() => onRowClick?.(t.id)}
                 >
                   <td className="px-3 py-2 tnum text-xs text-muted-foreground">
-                    {t.entryTime ? new Date(t.entryTime).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : "-"}
+                    {t.entryTime
+                      ? formatInstantInTimezone(t.entryTime, appTimezone, {
+                          includeDate: true,
+                          includeTime: false,
+                          includeTz: false,
+                        })
+                      : "-"}
                   </td>
                   <td className="px-3 py-2 font-medium">{t.instrumentSymbol}</td>
                   <td className="px-3 py-2">
@@ -70,7 +84,7 @@ export function TradeTable({ trades, onRowClick }: TradeTableProps) {
                     </span>
                   </td>
                   <td className="px-3 py-2 text-xs hidden md:table-cell text-muted-foreground">
-                    {sessionLabel(t.session)}
+                    {getSessionLabel(t.session, true)}
                   </td>
                   <td className="px-3 py-2 hidden lg:table-cell">
                     {t.setupGrade && (
@@ -79,11 +93,21 @@ export function TradeTable({ trades, onRowClick }: TradeTableProps) {
                       </span>
                     )}
                   </td>
-                  <td className={cn("px-3 py-2 text-right tnum font-medium", pnl.sign < 0 ? "text-loss" : pnl.sign > 0 ? "text-profit" : "")}>
-                    {pnl.text}
+                  <td className={cn("px-3 py-2 text-right tnum font-medium", finDisplay.pnlAvailable ? (pnl.sign < 0 ? "text-loss" : pnl.sign > 0 ? "text-profit" : "") : "text-muted-foreground")}>
+                    {finDisplay.pnlAvailable ? pnl.text : "Unavailable"}
                   </td>
-                  <td className={cn("px-3 py-2 text-right tnum", t.actualR && dToNumber(t.actualR) > 0 ? "text-profit" : t.actualR && dToNumber(t.actualR) < 0 ? "text-loss" : "text-muted-foreground")}>
-                    {formatR(t.actualR)}
+                  <td
+                    className={cn(
+                      "px-3 py-2 text-right tnum",
+                      finDisplay.actualRAvailable && t.actualR && dToNumber(t.actualR) > 0
+                        ? "text-profit font-medium"
+                        : finDisplay.actualRAvailable && t.actualR && dToNumber(t.actualR) < 0
+                          ? "text-loss font-medium"
+                          : "text-muted-foreground",
+                    )}
+                    title={finDisplay.actualRUnavailableReason ?? undefined}
+                  >
+                    {finDisplay.actualRAvailable ? formatR(t.actualR) : "R Unavailable"}
                   </td>
                   <td className="px-3 py-2 text-right hidden sm:table-cell text-xs text-muted-foreground">
                     {t.status}
@@ -96,18 +120,6 @@ export function TradeTable({ trades, onRowClick }: TradeTableProps) {
       </div>
     </div>
   );
-}
-
-function sessionLabel(s: string | null): string {
-  if (!s) return "-";
-  const map: Record<string, string> = {
-    asia: "Asia",
-    london: "London",
-    ny_am: "NY AM",
-    ny_pm: "NY PM",
-    custom: "Custom",
-  };
-  return map[s] ?? s;
 }
 
 function gradeClass(g: string): string {

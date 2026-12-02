@@ -39,7 +39,7 @@ export async function GET(req: NextRequest) {
       const headers = [
         "id","entryTime","exitTime","instrument","direction","session","lifecycle","outcome","status",
         "setupGrade","requiredAdherencePct","confluenceScorePct","entryPrice","exitPrice","stop","target","qty",
-        "netPnlCents","actualR","feesCents","commissionCents","swapCents",
+        "netPnlCents","actualR","actualRAvailable","actualRBasis","plannedRR","feesCents","commissionCents","swapCents",
         "provenanceLevel","pnlAvailable","economicsStatus","isUnverifiedEconomics","isDemoSample",
       ];
       const lines = [headers.join(",")];
@@ -72,6 +72,9 @@ export async function GET(req: NextRequest) {
           t.positionSize ?? "",
           finDisplay.pnlAvailable ? t.netPnlCents : "",
           finDisplay.actualRAvailable ? (t.actualR ?? "") : "",
+          finDisplay.actualRAvailable ? "true" : "false",
+          finDisplay.actualRBasis,
+          t.plannedRR ?? "",
           t.feesCents,
           t.commissionCents,
           t.swapCents,
@@ -107,6 +110,8 @@ export async function GET(req: NextRequest) {
         outcome: displayStatus.outcomeKey,
         pnlAvailable: finDisplay.pnlAvailable,
         actualRAvailable: finDisplay.actualRAvailable,
+        actualRBasis: finDisplay.actualRBasis,
+        actualRUnavailableReason: finDisplay.actualRUnavailableReason,
         provenanceLevel: finDisplay.provenanceLevel,
         requiredAdherencePct: adh.requiredAdherencePct,
         confluenceScorePct: adh.confluenceScorePct,

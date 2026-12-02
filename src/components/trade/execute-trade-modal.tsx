@@ -15,6 +15,21 @@ import { Loader2, Check, Play } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { useQueryClient } from "@tanstack/react-query";
+import { useAppTimezone } from "@/lib/use-app-timezone";
+import {
+  CANONICAL_SESSIONS,
+  classifyTradingSession,
+  formatTimezoneDisplayLabel,
+  getZonedDateTimeParts,
+  zonedDateTimeToUtc,
+} from "@/lib/trading-session";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 
 interface ExecuteTradeModalProps {
   tradeId: string | null;
@@ -24,8 +39,11 @@ interface ExecuteTradeModalProps {
 interface TradeData {
   id: string;
   instrumentSymbol: string;
+  market?: string | null;
   direction: string;
   status: string;
+  session?: string | null;
+  setupJson?: string | null;
   plannedEntryPrice: string | null;
   plannedStopPrice: string | null;
   plannedTargetPrice: string | null;
@@ -37,6 +55,7 @@ interface TradeData {
 
 export function ExecuteTradeModal({ tradeId, onClose }: ExecuteTradeModalProps) {
   const qc = useQueryClient();
+  const { timezone: appTimezone } = useAppTimezone();
   const [trade, setTrade] = useState<TradeData | null>(null);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -46,6 +65,9 @@ export function ExecuteTradeModal({ tradeId, onClose }: ExecuteTradeModalProps) 
   const [initialStop, setInitialStop] = useState("");
   const [execDate, setExecDate] = useState("");
   const [execTime, setExecTime] = useState("");
+  const [sessionMode, setSessionMode] = useState<"auto" | "manual">("auto");
+  const [manualSession, setManualSession] = useState<string>("");
+  const [dstDisambiguation, setDstDisambiguation] = useState<"earlier" | "later">("earlier");
 
   useEffect(() => {
     if (!tradeId) {
@@ -65,15 +87,34 @@ export function ExecuteTradeModal({ tradeId, onClose }: ExecuteTradeModalProps) 
         setActualEntry(data.plannedEntryPrice ?? "");
         setActualQty(data.positionSize ?? "1");
         const now = new Date();
-        setExecDate(now.toISOString().slice(0, 10));
-        setExecTime(now.toTimeString().slice(0, 5));
+        const zoned = getZonedDateTimeParts(now, appTimezone);
+        setExecDate(zoned ? zoned.dateStr : now.toISOString().slice(0, 10));
+        setExecTime(zoned ? zoned.timeStr : now.toTimeString().slice(0, 5));
+        setSessionMode("auto");
+        setManualSession(data.session ?? "");
+        setDstDisambiguation("earlier");
       })
       .catch(() => {
         toast.error("Network error loading trade.");
         onClose();
       })
       .finally(() => setLoading(false));
-  }, [tradeId, onClose]);
+  }, [tradeId, onClose, appTimezone]);
+
+  const zonedExec = useMemo(
+    () => zonedDateTimeToUtc(execDate, execTime, appTimezone, dstDisambiguation),
+    [execDate, execTime, appTimezone, dstDisambiguation],
+  );
+  const execTimezoneLabel = useMemo(
+    () => formatTimezoneDisplayLabel(appTimezone, zonedExec.instant ?? new Date()),
+    [appTimezone, zonedExec.instant],
+  );
+  const autoSessionInfo = useMemo(() => {
+    if (!zonedExec.instant) return null;
+    return classifyTradingSession(zonedExec.instant, { market: trade?.market ?? null });
+  }, [zonedExec.instant, trade?.market]);
+  const effectiveSession =
+    sessionMode === "manual" ? manualSession : (autoSessionInfo?.session ?? "");
 
   async function handleExecute() {
     if (!trade) return;
@@ -85,10 +126,21 @@ export function ExecuteTradeModal({ tradeId, onClose }: ExecuteTradeModalProps) 
       toast.error("Please enter a valid quantity.");
       return;
     }
+    if (!zonedExec.ok || !zonedExec.instant) {
+      toast.error(zonedExec.message ?? "Please enter a valid execution date and time.");
+      return;
+    }
 
     setSaving(true);
     try {
-      const execTimestamp = new Date(`${execDate}T${execTime}:00`).toISOString();
+      const execTimestamp = zonedExec.instant.toISOString();
+
+      let existingSetup: Record<string, unknown> = {};
+      try {
+        if (trade.setupJson) existingSetup = JSON.parse(trade.setupJson);
+      } catch {}
+      const preservedPlannedSession =
+        (existingSetup.plannedSession as string | undefined) ?? trade.session ?? null;
 
       // Build entry execution with actual values
       const entryExecution = {
@@ -106,6 +158,15 @@ export function ExecuteTradeModal({ tradeId, onClose }: ExecuteTradeModalProps) 
           status: "open",
           outcome: "pending",
           entryTime: execTimestamp,
+          tradingTimezone: appTimezone,
+          session: effectiveSession || null,
+          setup: {
+            ...existingSetup,
+            ...(preservedPlannedSession ? { plannedSession: preservedPlannedSession } : {}),
+            _sessionMode: sessionMode,
+            _actualExecutionSession: effectiveSession || null,
+            session: effectiveSession || null,
+          },
           ...(initialStop.trim() ? { initialStopPrice: initialStop.trim() } : {}),
         }),
       });
@@ -247,25 +308,100 @@ export function ExecuteTradeModal({ tradeId, onClose }: ExecuteTradeModalProps) 
                   className="h-9 text-sm font-mono"
                 />
               </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1">
-                  <Label className="text-xs font-semibold">Execution Date</Label>
-                  <Input
-                    type="date"
-                    value={execDate}
-                    onChange={(e) => setExecDate(e.target.value)}
-                    className="h-9 text-sm"
-                  />
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-1">
+                  <Label className="text-xs font-semibold">
+                    Execution Time — <span className="font-mono text-primary">{execTimezoneLabel}</span>
+                  </Label>
                 </div>
-                <div className="space-y-1">
-                  <Label className="text-xs font-semibold">Execution Time</Label>
-                  <Input
-                    type="time"
-                    value={execTime}
-                    onChange={(e) => setExecTime(e.target.value)}
-                    className="h-9 text-sm"
-                  />
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <Label className="text-[11px] text-muted-foreground">Execution Date</Label>
+                    <Input
+                      type="date"
+                      value={execDate}
+                      onChange={(e) => setExecDate(e.target.value)}
+                      className="h-9 text-sm"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-[11px] text-muted-foreground">Execution Time</Label>
+                    <Input
+                      type="time"
+                      value={execTime}
+                      onChange={(e) => setExecTime(e.target.value)}
+                      className="h-9 text-sm"
+                    />
+                  </div>
                 </div>
+                {zonedExec.status === "nonexistent" && (
+                  <div className="rounded-md border border-rose-500/40 bg-rose-500/10 px-2.5 py-1.5 text-[11px] text-rose-600 dark:text-rose-400">
+                    {zonedExec.message}
+                  </div>
+                )}
+                {zonedExec.status === "ambiguous" && zonedExec.candidates.length > 1 && (
+                  <div className="rounded-md border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-700 dark:text-amber-300 space-y-1">
+                    <div>{zonedExec.message}</div>
+                    <div className="flex flex-wrap gap-1">
+                      {zonedExec.candidates.map((cand, idx) => {
+                        const val = idx === 0 ? "earlier" : "later";
+                        return (
+                          <button
+                            key={cand.iso}
+                            type="button"
+                            onClick={() => setDstDisambiguation(val)}
+                            className={cn(
+                              "px-2 py-0.5 rounded border text-[10px]",
+                              dstDisambiguation === val
+                                ? "bg-amber-500 text-white border-amber-600"
+                                : "bg-background text-foreground border-border",
+                            )}
+                          >
+                            {cand.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <Label className="text-xs font-semibold">Actual Execution Session</Label>
+                  {sessionMode === "manual" ? (
+                    <button
+                      type="button"
+                      onClick={() => setSessionMode("auto")}
+                      className="text-[10px] underline text-primary cursor-pointer"
+                    >
+                      Manual override · Reset to Auto
+                    </button>
+                  ) : (
+                    <Badge variant="secondary" className="text-[10px] h-5 px-1.5 font-normal">
+                      {autoSessionInfo?.applicable ? "Auto-detected" : "24/7 Market"}
+                    </Badge>
+                  )}
+                </div>
+                <Select
+                  value={effectiveSession || "__none"}
+                  onValueChange={(v) => {
+                    setSessionMode("manual");
+                    setManualSession(v === "__none" ? "" : v);
+                  }}
+                >
+                  <SelectTrigger className="h-9 text-xs">
+                    <SelectValue placeholder="No session" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__none">No session (24/7 / Unspecified)</SelectItem>
+                    {CANONICAL_SESSIONS.map((s) => (
+                      <SelectItem key={s.value} value={s.value}>
+                        {s.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
             </div>
 

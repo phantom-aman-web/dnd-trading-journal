@@ -12,7 +12,12 @@
  */
 
 import { hasUnverifiedEconomics } from "@/lib/instrument-bridge";
-import { getTradingCycleKey, type ConsistencyAction } from "./prop-firm-engine";
+import {
+  expandTradeIntoRealizedEvents,
+  getTradingCycleKey,
+  type ConsistencyAction,
+  type TradeExecutionForChallenge,
+} from "./prop-firm-engine";
 
 // ---------------------------------------------------------------------------
 // Model & Lifecycle Types
@@ -253,6 +258,9 @@ export interface PropLifecycleMetadata {
 export interface TradeForLifecycle {
   id: string;
   netPnlCents: number;
+  grossPnlCents?: number | null;
+  direction?: string | null;
+  entryPriceAvg?: string | null;
   entryTime: string | Date | null;
   exitTime: string | Date | null;
   status: string; // "open" | "closed" | "win" | "loss" | "breakeven" | "planned"
@@ -264,6 +272,8 @@ export interface TradeForLifecycle {
   instrumentSymbol?: string | null;
   tagsJson?: string | null;
   notes?: string | null;
+  setupJson?: string | null;
+  executions?: TradeExecutionForChallenge[];
 }
 
 export function isSyntheticSampleTrade(t: { tagsJson?: string | null; notes?: string | null }): boolean {
@@ -1100,7 +1110,7 @@ export function ensurePhaseSnapshot(
       return false;
     }
     const time = t.exitTime ? new Date(t.exitTime).getTime() : t.entryTime ? new Date(t.entryTime).getTime() : 0;
-    if (phase.sequence > 1 && time < pStartMs) return false;
+    if (Number.isFinite(pStartMs) && pStartMs > 0 && time < pStartMs) return false;
     if (time > pEndMs) return false;
     return true;
   });
@@ -1172,14 +1182,14 @@ export function filterTradesForPhase<T extends { exitTime?: string | Date | null
   challengeStartDate?: string | Date
 ): T[] {
   if (!phase) return trades;
-  const isFirstPhase = phase.sequence === 1 || allPhases.findIndex((p) => p.id === phase.id) === 0;
-  const phaseStartMs = isFirstPhase ? 0 : new Date(phase.startDate || challengeStartDate || 0).getTime();
+  const rawStart = phase.startDate || challengeStartDate;
+  const phaseStartMs = rawStart ? new Date(rawStart).getTime() : 0;
   const phaseEndMs = phase.endDate ? new Date(phase.endDate).getTime() : null;
 
   return trades.filter((t) => {
     if (t.isDraft || t.status === "planned" || t.status === "cancelled" || isSyntheticSampleTrade(t)) return false;
     const tradeTime = t.exitTime ? new Date(t.exitTime).getTime() : t.entryTime ? new Date(t.entryTime).getTime() : 0;
-    if (tradeTime < phaseStartMs) return false;
+    if (Number.isFinite(phaseStartMs) && phaseStartMs > 0 && tradeTime < phaseStartMs) return false;
     if (phaseEndMs && tradeTime > phaseEndMs) return false;
     return true;
   });
@@ -1199,8 +1209,8 @@ export function getPhaseForTrade(
   const sorted = [...allPhases].sort((a, b) => (a.sequence || 0) - (b.sequence || 0));
   for (let i = 0; i < sorted.length; i++) {
     const phase = sorted[i];
-    const isFirst = i === 0 || phase.sequence === 1;
-    const startMs = isFirst ? 0 : new Date(phase.startDate || challengeStartDate || 0).getTime();
+    const rawStart = phase.startDate || challengeStartDate;
+    const startMs = rawStart ? new Date(rawStart).getTime() : 0;
     const endMs = phase.endDate ? new Date(phase.endDate).getTime() : null;
     if (tradeTime >= startMs && (!endMs || tradeTime <= endMs)) {
       return phase;
@@ -1239,36 +1249,102 @@ export function evaluatePropLifecycle(
     }
   }
 
-  const isFirstPhase = activePhase.sequence === 1 || meta?.phases?.findIndex((p) => p.id === activePhase.id) === 0;
-  const phaseStartMs = isFirstPhase ? 0 : new Date(activePhase.startDate || challenge.startDate).getTime();
-  const phaseEndMs = activePhase.endDate ? new Date(activePhase.endDate).getTime() : null;
+  const rawPhaseStart = activePhase.startDate || challenge.startDate;
+  const phaseStartMs = rawPhaseStart ? new Date(rawPhaseStart).getTime() : 0;
+  const phaseEndMs = activePhase.endDate
+    ? new Date(activePhase.endDate).getTime()
+    : challenge.endDate
+      ? new Date(challenge.endDate).getTime()
+      : null;
 
   // Filter valid active trades for this phase (strictly excluding drafts, planned, cancelled; open kept for floating equity)
-  const validTrades = trades
-    .filter((t) => {
-      const s = (t.status || "").toLowerCase();
-      return !t.isDraft && s !== "planned" && s !== "draft" && s !== "cancelled" && !isSyntheticSampleTrade(t);
-    })
-    .filter((t) => {
-      const tradeTime = t.exitTime ? new Date(t.exitTime).getTime() : t.entryTime ? new Date(t.entryTime).getTime() : 0;
-      if (tradeTime < phaseStartMs) return false;
-      if (phaseEndMs && tradeTime > phaseEndMs) return false;
-      return true;
-    })
-    .sort((a, b) => {
-      const timeA = a.exitTime ? new Date(a.exitTime).getTime() : new Date(a.entryTime || 0).getTime();
-      const timeB = b.exitTime ? new Date(b.exitTime).getTime() : new Date(b.entryTime || 0).getTime();
-      return timeA - timeB;
-    });
+  const candidateTrades = trades.filter((t) => {
+    const s = (t.status || "").toLowerCase();
+    return !t.isDraft && s !== "planned" && s !== "draft" && s !== "cancelled" && !isSyntheticSampleTrade(t);
+  });
 
-  // Calculate Starting Balance, Equity, Balances
+  // Separate realized/partially-closed trades (expanded to exit-fill granularity) vs open unrealized trades
+  const validTrades: TradeForLifecycle[] = [];
+  const realizedEvents: Array<{
+    trade: TradeForLifecycle;
+    timestamp: Date;
+    timestampMs: number;
+    pnlCents: number;
+  }> = [];
+  const openTrades: TradeForLifecycle[] = [];
+
+  for (const t of candidateTrades) {
+    const hasExitExec = Array.isArray(t.executions) && t.executions.some((e) => e.kind === "exit");
+    const s = (t.status || "").toLowerCase();
+    const isRealized = s !== "open" && (t.exitTime !== null || hasExitExec);
+    if (isRealized) {
+      const slices = expandTradeIntoRealizedEvents(
+        t,
+        Number.isFinite(phaseStartMs) ? phaseStartMs : 0,
+        phaseEndMs,
+      );
+      if (slices.length > 0) {
+        validTrades.push(t);
+        for (const sl of slices) {
+          realizedEvents.push({
+            trade: t,
+            timestamp: sl.timestamp,
+            timestampMs: sl.timestampMs,
+            pnlCents: sl.pnlCents,
+          });
+        }
+      }
+    } else {
+      const tMs = t.entryTime ? new Date(t.entryTime).getTime() : 0;
+      if (Number.isFinite(phaseStartMs) && phaseStartMs > 0 && tMs < phaseStartMs) continue;
+      if (phaseEndMs && tMs > phaseEndMs) continue;
+      validTrades.push(t);
+      openTrades.push(t);
+    }
+  }
+
+  realizedEvents.sort((a, b) => a.timestampMs - b.timestampMs);
+
+  // Calculate Starting Balance, Equity, Balances chronologically across realized events
   const startingBalanceCents = activePhase.startingBalanceCents;
   let currentBalanceCents = startingBalanceCents;
   let highWaterMarkCents = startingBalanceCents;
   let lowestBalanceCents = startingBalanceCents;
+  let maxObservedDrawdownCents = 0;
 
   const dailyPnlMap = new Map<string, { pnlCents: number; trades: TradeForLifecycle[] }>();
   const tradingDayKeys = new Set<string>();
+  const drawdownBasis = activePhase.drawdownBasis || "balance";
+
+  for (const ev of realizedEvents) {
+    const unverified = hasUnverifiedEconomics(ev.trade as { setupJson?: string | null });
+    const cycleKey = getTradingCycleKey(ev.timestamp, timezone, resetHour);
+    tradingDayKeys.add(cycleKey);
+
+    const prev = dailyPnlMap.get(cycleKey) || { pnlCents: 0, trades: [] };
+    if (!unverified) {
+      prev.pnlCents += ev.pnlCents;
+      currentBalanceCents += ev.pnlCents;
+    }
+    if (!prev.trades.some((x) => x.id === ev.trade.id)) {
+      prev.trades.push(ev.trade);
+    }
+    dailyPnlMap.set(cycleKey, prev);
+
+    if (currentBalanceCents > highWaterMarkCents) {
+      highWaterMarkCents = currentBalanceCents;
+    }
+    if (currentBalanceCents < lowestBalanceCents) {
+      lowestBalanceCents = currentBalanceCents;
+    }
+    const stepDd =
+      activePhase.drawdownType === "trailing"
+        ? Math.max(0, highWaterMarkCents - currentBalanceCents)
+        : Math.max(0, startingBalanceCents - currentBalanceCents);
+    if (stepDd > maxObservedDrawdownCents) {
+      maxObservedDrawdownCents = stepDd;
+    }
+  }
 
   let grossWinCents = 0;
   let grossLossCents = 0;
@@ -1277,21 +1353,10 @@ export function evaluatePropLifecycle(
   let breakevenCount = 0;
 
   for (const trade of validTrades) {
-    const isClosed = trade.status !== "open" && trade.exitTime !== null;
+    const hasExitExec = Array.isArray(trade.executions) && trade.executions.some((e) => e.kind === "exit");
+    const isClosed = (trade.status || "").toLowerCase() !== "open" && (trade.exitTime !== null || hasExitExec);
     const unverified = hasUnverifiedEconomics(trade as { setupJson?: string | null });
-    const timestamp = trade.exitTime ? new Date(trade.exitTime) : new Date(trade.entryTime || 0);
-    const cycleKey = getTradingCycleKey(timestamp, timezone, resetHour);
-    tradingDayKeys.add(cycleKey);
-
-    const prev = dailyPnlMap.get(cycleKey) || { pnlCents: 0, trades: [] };
-    if (!unverified) {
-      prev.pnlCents += trade.netPnlCents;
-    }
-    prev.trades.push(trade);
-    dailyPnlMap.set(cycleKey, prev);
-
     if (isClosed && !unverified) {
-      currentBalanceCents += trade.netPnlCents;
       if (trade.netPnlCents > 0 || trade.status === "win" || trade.status === "partial_win") {
         winCount++;
         grossWinCents += Math.max(0, trade.netPnlCents);
@@ -1302,19 +1367,21 @@ export function evaluatePropLifecycle(
         breakevenCount++;
       }
     }
-    if (currentBalanceCents > highWaterMarkCents) {
-      highWaterMarkCents = currentBalanceCents;
-    }
-    if (currentBalanceCents < lowestBalanceCents) {
-      lowestBalanceCents = currentBalanceCents;
-    }
   }
 
-  // Current equity includes open trades floating P&L
-  const openTrades = validTrades.filter((t) => t.status === "open" || !t.exitTime);
+  // Current equity includes open trades floating P&L (and their trading days for open-trade activity)
   let openFloatingPnlCents = 0;
   for (const ot of openTrades) {
     openFloatingPnlCents += ot.netPnlCents || 0;
+    if (ot.entryTime) {
+      const cycleKey = getTradingCycleKey(new Date(ot.entryTime), timezone, resetHour);
+      tradingDayKeys.add(cycleKey);
+      const prev = dailyPnlMap.get(cycleKey) || { pnlCents: 0, trades: [] };
+      if (!prev.trades.some((x) => x.id === ot.id)) {
+        prev.trades.push(ot);
+      }
+      dailyPnlMap.set(cycleKey, prev);
+    }
   }
   const currentEquityCents = currentBalanceCents + openFloatingPnlCents;
 
@@ -1328,11 +1395,21 @@ export function evaluatePropLifecycle(
     ? "Infinity"
     : null;
 
-  // Daily Loss Metrics
+  // Daily Loss Metrics (includes historical daily loss breach detection)
   const currentCycleKey = getTradingCycleKey(now, timezone, resetHour);
   const todayEntry = dailyPnlMap.get(currentCycleKey);
   const todayPnlCents = todayEntry ? todayEntry.pnlCents : 0;
   const todayLossCents = todayPnlCents < 0 ? Math.abs(todayPnlCents) : 0;
+
+  let worstLossCycleKey = currentCycleKey;
+  let worstDailyLossCents = todayLossCents;
+  for (const [cycleKey, entry] of dailyPnlMap.entries()) {
+    const cycleLoss = entry.pnlCents < 0 ? Math.abs(entry.pnlCents) : 0;
+    if (cycleLoss > worstDailyLossCents) {
+      worstDailyLossCents = cycleLoss;
+      worstLossCycleKey = cycleKey;
+    }
+  }
 
   const dailyLossLimitCents = activePhase.dailyLossLimitCents
     ?? (activePhase.dailyLossLimitPct ? Math.round(startingBalanceCents * (activePhase.dailyLossLimitPct / 100)) : null);
@@ -1341,11 +1418,10 @@ export function evaluatePropLifecycle(
   let dailyLossBreached = false;
   if (dailyLossLimitCents && dailyLossLimitCents > 0) {
     dailyLossUsedPct = Math.round((todayLossCents / dailyLossLimitCents) * 100);
-    dailyLossBreached = todayLossCents >= dailyLossLimitCents;
+    dailyLossBreached = worstDailyLossCents >= dailyLossLimitCents;
   }
 
   // Drawdown Metrics
-  const drawdownBasis = activePhase.drawdownBasis || "balance";
   const effectiveRefBalance = drawdownBasis === "equity" ? currentEquityCents : currentBalanceCents;
 
   let currentDrawdownCents = 0;
@@ -1362,7 +1438,9 @@ export function evaluatePropLifecycle(
   let drawdownBreached = false;
   if (maxDrawdownLimitCents && maxDrawdownLimitCents > 0) {
     drawdownUsedPct = Math.round((currentDrawdownCents / maxDrawdownLimitCents) * 100);
-    drawdownBreached = currentDrawdownCents >= maxDrawdownLimitCents;
+    drawdownBreached =
+      currentDrawdownCents >= maxDrawdownLimitCents ||
+      maxObservedDrawdownCents >= maxDrawdownLimitCents;
   }
 
   // Profit Target Metrics
@@ -1427,7 +1505,12 @@ export function evaluatePropLifecycle(
   // Dynamic Rule Evaluation & Failure Diagnosis
   // -------------------------------------------------------------------------
   const evaluatedRules: PropRuleDefinition[] = [];
-  const dynamicViolations: PropViolationRecord[] = [...(meta?.violations || [])];
+  // Rebuild auto-evaluated rule violations idempotently so repeated reconciliations never duplicate
+  // and edited/archived trades clear resolved breaches, while preserving manual/firm-dispute records.
+  const autoRuleKeys = new Set(["daily_loss", "max_drawdown", "consistency"]);
+  const dynamicViolations: PropViolationRecord[] = (meta?.violations || []).filter(
+    (v) => !autoRuleKeys.has(v.ruleKey) || Boolean(v.firmRejectionReason) || Boolean(v.manualNotes),
+  );
   const warnings: Array<{ type: string; title: string; message: string; remainingAllowance?: string }> = [];
 
   const nowIso = now.toISOString();
@@ -1445,27 +1528,27 @@ export function evaluatePropLifecycle(
       }
     } else if (r.ruleKey === "daily_loss") {
       if (dailyLossBreached) {
+        const breachEntry = dailyPnlMap.get(worstLossCycleKey);
         updatedRule.status = "violated";
-        updatedRule.statusExplanation = `Daily loss limit of $${((dailyLossLimitCents || 0) / 100).toFixed(2)} was exceeded by $${(((todayLossCents - (dailyLossLimitCents || 0))) / 100).toFixed(2)}.`;
+        updatedRule.statusExplanation = `Daily loss limit of $${((dailyLossLimitCents || 0) / 100).toFixed(2)} was exceeded on cycle ${worstLossCycleKey} by $${(((worstDailyLossCents - (dailyLossLimitCents || 0))) / 100).toFixed(2)}.`;
 
-        // Check if already recorded
-        const exists = dynamicViolations.some((v) => v.ruleKey === "daily_loss" && v.occurredAt.startsWith(currentCycleKey));
+        const exists = dynamicViolations.some((v) => v.ruleKey === "daily_loss" && v.occurredAt.startsWith(worstLossCycleKey));
         if (!exists) {
           dynamicViolations.push({
-            id: `violation_daily_loss_${Date.now()}`,
+            id: `violation_daily_loss_${worstLossCycleKey}`,
             ruleId: r.id,
             ruleKey: "daily_loss",
             ruleName: "Daily Loss Limit",
             category: "daily_loss",
             severity: "hard_breach",
-            occurredAt: nowIso,
+            occurredAt: `${worstLossCycleKey}T00:00:00.000Z`,
             firmTimezone: timezone,
             requiredThreshold: `≤ $${((dailyLossLimitCents || 0) / 100).toFixed(2)}`,
-            actualValue: `$${(todayLossCents / 100).toFixed(2)}`,
-            amountExceeded: `$${(((todayLossCents - (dailyLossLimitCents || 0))) / 100).toFixed(2)}`,
+            actualValue: `$${(worstDailyLossCents / 100).toFixed(2)}`,
+            amountExceeded: `$${(((worstDailyLossCents - (dailyLossLimitCents || 0))) / 100).toFixed(2)}`,
             relevantBalanceCents: currentBalanceCents,
-            contributingTradeIds: todayEntry ? todayEntry.trades.map((t) => t.id) : [],
-            calculationExplanation: `Trading cycle ${currentCycleKey} closed with a total loss of $${(todayLossCents / 100).toFixed(2)}, which exceeds the allowable $${((dailyLossLimitCents || 0) / 100).toFixed(2)} maximum daily limit.`,
+            contributingTradeIds: breachEntry ? breachEntry.trades.map((t) => t.id) : [],
+            calculationExplanation: `Trading cycle ${worstLossCycleKey} closed with a total loss of $${(worstDailyLossCents / 100).toFixed(2)}, which exceeds the allowable $${((dailyLossLimitCents || 0) / 100).toFixed(2)} maximum daily limit.`,
             ruleConfigSnapshot: r.config,
             isUserVerified: true,
           });
@@ -1483,13 +1566,14 @@ export function evaluatePropLifecycle(
       }
     } else if (r.ruleKey === "max_drawdown") {
       if (drawdownBreached) {
+        const effectiveBreachDd = Math.max(currentDrawdownCents, maxObservedDrawdownCents);
         updatedRule.status = "violated";
-        updatedRule.statusExplanation = `Maximum ${activePhase.drawdownType} drawdown of $${((maxDrawdownLimitCents || 0) / 100).toFixed(2)} was exceeded by $${(((currentDrawdownCents - (maxDrawdownLimitCents || 0))) / 100).toFixed(2)}.`;
+        updatedRule.statusExplanation = `Maximum ${activePhase.drawdownType} drawdown of $${((maxDrawdownLimitCents || 0) / 100).toFixed(2)} was exceeded by $${(((effectiveBreachDd - (maxDrawdownLimitCents || 0))) / 100).toFixed(2)}.`;
 
         const exists = dynamicViolations.some((v) => v.ruleKey === "max_drawdown");
         if (!exists) {
           dynamicViolations.push({
-            id: `violation_drawdown_${Date.now()}`,
+            id: `violation_max_drawdown_${activePhase.id}`,
             ruleId: r.id,
             ruleKey: "max_drawdown",
             ruleName: r.name,
@@ -1498,11 +1582,11 @@ export function evaluatePropLifecycle(
             occurredAt: nowIso,
             firmTimezone: timezone,
             requiredThreshold: `≤ $${((maxDrawdownLimitCents || 0) / 100).toFixed(2)}`,
-            actualValue: `$${(currentDrawdownCents / 100).toFixed(2)}`,
-            amountExceeded: `$${(((currentDrawdownCents - (maxDrawdownLimitCents || 0))) / 100).toFixed(2)}`,
+            actualValue: `$${(effectiveBreachDd / 100).toFixed(2)}`,
+            amountExceeded: `$${(((effectiveBreachDd - (maxDrawdownLimitCents || 0))) / 100).toFixed(2)}`,
             relevantBalanceCents: effectiveRefBalance,
             contributingTradeIds: validTrades.slice(-5).map((t) => t.id),
-            calculationExplanation: `Account experienced a ${activePhase.drawdownType} drawdown of $${(currentDrawdownCents / 100).toFixed(2)} relative to ${activePhase.drawdownType === "trailing" ? "peak high-water mark ($" + (highWaterMarkCents / 100).toFixed(2) + ")" : "starting balance"}, exceeding the $${((maxDrawdownLimitCents || 0) / 100).toFixed(2)} limit.`,
+            calculationExplanation: `Account experienced a ${activePhase.drawdownType} drawdown of $${(effectiveBreachDd / 100).toFixed(2)} relative to ${activePhase.drawdownType === "trailing" ? "peak high-water mark ($" + (highWaterMarkCents / 100).toFixed(2) + ")" : "starting balance"}, exceeding the $${((maxDrawdownLimitCents || 0) / 100).toFixed(2)} limit.`,
             ruleConfigSnapshot: r.config,
             isUserVerified: true,
           });
@@ -1527,7 +1611,7 @@ export function evaluatePropLifecycle(
           const exists = dynamicViolations.some((v) => v.ruleKey === "consistency");
           if (!exists) {
             dynamicViolations.push({
-              id: `violation_consistency_${Date.now()}`,
+              id: `violation_consistency_${bestDayCycleKey || activePhase.id}`,
               ruleId: r.id,
               ruleKey: "consistency",
               ruleName: "Profit Consistency Rule",

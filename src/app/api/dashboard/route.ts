@@ -16,6 +16,7 @@ import {
 } from "@/lib/financial-engine";
 import { isSyntheticSampleTrade } from "@/lib/prop-firm-engine";
 import { hasUnverifiedEconomics } from "@/lib/instrument-bridge";
+import { getSessionLabel } from "@/lib/trading-session";
 
 async function loadTrades(userId: string, from?: Date, to?: Date, accountId?: string) {
   const where: any = { userId, isArchived: false };
@@ -183,20 +184,7 @@ export async function GET(req: NextRequest) {
 
   // Group breakdowns
   const byInstrument = groupBy(trades, (t) => t.instrumentSymbol);
-  const bySession = groupBy(trades, (t) => t.session, (k) => {
-    const map: Record<string, string> = {
-      asian_range: "Asian Range",
-      asia: "Asia",
-      london_open: "London Open",
-      london: "London",
-      ny_am: "New York AM",
-      ny_lunch: "New York Lunch",
-      ny_pm: "New York PM",
-      off_hours: "Off Hours",
-      custom: "Custom",
-    };
-    return map[k] ?? k.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
-  });
+  const bySession = groupBy(trades, (t) => t.session, (k) => getSessionLabel(k, false));
   const byStrategy = groupBy(trades, (t) => t.strategyId);
   // Resolve strategy names
   const strategyMap = new Map<string, string>();

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   generateTempId,
@@ -57,8 +57,10 @@ import { formatSignedCents, formatProfitFactor } from "@/lib/money";
 import { useNav } from "@/lib/nav-store";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
-import type { PropChallengeMetrics } from "@/lib/prop-firm-engine";
+import { isRealizedChallengeTrade, type PropChallengeMetrics } from "@/lib/prop-firm-engine";
 import type { PropAccountModel, PropAggregateStatistics } from "@/lib/prop-lifecycle-engine";
+import { getZonedDateTimeParts } from "@/lib/trading-session";
+import { useAppTimezone } from "@/lib/use-app-timezone";
 
 interface PropChallengeWithMetrics {
   id: string;
@@ -87,6 +89,12 @@ interface PropChallengeWithMetrics {
   metrics: PropChallengeMetrics;
   lifecycle?: any;
   meta?: any;
+  reconciliation?: {
+    counts?: {
+      excludedBeforeStartCount?: number;
+      excludedUnverifiedCount?: number;
+    } | null;
+  } | null;
 }
 
 interface PropChallengesSectionProps {
@@ -123,8 +131,12 @@ export function PropChallengesSection({ accounts: rawAccounts, hideHeader = fals
   const [maxDrawdownPct, setMaxDrawdownPct] = useState("10");
   const [drawdownType, setDrawdownType] = useState("static");
   const [minTradingDays, setMinTradingDays] = useState("4");
+  const { timezone: appTimezone } = useAppTimezone();
   const [resetTimezone, setResetTimezone] = useState("America/New_York");
   const [resetHour, setResetHour] = useState("17");
+  const [startDate, setStartDate] = useState(() => getZonedDateTimeParts(new Date(), "UTC")?.dateStr || "");
+  const [startDateTouched, setStartDateTouched] = useState(false);
+  const [endDate, setEndDate] = useState("");
   const [consistencyRuleType, setConsistencyRuleType] = useState("single_day_max");
   const [consistencyThresholdPct, setConsistencyThresholdPct] = useState("50");
   const [consistencyAction, setConsistencyAction] = useState<
@@ -155,6 +167,61 @@ export function PropChallengesSection({ accounts: rawAccounts, hideHeader = fals
 
   const challenges = data?.items ?? [];
   const aggregates = data?.aggregates;
+
+  // Detect pre-existing trades on the chosen account while creating a challenge
+  const { data: accountHistoryData } = useQuery({
+    queryKey: ["prop-create-account-history", accountId],
+    queryFn: async () => {
+      const res = await fetch(
+        `/api/trades?accountId=${encodeURIComponent(accountId)}&limit=200&sortBy=exitTime&sortDir=asc`,
+        { cache: "no-store" },
+      );
+      if (!res.ok) return { items: [] };
+      return res.json();
+    },
+    enabled: isModalOpen && !editingId && Boolean(accountId),
+    staleTime: 0,
+  });
+
+  const accountHistorySummary = useMemo(() => {
+    const rawItems: any[] = Array.isArray(accountHistoryData?.items) ? accountHistoryData.items : [];
+    const realized = rawItems.filter((t) => isRealizedChallengeTrade(t));
+    if (realized.length === 0) return null;
+
+    let earliestMs = Infinity;
+    let earliestDateStr = "";
+    let netPnlCents = 0;
+    let excludedBeforeStartCount = 0;
+
+    for (const t of realized) {
+      netPnlCents += Number(t.netPnlCents || 0);
+      const rawTime = t.exitTime || t.entryTime;
+      if (rawTime) {
+        const ms = new Date(rawTime).getTime();
+        const dateParts = getZonedDateTimeParts(rawTime, resetTimezone);
+        if (ms < earliestMs && dateParts) {
+          earliestMs = ms;
+          earliestDateStr = dateParts.dateStr;
+        }
+        if (startDate && dateParts && dateParts.dateStr < startDate) {
+          excludedBeforeStartCount++;
+        }
+      }
+    }
+
+    return {
+      count: realized.length,
+      netPnlCents,
+      earliestDateStr,
+      excludedBeforeStartCount,
+    };
+  }, [accountHistoryData, resetTimezone, startDate]);
+
+  useEffect(() => {
+    if (isModalOpen && !editingId && !startDateTouched && accountHistorySummary?.earliestDateStr) {
+      setStartDate(accountHistorySummary.earliestDateStr);
+    }
+  }, [isModalOpen, editingId, startDateTouched, accountHistorySummary?.earliestDateStr]);
 
   const createMutation = useMutation({
     mutationFn: async (payload: any) => {
@@ -249,9 +316,14 @@ export function PropChallengesSection({ accounts: rawAccounts, hideHeader = fals
           reconcileTempId(old, context.tempId, canonicalRecord)
         );
       }
+      const eligibleCount = canonicalRecord?.reconciliation?.counts?.eligibleCount ?? canonicalRecord?.metrics?.tradeCount ?? 0;
+      if (eligibleCount > 0) {
+        toast.info(`Reconciled ${eligibleCount} existing trade${eligibleCount === 1 ? "" : "s"} into tracker`);
+      }
     },
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ["prop-challenges"] });
+      queryClient.invalidateQueries({ queryKey: ["prop-challenge"] });
     },
   });
 
@@ -294,8 +366,11 @@ export function PropChallengesSection({ accounts: rawAccounts, hideHeader = fals
       }
       notifyOptimisticFailure(err, "Failed to update challenge.");
     },
-    onSettled: () => {
+    onSettled: (_data, _err, vars) => {
       queryClient.invalidateQueries({ queryKey: ["prop-challenges"] });
+      if (vars?.id) {
+        queryClient.invalidateQueries({ queryKey: ["prop-challenge", vars.id] });
+      }
     },
   });
 
@@ -325,8 +400,11 @@ export function PropChallengesSection({ accounts: rawAccounts, hideHeader = fals
       }
       notifyOptimisticFailure(err, "Failed to delete challenge.");
     },
-    onSettled: () => {
+    onSettled: (_data, _err, id) => {
       queryClient.invalidateQueries({ queryKey: ["prop-challenges"] });
+      if (id) {
+        queryClient.invalidateQueries({ queryKey: ["prop-challenge", id] });
+      }
     },
   });
 
@@ -345,6 +423,9 @@ export function PropChallengesSection({ accounts: rawAccounts, hideHeader = fals
     setMinTradingDays("4");
     setResetTimezone("America/New_York");
     setResetHour("17");
+    setStartDate(getZonedDateTimeParts(new Date(), appTimezone)?.dateStr || "");
+    setStartDateTouched(false);
+    setEndDate("");
     setConsistencyRuleType("single_day_max");
     setConsistencyThresholdPct("50");
     setConsistencyAction("dilution_required");
@@ -379,6 +460,16 @@ export function PropChallengesSection({ accounts: rawAccounts, hideHeader = fals
     setMinTradingDays(c.minTradingDays ? c.minTradingDays.toString() : "4");
     setResetTimezone(c.resetTimezone || "America/New_York");
     setResetHour(c.resetHour !== undefined ? c.resetHour.toString() : "17");
+    setStartDate(
+      c.startDate
+        ? (getZonedDateTimeParts(c.startDate, c.resetTimezone || appTimezone)?.dateStr || "")
+        : ""
+    );
+    setEndDate(
+      (c as any).endDate
+        ? (getZonedDateTimeParts((c as any).endDate, c.resetTimezone || appTimezone)?.dateStr || "")
+        : ""
+    );
     setConsistencyRuleType(c.metrics.consistencyRuleType || "single_day_max");
     setConsistencyThresholdPct(
       c.metrics.consistencyThresholdPct ? c.metrics.consistencyThresholdPct.toString() : "50"
@@ -499,6 +590,8 @@ export function PropChallengesSection({ accounts: rawAccounts, hideHeader = fals
       minTradingDays: accountModel === "instant_funded" || accountModel === "direct_funded" ? null : (parseInt(minTradingDays, 10) || 4),
       resetTimezone,
       resetHour: parseInt(resetHour, 10) || 17,
+      startDate: startDate || undefined,
+      endDate: editingId ? (endDate || null) : (endDate || undefined),
       consistencyRuleType,
       consistencyThresholdPct: consistencyPct,
       consistencyAction,
@@ -959,15 +1052,73 @@ export function PropChallengesSection({ accounts: rawAccounts, hideHeader = fals
                   </div>
                 </div>
 
-                {/* Informational callout if account has 0 trades */}
-                {m.tradeCount === 0 && (
-                  <div className="p-3 rounded-lg border border-border/60 bg-muted/20 text-xs text-muted-foreground flex items-center gap-2">
-                    <Info className="h-4 w-4 text-primary shrink-0" />
-                    <span>
-                      No trades executed yet for <strong>{c.account?.name || "this account"}</strong>.
-                    </span>
-                  </div>
-                )}
+                {/* Informational / Historical exclusion callout */}
+                {(() => {
+                  const excludedBeforeCount = c.reconciliation?.counts?.excludedBeforeStartCount ?? 0;
+                  const unverifiedExcludedCount = c.reconciliation?.counts?.excludedUnverifiedCount ?? 0;
+                  const windowStartDateStr = c.startDate
+                    ? getZonedDateTimeParts(c.startDate, c.resetTimezone || appTimezone)?.dateStr
+                    : "";
+
+                  if (excludedBeforeCount > 0 || unverifiedExcludedCount > 0) {
+                    return (
+                      <div className="p-3 rounded-lg border border-amber-500/30 bg-amber-500/5 text-xs space-y-2">
+                        <div className="flex items-start gap-2 text-amber-800 dark:text-amber-300">
+                          <Info className="h-4 w-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+                          <span>
+                            {excludedBeforeCount > 0
+                              ? `${excludedBeforeCount} realized trade${excludedBeforeCount === 1 ? "" : "s"} on ${c.account?.name || "this account"} occurred before Start Date (${windowStartDateStr || "configured start"}). `
+                              : ""}
+                            {unverifiedExcludedCount > 0
+                              ? `${unverifiedExcludedCount} trade${unverifiedExcludedCount === 1 ? "" : "s"} excluded due to unverified P&L.`
+                              : ""}
+                          </span>
+                        </div>
+                        {excludedBeforeCount > 0 && (
+                          <div className="flex items-center gap-2 pl-6">
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleOpenEdit(c);
+                              }}
+                              className="h-7 text-[11px] cursor-pointer"
+                            >
+                              Adjust Start Date
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                navigate("propChallenges", { challengeId: c.id });
+                              }}
+                              className="h-7 text-[11px] cursor-pointer"
+                            >
+                              Inspect Reconciliation
+                            </Button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  }
+
+                  if (m.tradeCount === 0) {
+                    return (
+                      <div className="p-3 rounded-lg border border-border/60 bg-muted/20 text-xs text-muted-foreground flex items-center gap-2">
+                        <Info className="h-4 w-4 text-primary shrink-0" />
+                        <span>
+                          No trades executed yet for <strong>{c.account?.name || "this account"}</strong>.
+                        </span>
+                      </div>
+                    );
+                  }
+
+                  return null;
+                })()}
 
                 {/* Status reason alert if not safe */}
                 {m.status !== "safe" && (
@@ -1190,7 +1341,19 @@ export function PropChallengesSection({ accounts: rawAccounts, hideHeader = fals
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="min-w-0 space-y-1.5">
                 <Label>Account</Label>
-                <Select value={accountId} onValueChange={setAccountId}>
+                <Select
+                  value={accountId}
+                  onValueChange={(v) => {
+                    setAccountId(v);
+                    if (!editingId) {
+                      setStartDateTouched(false);
+                      const picked = accounts.find((a) => a.id === v);
+                      if (picked?.startingBalanceCents) {
+                        setStartingBalance((picked.startingBalanceCents / 100).toString());
+                      }
+                    }
+                  }}
+                >
                   <SelectTrigger className="h-9 w-full">
                     <SelectValue placeholder="Select account" />
                   </SelectTrigger>
@@ -1444,6 +1607,88 @@ export function PropChallengesSection({ accounts: rawAccounts, hideHeader = fals
                 </Select>
               </div>
             </div>
+
+            {/* Challenge Window Dates (Historical Start & Optional End) */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="min-w-0 space-y-1.5">
+                <Label htmlFor="prop-start-date">Challenge Start Date</Label>
+                <Input
+                  id="prop-start-date"
+                  type="date"
+                  value={startDate}
+                  onChange={(e) => {
+                    setStartDateTouched(true);
+                    setStartDate(e.target.value);
+                  }}
+                  className="h-9"
+                />
+                <p className="text-[11px] text-muted-foreground">
+                  Existing eligible trades on or after this date (in Reset Timezone) reconcile automatically.
+                </p>
+              </div>
+
+              <div className="min-w-0 space-y-1.5">
+                <Label htmlFor="prop-end-date">Challenge End Date (Optional)</Label>
+                <Input
+                  id="prop-end-date"
+                  type="date"
+                  value={endDate}
+                  onChange={(e) => setEndDate(e.target.value)}
+                  className="h-9"
+                />
+                <p className="text-[11px] text-muted-foreground">
+                  Leave empty for active ongoing tracking.
+                </p>
+              </div>
+            </div>
+
+            {/* Pre-Existing Historical Trades Detection Banner */}
+            {!editingId && accountHistorySummary && (
+              <div className="p-3 rounded-xl border border-primary/30 bg-primary/5 space-y-2 text-xs">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <span className="font-semibold text-foreground flex items-center gap-1.5">
+                    <Info className="h-3.5 w-3.5 text-primary shrink-0" />
+                    Existing Account Trade History Detected
+                  </span>
+                  <Badge variant="outline" className="font-mono text-[10px]">
+                    {accountHistorySummary.count} realized trade{accountHistorySummary.count === 1 ? "" : "s"} • {formatSignedCents(accountHistorySummary.netPnlCents, accounts.find((a: any) => a.id === accountId)?.currency || "USD").text}
+                  </Badge>
+                </div>
+                <p className="text-[11px] text-muted-foreground">
+                  {accountHistorySummary.excludedBeforeStartCount > 0
+                    ? `${accountHistorySummary.excludedBeforeStartCount} historical trade(s) before ${startDate} will be excluded unless you anchor Challenge Start Date to ${accountHistorySummary.earliestDateStr}.`
+                    : `All ${accountHistorySummary.count} historical trade(s) from ${accountHistorySummary.earliestDateStr} onward will reconcile immediately on creation.`}
+                </p>
+                <div className="flex items-center gap-2 flex-wrap">
+                  {accountHistorySummary.earliestDateStr && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant={startDate === accountHistorySummary.earliestDateStr ? "default" : "outline"}
+                      onClick={() => {
+                        setStartDateTouched(true);
+                        setStartDate(accountHistorySummary.earliestDateStr);
+                      }}
+                      className="h-7 text-[11px] cursor-pointer"
+                    >
+                      Include All Existing Trades (From {accountHistorySummary.earliestDateStr})
+                    </Button>
+                  )}
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => {
+                      setStartDateTouched(true);
+                      setStartDate(getZonedDateTimeParts(new Date(), resetTimezone || appTimezone)?.dateStr || "");
+                    }}
+                    className="h-7 text-[11px] cursor-pointer"
+                  >
+                    Start Fresh Today
+                  </Button>
+                </div>
+              </div>
+            )}
           </div>
 
           <DialogFooter className="gap-2">

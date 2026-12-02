@@ -5,6 +5,7 @@ import { requireUser } from "@/lib/auth";
 import { ok, bad, notFound, toApiError, parseJson } from "@/lib/api";
 import { auditForUser } from "@/lib/audit";
 import { invalidateCache } from "@/lib/server-cache";
+import { reconcilePropChallengesForAccount } from "@/lib/prop-reconciliation";
 
 const ArchiveActionSchema = z.object({
   entityType: z.enum(["trade", "account", "strategy", "noTrade"]),
@@ -94,6 +95,9 @@ export async function POST(req: NextRequest) {
         where: { id },
         data: { isArchived, archivedAt },
       });
+      if (existing.accountId) {
+        await reconcilePropChallengesForAccount(user.id, existing.accountId).catch(() => {});
+      }
       invalidateCache(`trades:${user.id}*`);
       invalidateCache(`dashboard:${user.id}*`);
       await auditForUser(user.id, `trade.${action}d`, "Trade", id);

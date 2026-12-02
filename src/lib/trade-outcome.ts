@@ -7,6 +7,7 @@ import {
   parseTradeProvenance,
   type FinancialProvenanceLevel,
   type InitialRiskSnapshot,
+  type InitialRiskSource,
 } from "./instrument-bridge";
 
 export type TradeLifecycleState =
@@ -730,9 +731,12 @@ export interface TradeFinancialDisplaySummary {
   isUnverified: boolean;
   isQualitativeOnly: boolean;
   unavailableReason: string | null;
+  actualRUnavailableReason: string | null;
   provenanceLevel: FinancialProvenanceLevel | "pending";
   provenanceLabel: string;
   initialRiskSnapshot: InitialRiskSnapshot | null;
+  initialRiskSource: InitialRiskSource | null;
+  isUserEnteredInitialRisk: boolean;
   actualInitialRiskCents: number | null;
   plannedRiskCents: number | null;
   actualRBasis: "actual_initial_risk" | "legacy_planned_qualified" | "unavailable";
@@ -772,9 +776,15 @@ export function getTradeFinancialDisplay(t: {
       isQualitativeOnly: false,
       unavailableReason:
         display.lifecycleKey === "planned" ? "Not executed yet (Planned Setup)" : "Not executed",
+      actualRUnavailableReason:
+        display.lifecycleKey === "planned"
+          ? "Planned setup — not executed yet"
+          : "Trade not executed",
       provenanceLevel: "pending",
       provenanceLabel: display.lifecycleLabel,
       initialRiskSnapshot: null,
+      initialRiskSource: null,
+      isUserEnteredInitialRisk: false,
       actualInitialRiskCents: null,
       plannedRiskCents,
       actualRBasis: "unavailable",
@@ -790,9 +800,12 @@ export function getTradeFinancialDisplay(t: {
       isUnverified: false,
       isQualitativeOnly: false,
       unavailableReason: "Open position — unrealized P&L separate",
+      actualRUnavailableReason: "Position still open",
       provenanceLevel: "pending",
       provenanceLabel: "Open Position",
       initialRiskSnapshot,
+      initialRiskSource: initialRiskSnapshot?.source ?? null,
+      isUserEnteredInitialRisk: initialRiskSnapshot?.source === "user_entered",
       actualInitialRiskCents,
       plannedRiskCents,
       actualRBasis: "unavailable",
@@ -808,9 +821,12 @@ export function getTradeFinancialDisplay(t: {
       isUnverified: true,
       isQualitativeOnly: true,
       unavailableReason: "Insufficient execution data (Qualitative Only)",
+      actualRUnavailableReason: "Qualitative-only trade — financial result unverified",
       provenanceLevel: "qualitative_only",
       provenanceLabel: "Qualitative Only (User Recorded)",
       initialRiskSnapshot: null,
+      initialRiskSource: null,
+      isUserEnteredInitialRisk: false,
       actualInitialRiskCents: null,
       plannedRiskCents,
       actualRBasis: "unavailable",
@@ -826,9 +842,12 @@ export function getTradeFinancialDisplay(t: {
       isUnverified: true,
       isQualitativeOnly: false,
       unavailableReason: "Unverified instrument or FX economics",
+      actualRUnavailableReason: "Financial result unverified",
       provenanceLevel: "estimated",
       provenanceLabel: "Unverified / Estimated",
       initialRiskSnapshot,
+      initialRiskSource: initialRiskSnapshot?.source ?? null,
+      isUserEnteredInitialRisk: initialRiskSnapshot?.source === "user_entered",
       actualInitialRiskCents,
       plannedRiskCents,
       actualRBasis: "unavailable",
@@ -864,6 +883,13 @@ export function getTradeFinancialDisplay(t: {
         ? "actual_initial_risk"
         : "legacy_planned_qualified"
       : "unavailable";
+  const actualRUnavailableReason = hasPersistedR
+    ? null
+    : display.lifecycleKey === "partial"
+      ? "Position partially closed — final Actual R calculated on full close"
+      : actualInitialRiskCents == null
+        ? "Initial protective stop not recorded"
+        : "Initial-risk snapshot unavailable";
 
   return {
     pnlAvailable: true,
@@ -873,9 +899,12 @@ export function getTradeFinancialDisplay(t: {
     isUnverified: false,
     isQualitativeOnly: false,
     unavailableReason: null,
+    actualRUnavailableReason,
     provenanceLevel,
     provenanceLabel,
     initialRiskSnapshot,
+    initialRiskSource: initialRiskSnapshot?.source ?? null,
+    isUserEnteredInitialRisk: initialRiskSnapshot?.source === "user_entered",
     actualInitialRiskCents,
     plannedRiskCents,
     actualRBasis,

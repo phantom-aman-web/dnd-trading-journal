@@ -15,6 +15,7 @@ import {
   derivePersistedTradeStatus,
 } from "@/lib/instrument-bridge";
 import { resolveInstrumentForServer } from "@/lib/instrument-resolver";
+import { reconcilePropChallengesForAccount } from "@/lib/prop-reconciliation";
 import {
   evaluateChecklist,
   parseChecklistItems,
@@ -32,6 +33,7 @@ import {
   type OutcomeSelectionMetadata,
 } from "@/lib/trade-outcome";
 import { buildSignedUrl } from "@/lib/storage";
+import { classifyTradingSession, isValidIanaTimezone, resolveAppTimezone } from "@/lib/trading-session";
 import {
   computeTradePayloadHash,
   claimIdempotencyKey,
@@ -90,7 +92,7 @@ const TradeCreateSchema = z.object({
   conversionDirection: z.enum(["IDENTITY", "MULTIPLY", "DIVIDE"]).optional().nullable(),
   entryTime: z.string().datetime().optional().nullable(),
   exitTime: z.string().datetime().optional().nullable(),
-  tradingTimezone: z.string().default("UTC"),
+  tradingTimezone: z.string().optional(),
   setup: z.record(z.string(), z.any()).optional().nullable(),
   thesis: z.record(z.string(), z.any()).optional().nullable(),
   notes: z.string().optional().nullable(),
@@ -825,6 +827,44 @@ export async function POST(req: NextRequest) {
     }
   }
 
+  const userSettings = await db.userSettings.findUnique({
+    where: { userId: user.id },
+    select: { timezone: true, displayTimezone: true, tradingTimezone: true },
+  });
+  const appTimezone = resolveAppTimezone(userSettings);
+  const resolvedTradingTimezone =
+    data.tradingTimezone && isValidIanaTimezone(data.tradingTimezone)
+      ? data.tradingTimezone.trim()
+      : appTimezone;
+
+  const resolvedEntryTime =
+    data.entryTime
+      ? new Date(data.entryTime)
+      : (() => {
+          const entryExec = data.executions.find((e) => e.kind === "entry");
+          return entryExec?.timestamp ? new Date(entryExec.timestamp) : null;
+        })();
+  const resolvedExitTime =
+    data.exitTime
+      ? new Date(data.exitTime)
+      : (() => {
+          const exitExecs = data.executions.filter((e) => e.kind === "exit");
+          const lastExit = exitExecs[exitExecs.length - 1];
+          return lastExit?.timestamp ? new Date(lastExit.timestamp) : null;
+        })();
+
+  const setupObj = (data.setup && typeof data.setup === "object" ? data.setup : {}) as Record<string, unknown>;
+  const sessionMode = setupObj._sessionMode === "manual" ? "manual" : setupObj._sessionMode === "auto" ? "auto" : null;
+  const effectiveMarket = data.market ?? instrument.market ?? null;
+  let effectiveSession = data.session ?? null;
+  if (
+    resolvedEntryTime &&
+    !isNaN(resolvedEntryTime.getTime()) &&
+    (sessionMode === "auto" || (data.session === undefined && sessionMode !== "manual"))
+  ) {
+    effectiveSession = classifyTradingSession(resolvedEntryTime, { market: effectiveMarket }).session;
+  }
+
   let trade;
   try {
     trade = await db.trade.create({
@@ -837,7 +877,7 @@ export async function POST(req: NextRequest) {
         direction: data.direction,
         // Persist validated status & outcome combination (lifecycle vs outcome never fabricated)
         status: outcomeResolution.persistedStatus,
-        session: data.session,
+        session: effectiveSession,
         newsEvent: data.newsEvent ?? "none",
         strategyId: data.strategyId,
         strategyVersionId: data.strategyVersionId,
@@ -864,9 +904,9 @@ export async function POST(req: NextRequest) {
         grossPnlCents: calc.grossPnlCents,
         netPnlCents: calc.netPnlCents,
         actualR: calc.actualR,
-        entryTime: data.entryTime ?? (data.executions.find((e) => e.kind === "entry")?.timestamp ?? null),
-        exitTime: data.exitTime ?? (data.executions.find((e) => e.kind === "exit")?.timestamp ?? null),
-        tradingTimezone: data.tradingTimezone,
+        entryTime: resolvedEntryTime,
+        exitTime: resolvedExitTime,
+        tradingTimezone: resolvedTradingTimezone,
         setupJson: JSON.stringify({
           ...(data.setup || {}),
           ...(idempotencyKey ? { _idempotencyKey: idempotencyKey } : {}),
@@ -1009,9 +1049,9 @@ export async function POST(req: NextRequest) {
     });
   }
 
-  // Rule Alerts Hook (Feature 73)
-  // Non-fatal: triggers evaluation of linked prop challenge rules on new trades.
+  // Rule Alerts & Prop Challenge Reconciliation Hook (Feature 73 + Historical Reconciliation)
   if (trade.accountId) {
+    await reconcilePropChallengesForAccount(user.id, trade.accountId).catch(() => {});
     triggerChallengeRuleAlertsForAccount(user.id, trade.accountId).catch(() => {});
   }
 

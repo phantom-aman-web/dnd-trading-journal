@@ -39,11 +39,15 @@ import { RDistributionChart } from "@/components/charts/r-distribution-chart";
 import { useDashboardLayout } from "@/lib/dashboard-layout-store";
 import { CustomizeDashboardDialog } from "@/components/dashboard/customize-dashboard-dialog";
 import { FavoriteTradesWidget } from "@/components/dashboard/favorite-trades-widget";
+import { HistoricalRiskModal } from "@/components/trade/historical-risk-modal";
 import { useNav } from "@/lib/nav-store";
 import { formatSignedCents, formatR, formatPct, formatProfitFactor } from "@/lib/money";
 import { getTradeDisplayLifecycleAndOutcome, getTradeFinancialDisplay } from "@/lib/trade-outcome";
 import { PrivacyMask } from "@/components/common/privacy-mask";
 import { usePrivacyStore } from "@/lib/privacy-store";
+import { dToNumber } from "@/lib/decimal";
+import { useAppTimezone } from "@/lib/use-app-timezone";
+import { formatInstantInTimezone } from "@/lib/trading-session";
 import { cn } from "@/lib/utils";
 import {
   Activity,
@@ -161,6 +165,7 @@ interface TradeRow {
   setupJson?: string | null;
   netPnlCents: number;
   actualR: string | null;
+  plannedRR?: string | null;
   entryTime: string | null;
   behaviorFlagsJson: string | null;
   strategy: { id: string; name: string } | null;
@@ -205,11 +210,13 @@ function tradeAdherencePct(trade: TradeRow): number {
   return safeParseArr(trade.behaviorFlagsJson).length === 0 ? 100 : 0;
 }
 
-function formatDate(iso: string | null): string {
+function formatDate(iso: string | null, timeZone = "UTC"): string {
   if (!iso) return "—";
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "—";
-  return d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "2-digit" });
+  return formatInstantInTimezone(iso, timeZone, {
+    includeDate: true,
+    includeTime: false,
+    includeTz: false,
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -219,8 +226,10 @@ function formatDate(iso: string | null): string {
 export function DashboardView() {
   const [preset, setPreset] = useState<string>("thisMonth");
   const [customizeOpen, setCustomizeOpen] = useState(false);
+  const [riskCorrectionTrade, setRiskCorrectionTrade] = useState<TradeRow | null>(null);
   const { navigate, params, selectedAccountId } = useNav();
   const isPrivate = usePrivacyStore((s) => s.isPrivate);
+  const { timezone: appTimezone } = useAppTimezone();
   const accountId = selectedAccountId || params.accountId || undefined;
 
   const widgets = useDashboardLayout((state) => state.widgets);
@@ -728,12 +737,19 @@ export function DashboardView() {
                           <Th className="text-left">Dir</Th>
                           <Th className="text-left">Setup</Th>
                           <Th className="text-right">P&amp;L</Th>
+                          <Th className="text-right">Actual R</Th>
                           <Th className="text-right">Adherence</Th>
                         </tr>
                       </thead>
                       <tbody>
                         {recentTrades.map((t) => (
-                          <TradeRowDesktop key={t.id} trade={t} onOpen={() => navigate("tradeDetail", { id: t.id })} />
+                          <TradeRowDesktop
+                            key={t.id}
+                            trade={t}
+                            appTimezone={appTimezone}
+                            onOpen={() => navigate("tradeDetail", { id: t.id })}
+                            onSetRisk={() => setRiskCorrectionTrade(t)}
+                          />
                         ))}
                       </tbody>
                     </table>
@@ -742,7 +758,13 @@ export function DashboardView() {
                   {/* Mobile card list */}
                   <ul className="sm:hidden divide-y divide-border">
                     {recentTrades.map((t) => (
-                      <TradeRowMobile key={t.id} trade={t} onOpen={() => navigate("tradeDetail", { id: t.id })} />
+                      <TradeRowMobile
+                        key={t.id}
+                        trade={t}
+                        appTimezone={appTimezone}
+                        onOpen={() => navigate("tradeDetail", { id: t.id })}
+                        onSetRisk={() => setRiskCorrectionTrade(t)}
+                      />
                     ))}
                   </ul>
                 </>
@@ -829,6 +851,16 @@ export function DashboardView() {
       </div>
 
       <CustomizeDashboardDialog open={customizeOpen} onOpenChange={setCustomizeOpen} />
+
+      {riskCorrectionTrade && (
+        <HistoricalRiskModal
+          open={Boolean(riskCorrectionTrade)}
+          onOpenChange={(open) => {
+            if (!open) setRiskCorrectionTrade(null);
+          }}
+          trade={riskCorrectionTrade}
+        />
+      )}
     </div>
   );
 }
@@ -1054,13 +1086,24 @@ function Th({ children, className }: { children: React.ReactNode; className?: st
   );
 }
 
-function TradeRowDesktop({ trade, onOpen }: { trade: TradeRow; onOpen: () => void }) {
+function TradeRowDesktop({
+  trade,
+  appTimezone,
+  onOpen,
+  onSetRisk,
+}: {
+  trade: TradeRow;
+  appTimezone: string;
+  onOpen: () => void;
+  onSetRisk?: () => void;
+}) {
   const pnl = formatSignedCents(trade.netPnlCents);
   const finDisplay = getTradeFinancialDisplay(trade);
   const displayStatus = getTradeDisplayLifecycleAndOutcome(trade);
   const adherence = tradeAdherencePct(trade);
   const setupName = trade.strategy?.name ?? "—";
   const isLong = trade.direction === "long";
+  const rNum = finDisplay.actualRAvailable && trade.actualR ? dToNumber(trade.actualR) : null;
 
   const pnlCellContent = finDisplay.pnlAvailable
     ? <PrivacyMask value={pnl.text} />
@@ -1076,7 +1119,7 @@ function TradeRowDesktop({ trade, onOpen }: { trade: TradeRow; onOpen: () => voi
       className="border-b border-border last:border-b-0 hover:bg-muted/50 transition-colors cursor-pointer"
     >
       <td className="px-4 py-2.5 text-muted-foreground tnum whitespace-nowrap">
-        {formatDate(trade.entryTime)}
+        {formatDate(trade.entryTime, appTimezone)}
       </td>
       <td className="px-4 py-2.5 font-medium text-foreground whitespace-nowrap">
         {trade.instrumentSymbol}
@@ -1119,6 +1162,44 @@ function TradeRowDesktop({ trade, onOpen }: { trade: TradeRow; onOpen: () => voi
       >
         {pnlCellContent}
       </td>
+      <td
+        className={cn(
+          "px-4 py-2.5 text-right font-semibold tnum whitespace-nowrap",
+          rNum == null
+            ? "text-muted-foreground font-normal"
+            : rNum > 0
+              ? "text-profit"
+              : rNum < 0
+                ? "text-loss"
+                : "text-muted-foreground",
+        )}
+        title={
+          finDisplay.actualRAvailable
+            ? "Actual R (Realized Net P&L ÷ Actual Initial Risk)"
+            : displayStatus.lifecycleKey === "planned" && trade.plannedRR
+              ? "Planned R:R (not executed yet)"
+              : finDisplay.actualRUnavailableReason ?? "Actual R unavailable"
+        }
+      >
+        {finDisplay.actualRAvailable ? (
+          <PrivacyMask value={formatR(trade.actualR)} />
+        ) : displayStatus.lifecycleKey === "planned" && trade.plannedRR ? (
+          <span className="text-[11px] text-muted-foreground">Plan {formatR(trade.plannedRR)}</span>
+        ) : finDisplay.pnlAvailable && displayStatus.lifecycleKey === "closed" && !finDisplay.isPartialRealized && onSetRisk ? (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onSetRisk();
+            }}
+            className="text-[11px] text-amber-600 dark:text-amber-400 hover:underline underline-offset-2 font-medium cursor-pointer"
+          >
+            R Unavailable · Set Risk
+          </button>
+        ) : (
+          <span className="text-[11px] text-muted-foreground/80">R Unavailable</span>
+        )}
+      </td>
       <td className="px-4 py-2.5 text-right tnum">
         <span
           className={cn(
@@ -1133,13 +1214,24 @@ function TradeRowDesktop({ trade, onOpen }: { trade: TradeRow; onOpen: () => voi
   );
 }
 
-function TradeRowMobile({ trade, onOpen }: { trade: TradeRow; onOpen: () => void }) {
+function TradeRowMobile({
+  trade,
+  appTimezone,
+  onOpen,
+  onSetRisk,
+}: {
+  trade: TradeRow;
+  appTimezone: string;
+  onOpen: () => void;
+  onSetRisk?: () => void;
+}) {
   const pnl = formatSignedCents(trade.netPnlCents);
   const finDisplay = getTradeFinancialDisplay(trade);
   const displayStatus = getTradeDisplayLifecycleAndOutcome(trade);
   const adherence = tradeAdherencePct(trade);
   const isLong = trade.direction === "long";
   const setupName = trade.strategy?.name ?? "—";
+  const rNum = finDisplay.actualRAvailable && trade.actualR ? dToNumber(trade.actualR) : null;
 
   const pnlText = finDisplay.pnlAvailable
     ? <PrivacyMask value={pnl.text} />
@@ -1167,7 +1259,7 @@ function TradeRowMobile({ trade, onOpen }: { trade: TradeRow; onOpen: () => void
           <div className="min-w-0">
             <div className="font-medium text-foreground text-sm truncate">{trade.instrumentSymbol}</div>
             <div className="text-[11px] text-muted-foreground truncate">
-              {formatDate(trade.entryTime)} · {setupName}
+              {formatDate(trade.entryTime, appTimezone)} · {setupName}
             </div>
           </div>
         </div>
@@ -1186,13 +1278,45 @@ function TradeRowMobile({ trade, onOpen }: { trade: TradeRow; onOpen: () => void
           >
             {pnlText}
           </div>
-          <div
-            className={cn(
-              "text-[10px] font-semibold tnum",
-              adherence >= 100 ? "text-profit" : "text-loss",
+          <div className="flex items-center justify-end gap-1.5 text-[10px] tnum">
+            {finDisplay.actualRAvailable ? (
+              <span
+                className={cn(
+                  "font-semibold",
+                  rNum != null && rNum > 0
+                    ? "text-profit"
+                    : rNum != null && rNum < 0
+                      ? "text-loss"
+                      : "text-muted-foreground",
+                )}
+              >
+                <PrivacyMask value={formatR(trade.actualR)} />
+              </span>
+            ) : displayStatus.lifecycleKey === "planned" && trade.plannedRR ? (
+              <span className="text-muted-foreground">Plan {formatR(trade.plannedRR)}</span>
+            ) : finDisplay.pnlAvailable && displayStatus.lifecycleKey === "closed" && !finDisplay.isPartialRealized && onSetRisk ? (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onSetRisk();
+                }}
+                className="text-amber-600 dark:text-amber-400 hover:underline underline-offset-2 font-medium cursor-pointer"
+              >
+                R Unavailable · Set Risk
+              </button>
+            ) : (
+              <span className="text-muted-foreground/80">R Unavailable</span>
             )}
-          >
-            {adherence}% adherent
+            <span className="text-muted-foreground/50">·</span>
+            <span
+              className={cn(
+                "font-semibold",
+                adherence >= 100 ? "text-profit" : "text-loss",
+              )}
+            >
+              {adherence}%
+            </span>
           </div>
         </div>
       </div>

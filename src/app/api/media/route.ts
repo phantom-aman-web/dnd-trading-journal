@@ -45,9 +45,11 @@ export async function POST(req: NextRequest) {
   const tradeId = (formData.get("tradeId") as string | null) ?? null;
   const strategyId = (formData.get("strategyId") as string | null) ?? null;
   const stage = (formData.get("stage") as string | null) ?? null;
+  const timeframe = (formData.get("timeframe") as string | null) ?? null;
   const caption = (formData.get("caption") as string | null) ?? null;
 
   if (!file) return bad("File is required");
+  if (file.size <= 0) return bad("Selected file is empty.");
 
   // Validate ownership of parent when provided.
   // Note: tradeId is null during new trade creation (staged upload).
@@ -78,18 +80,20 @@ export async function POST(req: NextRequest) {
       tradeId,
       strategyId,
       kind: isImage ? "image" : "video",
-      stage,
+      stage: stage && stage.trim() ? stage.trim() : null,
+      timeframe: timeframe && timeframe.trim() ? timeframe.trim() : null,
       filename: file.name,
       storedPath,
       mimeType: file.type,
       sizeBytes: file.size,
       uploadStatus: "ready",
-      caption,
+      caption: caption && caption.trim() ? caption.trim() : null,
     },
+    include: { annotations: true },
   });
   await audit("media.uploaded", "trade_media", media.id, { kind: media.kind });
   if (tradeId) {
     invalidateCache(`trade:${user.id}:${tradeId}`);
   }
-  return ok(media);
+  return ok({ ...media, url: await buildSignedUrl(media.storedPath) });
 }

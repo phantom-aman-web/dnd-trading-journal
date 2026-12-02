@@ -14,6 +14,7 @@ import {
 } from "@/lib/instrument-bridge";
 import { normalizeOutcomeSelection } from "@/lib/trade-outcome";
 import { resolveInstrumentForServer } from "@/lib/instrument-resolver";
+import { reconcilePropChallengesForAccount } from "@/lib/prop-reconciliation";
 import { invalidateCache } from "@/lib/server-cache";
 import { audit } from "@/lib/audit";
 import {
@@ -22,6 +23,7 @@ import {
   parseCsvDateTime,
 } from "@/lib/broker-csv-presets";
 import { classifyDuplicateTrade } from "@/lib/import-parser";
+import { classifyTradingSession, resolveAppTimezone } from "@/lib/trading-session";
 
 // Get import preview and row statuses
 export async function GET(_req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
@@ -221,6 +223,12 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
     const statusesToImport = body.includePossibleDuplicates === true ? ["valid", "possible_duplicate"] : ["valid"];
     const rows = await db.importRow.findMany({ where: { importId: id, status: { in: statusesToImport } } });
 
+    const userSettings = await db.userSettings.findUnique({
+      where: { userId: user.id },
+      select: { timezone: true, displayTimezone: true, tradingTimezone: true },
+    });
+    const appTimezone = resolveAppTimezone(userSettings);
+
     const createdTradeIds: string[] = [];
     const imported = await db.$transaction(async (tx) => {
       let count = 0;
@@ -386,6 +394,13 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
 
         const externalTicketRef = mapped.externalTicketId ? `Broker Ticket #${mapped.externalTicketId}` : undefined;
 
+        const derivedSession =
+          mapped.session && String(mapped.session).trim()
+            ? String(mapped.session).trim()
+            : parsedEntryTime && !isNaN(parsedEntryTime.getTime())
+              ? classifyTradingSession(parsedEntryTime, { market: instr.market }).session
+              : null;
+
         const newTrade = await tx.trade.create({
           data: {
             userId: user.id,
@@ -400,7 +415,8 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
               engineOutcome: calc.outcome,
               economicsTrusted,
             }),
-            session: mapped.session ?? null,
+            session: derivedSession,
+            tradingTimezone: appTimezone,
             setupGrade: mapped.setupGrade ?? null,
             plannedEntryPrice: calcInput.plannedEntryPrice,
             plannedStopPrice: calcInput.plannedStopPrice,
@@ -474,6 +490,9 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
       },
     });
     await audit("import.completed", "import", id, { imported, tradeCount: createdTradeIds.length, reconciliation });
+    if (imported > 0 && targetAccount?.id) {
+      await reconcilePropChallengesForAccount(user.id, targetAccount.id).catch(() => {});
+    }
     invalidateCache(`dashboard:${user.id}`);
     invalidateCache(`analytics:${user.id}`);
     invalidateCache(`trades:${user.id}`);

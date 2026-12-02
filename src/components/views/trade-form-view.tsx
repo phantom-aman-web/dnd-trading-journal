@@ -141,6 +141,15 @@ import {
   type TradeResultEntryMode,
 } from "@/lib/trade-outcome";
 import { parseTradeProvenance } from "@/lib/instrument-bridge";
+import { useAppTimezone } from "@/lib/use-app-timezone";
+import {
+  CANONICAL_SESSIONS,
+  classifyTradingSession,
+  formatTimezoneDisplayLabel,
+  getSessionLabel,
+  getZonedDateTimeParts,
+  zonedDateTimeToUtc,
+} from "@/lib/trading-session";
 
 /* ------------------------------------------------------------------ */
 /* Constants                                                           */
@@ -154,14 +163,7 @@ function getDraftKey(uid?: string, tradeId?: string | null) {
   return `${DRAFT_KEY_PREFIX}-${uid || "local"}-new`;
 }
 
-const SESSIONS = [
-  { value: "asian_range", label: "Asian Range" },
-  { value: "london_open", label: "London Open" },
-  { value: "ny_am", label: "New York AM" },
-  { value: "ny_lunch", label: "New York Lunch" },
-  { value: "ny_pm", label: "New York PM" },
-  { value: "off_hours", label: "Off Hours" },
-] as const;
+const SESSIONS = CANONICAL_SESSIONS;
 
 const TIMEFRAMES = ["1m", "5m", "15m", "1h", "4h", "1D"] as const;
 
@@ -300,6 +302,7 @@ export function TradeFormView() {
   const confirm = useConfirm();
   const qc = useQueryClient();
   const editingId = params.id;
+  const { timezone: appTimezone, isLoading: timezoneLoading } = useAppTimezone();
 
   /* ---------- Fetch metadata ---------- */
   const { data: meta } = useQuery({ queryKey: ["me"], queryFn: fetchMe });
@@ -400,6 +403,11 @@ export function TradeFormView() {
 
   /* ---------- Form state ---------- */
   const today = new Date();
+  const initialZonedParts = getZonedDateTimeParts(today, appTimezone) ?? {
+    dateStr: today.toISOString().slice(0, 10),
+    timeStr: today.toTimeString().slice(0, 5),
+  };
+  const initialAutoSession = classifyTradingSession(today).session ?? "ny_am";
   const [form, setForm] = useState<any>({
     accountId: "",
     strategyId: "",
@@ -407,9 +415,11 @@ export function TradeFormView() {
     direction: "long",
     status: "open",
     outcome: "pending" as TradeOutcomeSelection,
-    tradeDate: today.toISOString().slice(0, 10),
-    tradeTime: today.toTimeString().slice(0, 5),
-    session: "ny_am",
+    tradeDate: initialZonedParts.dateStr,
+    tradeTime: initialZonedParts.timeStr,
+    session: initialAutoSession,
+    sessionMode: "auto" as "auto" | "manual",
+    dstDisambiguation: "earlier" as "earlier" | "later",
     timeframe: "5m",
     newsEvent: "none",
     thesisWhy: "",
@@ -474,6 +484,8 @@ export function TradeFormView() {
   const submitLockRef = useRef(false);
   const idempotencyKeyRef = useRef<string | null>(null);
   const outcomeManualRef = useRef(false);
+  const dateTimeTouchedRef = useRef(false);
+  const hydratedTimezoneRef = useRef<string | null>(null);
   const [publishToTelegram, setPublishToTelegram] = useState(false);
   const [telegramPost, setTelegramPost] = useState<TelegramPostDraftValue>({
     messageText: "",
@@ -783,6 +795,60 @@ export function TradeFormView() {
   const pricePrecision = selectedInstrument.pricePrecision;
   const unitWord = unitLabel(selectedInstrument.market);
 
+  /* ---------- Timezone & Automatic Session Classification ---------- */
+  const zonedEntryResult = useMemo(
+    () =>
+      zonedDateTimeToUtc(
+        form.tradeDate || "",
+        form.tradeTime || "09:00",
+        appTimezone,
+        form.dstDisambiguation === "later" ? "later" : "earlier",
+      ),
+    [form.tradeDate, form.tradeTime, appTimezone, form.dstDisambiguation],
+  );
+
+  const activeTimezoneLabel = useMemo(
+    () => formatTimezoneDisplayLabel(appTimezone, zonedEntryResult.instant ?? new Date()),
+    [appTimezone, zonedEntryResult.instant],
+  );
+
+  const sessionClassification = useMemo(() => {
+    if (!zonedEntryResult.instant) return null;
+    return classifyTradingSession(zonedEntryResult.instant, {
+      market: selectedInstrument?.market ?? null,
+    });
+  }, [zonedEntryResult.instant, selectedInstrument?.market]);
+
+  // Once appTimezone resolves for a fresh unsaved trade (or when appTimezone changes without user editing),
+  // reflect the current instant or re-project the existing instant into the configured timezone.
+  useEffect(() => {
+    if (editingId || timezoneLoading) return;
+    if (dateTimeTouchedRef.current) return;
+    if (hydratedTimezoneRef.current === appTimezone) return;
+    hydratedTimezoneRef.current = appTimezone;
+    const parts = getZonedDateTimeParts(new Date(), appTimezone);
+    if (!parts) return;
+    setForm((f: any) => ({
+      ...f,
+      tradeDate: parts.dateStr,
+      tradeTime: parts.timeStr,
+    }));
+  }, [editingId, timezoneLoading, appTimezone]);
+
+  // Automatically recalculate trading session whenever timestamp or market changes in auto mode
+  useEffect(() => {
+    if (form.sessionMode !== "auto") return;
+    if (!sessionClassification) return;
+    const targetSession = sessionClassification.session ?? "";
+    if (form.session !== targetSession || form.setup?.session !== targetSession) {
+      setForm((f: any) => ({
+        ...f,
+        session: targetSession,
+        setup: { ...(f.setup || {}), session: targetSession },
+      }));
+    }
+  }, [form.sessionMode, sessionClassification, form.session, form.setup?.session]);
+
   /* ---------- Effects: defaults, edits, drafts ---------- */
 
   // Default account (first or marked-isDefault) once /api/me resolves.
@@ -837,9 +903,6 @@ export function TradeFormView() {
       ? parseAnswers(latestEval.rawAnswersJson)
       : {};
 
-    const entryTime = existing.entryTime ? new Date(existing.entryTime) : null;
-    const exitTime = existing.exitTime ? new Date(existing.exitTime) : null;
-
     const setup = safeJsonParse(existing.setupJson, {
       htfContext: { weeklyBias: "bullish", dailyBias: "bullish" },
       liquidity: [],
@@ -848,6 +911,30 @@ export function TradeFormView() {
       session: existing.session ?? "ny_am",
       timeframe: "5m",
     });
+
+    const entryTime = existing.entryTime
+      ? new Date(existing.entryTime)
+      : setup?.plannedTime
+        ? new Date(setup.plannedTime)
+        : null;
+    const zonedExistingParts =
+      entryTime && !isNaN(entryTime.getTime())
+        ? getZonedDateTimeParts(entryTime, appTimezone)
+        : null;
+    const resolvedMarket = existing.market ?? resolveInstrument(existing.instrumentSymbol).market;
+    const autoClassifiedExisting =
+      entryTime && !isNaN(entryTime.getTime())
+        ? classifyTradingSession(entryTime, { market: resolvedMarket }).session
+        : null;
+    const storedModeFlag = (setup as any)?._sessionMode;
+    const restoredSessionMode: "auto" | "manual" =
+      storedModeFlag === "manual"
+        ? "manual"
+        : storedModeFlag === "auto"
+          ? "auto"
+          : existing.session && autoClassifiedExisting && existing.session !== autoClassifiedExisting
+            ? "manual"
+            : "auto";
     const thesis = safeJsonParse(existing.thesisJson, {
       narrative: "",
       liquidityTarget: "",
@@ -914,9 +1001,14 @@ export function TradeFormView() {
           : "",
       manualPnlCurrency: prov.economics?.manualPnlSourceCurrency ?? "",
       manualPnlKind: prov.economics?.manualPnlKind ?? "net",
-      tradeDate: entryTime ? entryTime.toISOString().slice(0, 10) : f.tradeDate,
-      tradeTime: entryTime ? entryTime.toTimeString().slice(0, 5) : f.tradeTime,
-      session: existing.session ?? "ny_am",
+      tradeDate: zonedExistingParts ? zonedExistingParts.dateStr : f.tradeDate,
+      tradeTime: zonedExistingParts ? zonedExistingParts.timeStr : f.tradeTime,
+      session:
+        restoredSessionMode === "auto" && autoClassifiedExisting !== undefined
+          ? (autoClassifiedExisting ?? existing.session ?? "")
+          : (existing.session ?? ""),
+      sessionMode: restoredSessionMode,
+      dstDisambiguation: "earlier",
       timeframe: setup?.timeframe ?? "5m",
       newsEvent: (existing as any).newsEvent ?? "none",
       thesisWhy: thesis?.why ?? "",
@@ -1039,7 +1131,7 @@ export function TradeFormView() {
         setForm((f: any) => ({ ...f, uploadedMedia: mediaWithUrls }));
       });
     }
-  }, [existing]);
+  }, [existing, appTimezone]);
 
   // Deep-link pre-fills: ?date=YYYY-MM-DD (from calendar), or sizing parameters from Risk Calculator
   useEffect(() => {
@@ -1213,6 +1305,12 @@ export function TradeFormView() {
       templateId: null,
     });
     const curToday = new Date();
+    const curZoned = getZonedDateTimeParts(curToday, appTimezone) ?? {
+      dateStr: curToday.toISOString().slice(0, 10),
+      timeStr: curToday.toTimeString().slice(0, 5),
+    };
+    const curAutoSession = classifyTradingSession(curToday).session ?? "ny_am";
+    dateTimeTouchedRef.current = false;
     const defaultAcc = accounts.find((a: any) => a.isDefault) ?? accounts[0];
     setForm({
       accountId: defaultAcc?.id ?? "",
@@ -1221,9 +1319,11 @@ export function TradeFormView() {
       direction: "long",
       status: "open",
       outcome: "pending",
-      tradeDate: curToday.toISOString().slice(0, 10),
-      tradeTime: curToday.toTimeString().slice(0, 5),
-      session: "ny_am",
+      tradeDate: curZoned.dateStr,
+      tradeTime: curZoned.timeStr,
+      session: curAutoSession,
+      sessionMode: "auto",
+      dstDisambiguation: "earlier",
       timeframe: "5m",
       newsEvent: "none",
       thesisWhy: "",
@@ -1297,6 +1397,8 @@ export function TradeFormView() {
       outcomeManualRef.current = true;
     } else if (path === "status") {
       outcomeManualRef.current = false;
+    } else if (path === "tradeDate" || path === "tradeTime") {
+      dateTimeTouchedRef.current = true;
     }
     setForm((f: any) => {
       const next = { ...f };
@@ -1307,6 +1409,10 @@ export function TradeFormView() {
         cur = cur[parts[i]];
       }
       cur[parts[parts.length - 1]] = value;
+      if (path === "session") {
+        next.sessionMode = "manual";
+        next.setup = { ...(next.setup || {}), session: value };
+      }
       if (path === "status") {
         if (value === "open" || value === "planned" || value === "partial" || value === "draft" || value === "cancelled") {
           next.outcome = "pending";
@@ -1895,10 +2001,7 @@ export function TradeFormView() {
   const composerFormatterInput = useMemo<FormatterTradeInput>(() => {
     const selectedStrategy = strategies.find((s: any) => s.id === form.strategyId);
     const isClosedStatus = form.status === "closed";
-    const entryIso =
-      form.tradeDate && form.tradeTime
-        ? new Date(`${form.tradeDate}T${form.tradeTime}`).toISOString()
-        : null;
+    const entryIso = zonedEntryResult.iso;
     return {
       instrumentSymbol: normalizeSymbol(form.instrumentSymbol || "SYMBOL"),
       direction: form.direction,
@@ -2166,6 +2269,15 @@ export function TradeFormView() {
       return;
     }
 
+    if (!asDraft && !zonedEntryResult.ok) {
+      const errMsg = zonedEntryResult.message || "Invalid trade date/time in configured timezone.";
+      toast.error(errMsg);
+      setSaveStatus("error");
+      setSaveErrorMsg(errMsg);
+      setActiveStep("trade-info");
+      return;
+    }
+
     submitLockRef.current = true;
     setSaving(true);
     setSaveStatus("saving");
@@ -2185,7 +2297,7 @@ export function TradeFormView() {
     const prevRecentCaches = qc.getQueriesData({ queryKey: ["dashboard-recent-trades"] });
 
     try {
-      const entryDateTime = new Date(`${form.tradeDate}T${form.tradeTime || "09:00"}`);
+      const entryDateTime = zonedEntryResult.instant ?? new Date();
       const entryPrice = form.actualEntryPrice || form.plannedEntryPrice;
       const entryQty = form.actualLotSize || form.lotSize || "1";
 
@@ -2202,7 +2314,7 @@ export function TradeFormView() {
       let exitDateTime: Date | null = null;
       if (!isPlanned && !isCancelledSubmit && !asDraft && !isQualitativeMode && !isManualPnlMode) {
         if (validActualExitLegs.length > 0 && (effectiveLifecycle === "closed" || isPartial || form.status === "open")) {
-          exitDateTime = new Date(`${form.tradeDate}T${form.tradeTime || "16:00"}`);
+          exitDateTime = entryDateTime;
           for (const leg of validActualExitLegs) {
             executions.push({
               kind: "exit",
@@ -2212,7 +2324,7 @@ export function TradeFormView() {
             });
           }
         } else if ((effectiveLifecycle === "closed" || isPartial) && form.actualExitPrice) {
-          exitDateTime = new Date(`${form.tradeDate}T${form.tradeTime || "16:00"}`);
+          exitDateTime = entryDateTime;
           const exitQtyNum = parseFloat(String(entryQty)) || 1;
           const exitQuantity = isPartial ? String(Math.max(0.01, exitQtyNum * 0.5)) : String(entryQty);
           executions.push({
@@ -2269,7 +2381,7 @@ export function TradeFormView() {
           : (form.initialStopPrice || null),
         actualStopPrice: form.actualStopPrice || form.initialStopPrice || null,
         trailingStopPrice: form.actualStopPrice || null,
-        session: form.session,
+        session: form.session || null,
         newsEvent: form.newsEvent ?? "none",
         strategyId: form.strategyId || null,
         strategyVersionId: form.strategyId
@@ -2299,11 +2411,21 @@ export function TradeFormView() {
         slippageCents: toOptionalCents(form.slippage),
         entryTime: isPlanned ? null : entryDateTime.toISOString(),
         exitTime: exitDateTime ? exitDateTime.toISOString() : null,
-        tradingTimezone: "UTC",
+        tradingTimezone: appTimezone,
         setup: {
           ...form.setup,
-          session: form.session,
+          session: form.session || null,
           timeframe: form.timeframe,
+          _sessionMode: form.sessionMode,
+          ...(isPlanned
+            ? {
+                plannedTime: entryDateTime.toISOString(),
+                plannedTimezone: appTimezone,
+                plannedSession: form.session || null,
+              }
+            : {
+                _actualExecutionSession: form.session || null,
+              }),
         },
         thesis: {
           ...form.thesis,
@@ -2991,25 +3113,120 @@ export function TradeFormView() {
               </Select>
             </div>
 
-            <div className="grid grid-cols-2 gap-2">
-              <div className="space-y-1.5">
-                <Label className="text-xs font-medium">Date</Label>
-                <Input
-                  type="date"
-                  value={form.tradeDate}
-                  onChange={(e) => setField("tradeDate", e.target.value)}
-                  className="h-9"
-                />
+            <div className="space-y-2 sm:col-span-2 lg:col-span-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Label className="text-xs font-medium">
+                  {form.status === "planned" ? "Planned Time" : "Trade Time"} —{" "}
+                  <span className="font-mono text-primary">{activeTimezoneLabel}</span>
+                </Label>
+                {sessionClassification?.nyTimeLabel && (
+                  <span className="text-[10px] font-mono text-muted-foreground">
+                    NY Market: {sessionClassification.nyTimeLabel}
+                  </span>
+                )}
               </div>
-              <div className="space-y-1.5">
-                <Label className="text-xs font-medium">Time</Label>
-                <Input
-                  type="time"
-                  value={form.tradeTime}
-                  onChange={(e) => setField("tradeTime", e.target.value)}
-                  className="h-9"
-                />
+              <div className="grid grid-cols-2 gap-2">
+                <div className="space-y-1">
+                  <Label className="text-[11px] text-muted-foreground">Date</Label>
+                  <Input
+                    type="date"
+                    value={form.tradeDate}
+                    onChange={(e) => setField("tradeDate", e.target.value)}
+                    className="h-9"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-[11px] text-muted-foreground">Time</Label>
+                  <Input
+                    type="time"
+                    value={form.tradeTime}
+                    onChange={(e) => setField("tradeTime", e.target.value)}
+                    className="h-9"
+                  />
+                </div>
               </div>
+              {zonedEntryResult.status === "nonexistent" && (
+                <div className="rounded-md border border-rose-500/40 bg-rose-500/10 px-2.5 py-2 text-[11px] text-rose-600 dark:text-rose-400">
+                  {zonedEntryResult.message}
+                </div>
+              )}
+              {zonedEntryResult.status === "ambiguous" && zonedEntryResult.candidates.length > 1 && (
+                <div className="rounded-md border border-amber-500/40 bg-amber-500/10 px-2.5 py-2 text-[11px] text-amber-700 dark:text-amber-300 space-y-1.5">
+                  <div>{zonedEntryResult.message}</div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {zonedEntryResult.candidates.map((cand, idx) => {
+                      const val = idx === 0 ? "earlier" : "later";
+                      const active = form.dstDisambiguation === val;
+                      return (
+                        <button
+                          key={cand.iso}
+                          type="button"
+                          onClick={() => setField("dstDisambiguation", val)}
+                          className={cn(
+                            "px-2 py-1 rounded border text-[10px] font-medium cursor-pointer",
+                            active
+                              ? "bg-amber-500 text-white border-amber-600"
+                              : "bg-background text-foreground border-border",
+                          )}
+                        >
+                          {cand.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-1.5">
+                <Label className="text-xs font-medium">
+                  {form.status === "planned" ? "Planned Session" : "Session"}
+                </Label>
+                <div className="flex items-center gap-1">
+                  {form.sessionMode === "manual" ? (
+                    <>
+                      <Badge variant="outline" className="text-[10px] h-5 px-1.5 border-amber-500/40 text-amber-600 dark:text-amber-400">
+                        Manual override
+                      </Badge>
+                      <button
+                        type="button"
+                        onClick={() => setField("sessionMode", "auto")}
+                        className="text-[10px] underline text-primary hover:text-primary/80 cursor-pointer"
+                      >
+                        Reset to Auto
+                      </button>
+                    </>
+                  ) : (
+                    <Badge variant="secondary" className="text-[10px] h-5 px-1.5 font-normal">
+                      {sessionClassification?.applicable ? "Auto-detected" : "24/7 Market"}
+                    </Badge>
+                  )}
+                </div>
+              </div>
+              <Select
+                value={form.session || "__none"}
+                onValueChange={(v) => setField("session", v === "__none" ? "" : v)}
+              >
+                <SelectTrigger className="h-9">
+                  <SelectValue placeholder="No session" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__none">No session (24/7 / Unspecified)</SelectItem>
+                  {SESSIONS.map((s) => (
+                    <SelectItem key={s.value} value={s.value}>
+                      {s.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              {sessionClassification && (
+                <p className="text-[10px] text-muted-foreground">
+                  {sessionClassification.applicable
+                    ? `${sessionClassification.overlapNote ?? sessionClassification.label} (${sessionClassification.nyTimeLabel})`
+                    : sessionClassification.reason}
+                </p>
+              )}
             </div>
           </div>
 
@@ -3120,6 +3337,27 @@ export function TradeFormView() {
                         ? fmtMoney(actualInitialRiskPreviewCents / 100, accountCurrency)
                         : "Unavailable"}
                     </Badge>
+                    <Badge
+                      variant="outline"
+                      className={cn(
+                        "font-mono text-[11px]",
+                        quickMetrics?.metrics?.actualR != null && Number(quickMetrics.metrics.actualR) > 0
+                          ? "text-profit border-profit/40"
+                          : quickMetrics?.metrics?.actualR != null && Number(quickMetrics.metrics.actualR) < 0
+                            ? "text-loss border-loss/40"
+                            : "text-muted-foreground",
+                      )}
+                      title={
+                        quickMetrics?.metrics?.actualR != null
+                          ? "Realized Net P&L ÷ Actual Initial Risk"
+                          : "Record Actual Entry, Qty, and Initial Protective Stop to compute Actual R"
+                      }
+                    >
+                      Actual R{" "}
+                      {quickMetrics?.metrics?.actualR != null
+                        ? `${Number(quickMetrics.metrics.actualR) > 0 ? "+" : ""}${Number(quickMetrics.metrics.actualR).toFixed(2)}R`
+                        : "Unavailable"}
+                    </Badge>
                     <div className="flex items-center bg-muted/60 p-0.5 rounded-md border border-border">
                       {[
                         { k: "executions" as const, label: "Execution Fills" },
@@ -3153,41 +3391,115 @@ export function TradeFormView() {
                   </p>
                 </div>
               ) : form.status === "closed" && isManualPnlMode ? (
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div className="space-y-1">
-                    <Label className="text-xs font-medium">Realized P&amp;L Amount *</Label>
-                    <Input
-                      type="number"
-                      step="0.01"
-                      value={form.manualPnlAmount}
-                      onChange={(e) => setField("manualPnlAmount", e.target.value)}
-                      placeholder="e.g. -500.00 or 750.00"
-                      className="h-9 font-mono"
-                    />
+                <div className="space-y-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div className="space-y-1">
+                      <Label className="text-xs font-medium">Realized P&amp;L Amount *</Label>
+                      <Input
+                        type="number"
+                        step="0.01"
+                        value={form.manualPnlAmount}
+                        onChange={(e) => setField("manualPnlAmount", e.target.value)}
+                        placeholder="e.g. -500.00 or 750.00"
+                        className="h-9 font-mono"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label className="text-xs font-medium">Currency</Label>
+                      <Input
+                        value={form.manualPnlCurrency}
+                        onChange={(e) => setField("manualPnlCurrency", e.target.value.toUpperCase())}
+                        placeholder={accountCurrency}
+                        className="h-9 font-mono uppercase"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label className="text-xs font-medium">Amount Type</Label>
+                      <Select
+                        value={form.manualPnlKind}
+                        onValueChange={(v) => setField("manualPnlKind", v)}
+                      >
+                        <SelectTrigger className="h-9">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="net">Net P&amp;L (costs included)</SelectItem>
+                          <SelectItem value="gross">Gross P&amp;L (deduct costs)</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
                   </div>
-                  <div className="space-y-1">
-                    <Label className="text-xs font-medium">Currency</Label>
-                    <Input
-                      value={form.manualPnlCurrency}
-                      onChange={(e) => setField("manualPnlCurrency", e.target.value.toUpperCase())}
-                      placeholder={accountCurrency}
-                      className="h-9 font-mono uppercase"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <Label className="text-xs font-medium">Amount Type</Label>
-                    <Select
-                      value={form.manualPnlKind}
-                      onValueChange={(v) => setField("manualPnlKind", v)}
-                    >
-                      <SelectTrigger className="h-9">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="net">Net P&amp;L (costs included)</SelectItem>
-                        <SelectItem value="gross">Gross P&amp;L (deduct costs)</SelectItem>
-                      </SelectContent>
-                    </Select>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1 border-t border-border/60">
+                    <div className="space-y-1">
+                      <Label className="text-[11px] text-muted-foreground">Actual Entry (for Actual R)</Label>
+                      <Input
+                        type="number"
+                        step="any"
+                        value={form.actualEntryPrice}
+                        onChange={(e) => setField("actualEntryPrice", e.target.value)}
+                        placeholder={form.plannedEntryPrice || "Optional"}
+                        className="h-8 font-mono text-xs"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label className="text-[11px] text-muted-foreground">Executed Qty (for Actual R)</Label>
+                      <Input
+                        type="number"
+                        step="any"
+                        value={form.actualLotSize || form.lotSize}
+                        onChange={(e) => setField("actualLotSize", e.target.value)}
+                        placeholder={form.lotSize || "1.0"}
+                        className="h-8 font-mono text-xs"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between">
+                        <Label className="text-[11px] text-muted-foreground">Initial Stop (for Actual R)</Label>
+                        {!form.lockedInitialRiskSnapshot && form.plannedStopPrice && (
+                          <button
+                            type="button"
+                            onClick={() => setField("initialStopPrice", form.plannedStopPrice)}
+                            className="text-[10px] px-1.5 py-0.5 rounded border border-border bg-muted text-muted-foreground hover:text-foreground cursor-pointer"
+                          >
+                            = Plan
+                          </button>
+                        )}
+                      </div>
+                      <Input
+                        type="number"
+                        step="any"
+                        value={form.initialStopPrice || form.actualStopPrice}
+                        onChange={(e) => {
+                          setField("initialStopPrice", e.target.value);
+                          setField("actualStopPrice", e.target.value);
+                        }}
+                        placeholder="Needed for Actual R"
+                        className={cn(
+                          "h-8 font-mono text-xs",
+                          !form.lockedInitialRiskSnapshot &&
+                            !form.initialStopPrice &&
+                            !form.actualStopPrice &&
+                            "border-amber-500/50 focus-visible:ring-amber-500/40",
+                        )}
+                      />
+                      {!form.lockedInitialRiskSnapshot && !form.initialStopPrice && !form.actualStopPrice && (
+                        <p className="text-[10px] text-amber-700 dark:text-amber-300 leading-snug">
+                          Actual R will save as Unavailable unless Initial Stop is set
+                          {form.plannedStopPrice ? (
+                            <>
+                              {" · "}
+                              <button
+                                type="button"
+                                onClick={() => setField("initialStopPrice", form.plannedStopPrice)}
+                                className="underline font-medium cursor-pointer"
+                              >
+                                Confirm Planned SL ({form.plannedStopPrice})
+                              </button>
+                            </>
+                          ) : "."}
+                        </p>
+                      )}
+                    </div>
                   </div>
                 </div>
               ) : (
@@ -3263,17 +3575,41 @@ export function TradeFormView() {
                           </p>
                         </>
                       ) : (
-                        <Input
-                          type="number"
-                          step="any"
-                          value={form.initialStopPrice || form.actualStopPrice}
-                          onChange={(e) => {
-                            setField("initialStopPrice", e.target.value);
-                            setField("actualStopPrice", e.target.value);
-                          }}
-                          placeholder="Optional — needed for Actual Risk & R"
-                          className="h-9 font-mono"
-                        />
+                        <>
+                          <Input
+                            type="number"
+                            step="any"
+                            value={form.initialStopPrice || form.actualStopPrice}
+                            onChange={(e) => {
+                              setField("initialStopPrice", e.target.value);
+                              setField("actualStopPrice", e.target.value);
+                            }}
+                            placeholder="Needed for Actual Risk & R"
+                            className={cn(
+                              "h-9 font-mono",
+                              !form.initialStopPrice &&
+                                !form.actualStopPrice &&
+                                "border-amber-500/50 focus-visible:ring-amber-500/40",
+                            )}
+                          />
+                          {!form.initialStopPrice && !form.actualStopPrice && (
+                            <p className="text-[10px] text-amber-700 dark:text-amber-300 leading-snug">
+                              Actual R will save as Unavailable unless Initial Stop is confirmed
+                              {form.plannedStopPrice ? (
+                                <>
+                                  {" · "}
+                                  <button
+                                    type="button"
+                                    onClick={() => setField("initialStopPrice", form.plannedStopPrice)}
+                                    className="underline font-medium cursor-pointer"
+                                  >
+                                    Use Planned SL ({form.plannedStopPrice})
+                                  </button>
+                                </>
+                              ) : "."}
+                            </p>
+                          )}
+                        </>
                       )}
                     </div>
 
@@ -3832,15 +4168,48 @@ export function TradeFormView() {
               </div>
 
               <div className="space-y-2">
-                <FieldLabel>Session</FieldLabel>
-                <Select value={form.session} onValueChange={(v) => setField("session", v)}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
+                <div className="flex items-center justify-between gap-1.5">
+                  <FieldLabel>{form.status === "planned" ? "Planned Session" : "Session"}</FieldLabel>
+                  <div className="flex items-center gap-1">
+                    {form.sessionMode === "manual" ? (
+                      <>
+                        <Badge variant="outline" className="text-[10px] h-5 px-1.5 border-amber-500/40 text-amber-600 dark:text-amber-400">
+                          Manual override
+                        </Badge>
+                        <button
+                          type="button"
+                          onClick={() => setField("sessionMode", "auto")}
+                          className="text-[10px] underline text-primary hover:text-primary/80 cursor-pointer"
+                        >
+                          Reset to Auto
+                        </button>
+                      </>
+                    ) : (
+                      <Badge variant="secondary" className="text-[10px] h-5 px-1.5 font-normal">
+                        {sessionClassification?.applicable ? "Auto-detected" : "24/7 Market"}
+                      </Badge>
+                    )}
+                  </div>
+                </div>
+                <Select
+                  value={form.session || "__none"}
+                  onValueChange={(v) => setField("session", v === "__none" ? "" : v)}
+                >
+                  <SelectTrigger><SelectValue placeholder="No session" /></SelectTrigger>
                   <SelectContent>
+                    <SelectItem value="__none">No session (24/7 / Unspecified)</SelectItem>
                     {SESSIONS.map((s) => (
                       <SelectItem key={s.value} value={s.value}>{s.label}</SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
+                {sessionClassification && (
+                  <p className="text-[10px] text-muted-foreground">
+                    {sessionClassification.applicable
+                      ? `${sessionClassification.overlapNote ?? sessionClassification.label} (${sessionClassification.nyTimeLabel})`
+                      : sessionClassification.reason}
+                  </p>
+                )}
               </div>
 
               <div className="space-y-2">
@@ -3867,22 +4236,67 @@ export function TradeFormView() {
                 </Select>
               </div>
 
-              <div className="space-y-2">
-                <FieldLabel required>Date</FieldLabel>
-                <Input
-                  type="date"
-                  value={form.tradeDate}
-                  onChange={(e) => setField("tradeDate", e.target.value)}
-                />
-              </div>
-
-              <div className="space-y-2">
-                <FieldLabel required>Time</FieldLabel>
-                <Input
-                  type="time"
-                  value={form.tradeTime}
-                  onChange={(e) => setField("tradeTime", e.target.value)}
-                />
+              <div className="space-y-2 sm:col-span-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <FieldLabel required>
+                    {form.status === "planned" ? "Planned Time" : "Trade Time"} —{" "}
+                    <span className="font-mono text-primary">{activeTimezoneLabel}</span>
+                  </FieldLabel>
+                  {sessionClassification?.nyTimeLabel && (
+                    <span className="text-[10px] font-mono text-muted-foreground">
+                      NY Market: {sessionClassification.nyTimeLabel}
+                    </span>
+                  )}
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <Label className="text-[11px] text-muted-foreground">Date</Label>
+                    <Input
+                      type="date"
+                      value={form.tradeDate}
+                      onChange={(e) => setField("tradeDate", e.target.value)}
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-[11px] text-muted-foreground">Time</Label>
+                    <Input
+                      type="time"
+                      value={form.tradeTime}
+                      onChange={(e) => setField("tradeTime", e.target.value)}
+                    />
+                  </div>
+                </div>
+                {zonedEntryResult.status === "nonexistent" && (
+                  <div className="rounded-md border border-rose-500/40 bg-rose-500/10 px-2.5 py-2 text-[11px] text-rose-600 dark:text-rose-400">
+                    {zonedEntryResult.message}
+                  </div>
+                )}
+                {zonedEntryResult.status === "ambiguous" && zonedEntryResult.candidates.length > 1 && (
+                  <div className="rounded-md border border-amber-500/40 bg-amber-500/10 px-2.5 py-2 text-[11px] text-amber-700 dark:text-amber-300 space-y-1.5">
+                    <div>{zonedEntryResult.message}</div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {zonedEntryResult.candidates.map((cand, idx) => {
+                        const val = idx === 0 ? "earlier" : "later";
+                        const active = form.dstDisambiguation === val;
+                        return (
+                          <button
+                            key={cand.iso}
+                            type="button"
+                            onClick={() => setField("dstDisambiguation", val)}
+                            className={cn(
+                              "px-2 py-1 rounded border text-[10px] font-medium cursor-pointer",
+                              active
+                                ? "bg-amber-500 text-white border-amber-600"
+                                : "bg-background text-foreground border-border",
+                            )}
+                          >
+                            {cand.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
 
@@ -5241,7 +5655,7 @@ export function TradeFormView() {
               </div>
 
               {/* Plan Adherence Inputs */}
-            {(form.status === "closed" || form.status === "partial" || !form.followedPlan || Boolean(form.lockedInitialRiskSnapshot)) && (
+            {(form.status === "closed" || form.status === "partial" || form.status === "open" || !form.followedPlan || Boolean(form.lockedInitialRiskSnapshot)) && (
               <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-1">
                 {(!form.followedPlan || Boolean(form.lockedInitialRiskSnapshot)) && (
                   <>
@@ -5254,29 +5668,6 @@ export function TradeFormView() {
                         value={form.actualEntryPrice}
                         onChange={(e) => setField("actualEntryPrice", e.target.value)}
                         placeholder={form.plannedEntryPrice || "—"}
-                        className="text-sm"
-                      />
-                    </div>
-                    <div className="space-y-1">
-                      <label className="text-xs text-muted-foreground">
-                        {form.lockedInitialRiskSnapshot ? "Active / Trailed SL" : "Initial Protective Stop"}
-                      </label>
-                      <Input
-                        type="number"
-                        step="any"
-                        inputMode="decimal"
-                        value={form.lockedInitialRiskSnapshot ? form.actualStopPrice : (form.initialStopPrice || form.actualStopPrice)}
-                        onChange={(e) => {
-                          if (!form.lockedInitialRiskSnapshot) {
-                            setField("initialStopPrice", e.target.value);
-                          }
-                          setField("actualStopPrice", e.target.value);
-                        }}
-                        placeholder={
-                          form.lockedInitialRiskSnapshot
-                            ? `Locked initial: ${form.lockedInitialRiskSnapshot.initialStopPrice}`
-                            : "Optional — needed for Actual Risk & R"
-                        }
                         className="text-sm"
                       />
                     </div>
@@ -5294,6 +5685,63 @@ export function TradeFormView() {
                     </div>
                   </>
                 )}
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between gap-1">
+                    <label className="text-xs text-muted-foreground">
+                      {form.lockedInitialRiskSnapshot ? "Active / Trailed SL" : "Initial Protective Stop"}
+                    </label>
+                    {!form.lockedInitialRiskSnapshot && form.plannedStopPrice && (
+                      <button
+                        type="button"
+                        onClick={() => setField("initialStopPrice", form.plannedStopPrice)}
+                        className="text-[10px] px-1.5 py-0.5 rounded border border-border bg-muted text-muted-foreground hover:text-foreground cursor-pointer"
+                      >
+                        = Plan
+                      </button>
+                    )}
+                  </div>
+                  <Input
+                    type="number"
+                    step="any"
+                    inputMode="decimal"
+                    value={form.lockedInitialRiskSnapshot ? form.actualStopPrice : (form.initialStopPrice || form.actualStopPrice)}
+                    onChange={(e) => {
+                      if (!form.lockedInitialRiskSnapshot) {
+                        setField("initialStopPrice", e.target.value);
+                      }
+                      setField("actualStopPrice", e.target.value);
+                    }}
+                    placeholder={
+                      form.lockedInitialRiskSnapshot
+                        ? `Locked initial: ${form.lockedInitialRiskSnapshot.initialStopPrice}`
+                        : "Needed for Actual Risk & R"
+                    }
+                    className={cn(
+                      "text-sm",
+                      !form.lockedInitialRiskSnapshot &&
+                        !form.initialStopPrice &&
+                        !form.actualStopPrice &&
+                        "border-amber-500/50 focus-visible:ring-amber-500/40",
+                    )}
+                  />
+                  {!form.lockedInitialRiskSnapshot && !form.initialStopPrice && !form.actualStopPrice && (
+                    <p className="text-[10px] text-amber-700 dark:text-amber-300 leading-snug">
+                      Actual R will save as Unavailable until confirmed
+                      {form.plannedStopPrice ? (
+                        <>
+                          {" · "}
+                          <button
+                            type="button"
+                            onClick={() => setField("initialStopPrice", form.plannedStopPrice)}
+                            className="underline font-medium cursor-pointer"
+                          >
+                            Use Planned SL ({form.plannedStopPrice})
+                          </button>
+                        </>
+                      ) : "."}
+                    </p>
+                  )}
+                </div>
                 {(form.status === "closed" || form.status === "partial") && (
                   <div className="space-y-1 sm:col-span-2 lg:col-span-1">
                     <div className="flex items-center justify-between gap-1">
@@ -5567,7 +6015,12 @@ export function TradeFormView() {
                 </div>
                 <div className="flex justify-between">
                   <dt className="text-muted-foreground">Session</dt>
-                  <dd className="font-medium capitalize">{form.session.replace(/_/g, " ")}</dd>
+                  <dd className="font-medium">
+                    {getSessionLabel(form.session, false)}{" "}
+                    <span className="text-xs text-muted-foreground">
+                      ({form.sessionMode === "manual" ? "Manual" : "Auto"})
+                    </span>
+                  </dd>
                 </div>
                 <div className="flex justify-between">
                   <dt className="text-muted-foreground">Timeframe</dt>
@@ -5580,7 +6033,7 @@ export function TradeFormView() {
                 <div className="flex justify-between">
                   <dt className="text-muted-foreground">Date / Time</dt>
                   <dd className="font-medium">
-                    {form.tradeDate} {form.tradeTime}
+                    {form.tradeDate} {form.tradeTime} ({appTimezone})
                   </dd>
                 </div>
                 <div className="flex justify-between">

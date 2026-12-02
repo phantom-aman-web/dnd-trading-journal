@@ -51,6 +51,9 @@ import {
   getTradeFinancialDisplay,
 } from "@/lib/trade-outcome";
 import { isSyntheticSampleTrade } from "@/lib/prop-firm-engine";
+import { AddEvidenceModal } from "@/components/trade/add-evidence-modal";
+import { useAppTimezone } from "@/lib/use-app-timezone";
+import { formatInstantInTimezone, getSessionLabel } from "@/lib/trading-session";
 import {
   ArrowLeft,
   Copy,
@@ -77,6 +80,7 @@ import {
   Columns,
   CheckCircle2,
   SlidersHorizontal,
+  ShieldCheck,
 } from "lucide-react";
 import {
   DropdownMenu,
@@ -92,6 +96,7 @@ import { ImageViewer } from "@/components/trade/image-viewer";
 import { CloseTradeModal } from "@/components/trade/close-trade-modal";
 import { ExecuteTradeModal } from "@/components/trade/execute-trade-modal";
 import { TradeReplay } from "@/components/trade/trade-replay";
+import { HistoricalRiskModal } from "@/components/trade/historical-risk-modal";
 import { TradeTelegramComposerDialog } from "@/components/telegram/trade-telegram-composer-dialog";
 import { useRouter } from "next/navigation";
 import { TIMEFRAME_GROUPS, getTimeframeGroup, getTimeframeLabel } from "@/lib/timeframes";
@@ -108,6 +113,7 @@ export function TradeDetailView({ tradeId, onBack }: { tradeId?: string; onBack?
   const { params, navigate } = useNav();
   const confirm = useConfirm();
   const qc = useQueryClient();
+  const { timezone: appTimezone } = useAppTimezone();
   const id = tradeId || params.id;
   const { isFavorite, toggleFavorite } = useFavorites();
   const isFav = id ? isFavorite(id) : false;
@@ -121,6 +127,8 @@ export function TradeDetailView({ tradeId, onBack }: { tradeId?: string; onBack?
   const [viewerIndex, setViewerIndex] = useState(0);
   const [closeTradeOpen, setCloseTradeOpen] = useState(false);
   const [executeTradeOpen, setExecuteTradeOpen] = useState(false);
+  const [addEvidenceOpen, setAddEvidenceOpen] = useState(false);
+  const [historicalRiskOpen, setHistoricalRiskOpen] = useState(false);
   const [telegramComposerOpen, setTelegramComposerOpen] = useState(false);
   const [duplicating, setDuplicating] = useState(false);
   const [archiving, setArchiving] = useState(false);
@@ -445,7 +453,14 @@ export function TradeDetailView({ tradeId, onBack }: { tradeId?: string; onBack?
             )}
           </div>
           <div className="mt-1 text-sm text-muted-foreground flex items-center gap-2 flex-wrap">
-            <span>{trade.entryTime ? new Date(trade.entryTime).toLocaleString() : "Open"} · {trade.session ?? "-"}</span>
+            <span>
+              {trade.entryTime
+                ? formatInstantInTimezone(trade.entryTime, appTimezone)
+                : setup?.plannedTime
+                  ? `Planned: ${formatInstantInTimezone(setup.plannedTime, appTimezone)}`
+                  : "Planned / Unexecuted"}{" "}
+              · {getSessionLabel(trade.session, false)}
+            </span>
             {financialDisplay.provenanceLabel && (
               <Badge variant="outline" className="text-[10px] h-5 font-medium">
                 {financialDisplay.provenanceLabel}
@@ -464,8 +479,28 @@ export function TradeDetailView({ tradeId, onBack }: { tradeId?: string; onBack?
               <div className={cn("text-xl font-semibold tnum", pnl.sign > 0 ? "text-profit" : pnl.sign < 0 ? "text-loss" : "")}>
                 <PrivacyMask value={pnl.text} />
               </div>
-              <div className={cn("text-sm tnum", financialDisplay.actualRAvailable && trade.actualR && dToNumber(trade.actualR) > 0 ? "text-profit" : financialDisplay.actualRAvailable && trade.actualR && dToNumber(trade.actualR) < 0 ? "text-loss" : "text-muted-foreground")}>
-                {financialDisplay.actualRAvailable ? formatR(trade.actualR) : "R N/A"}
+              <div
+                className={cn(
+                  "text-sm tnum",
+                  financialDisplay.actualRAvailable && trade.actualR && dToNumber(trade.actualR) > 0
+                    ? "text-profit"
+                    : financialDisplay.actualRAvailable && trade.actualR && dToNumber(trade.actualR) < 0
+                      ? "text-loss"
+                      : "text-muted-foreground",
+                )}
+                title={
+                  financialDisplay.actualRAvailable
+                    ? "Actual R (Realized Net P&L ÷ Actual Initial Risk)"
+                    : financialDisplay.actualRUnavailableReason ?? "Actual R unavailable"
+                }
+              >
+                {financialDisplay.actualRAvailable ? (
+                  <>
+                    Actual R: <PrivacyMask value={formatR(trade.actualR)} />
+                  </>
+                ) : (
+                  "R Unavailable"
+                )}
               </div>
             </>
           ) : (
@@ -848,6 +883,7 @@ export function TradeDetailView({ tradeId, onBack }: { tradeId?: string; onBack?
               ? formatCents(financialDisplay.plannedRiskCents, trade.account?.currency ?? "USD")
               : "—"
           }
+          isSensitive={financialDisplay.plannedRiskCents != null}
           hint="|Planned Entry − Planned SL| × Planned Qty"
         />
         <MiniStat
@@ -857,16 +893,30 @@ export function TradeDetailView({ tradeId, onBack }: { tradeId?: string; onBack?
               ? formatCents(financialDisplay.actualInitialRiskCents, trade.account?.currency ?? "USD")
               : "Unavailable"
           }
+          isSensitive={financialDisplay.actualInitialRiskCents != null}
           tone="neutral"
           hint={
             financialDisplay.initialRiskSnapshot
-              ? `Locked at open: Entry ${financialDisplay.initialRiskSnapshot.actualEntryPrice} · Stop ${financialDisplay.initialRiskSnapshot.initialStopPrice} · Qty ${financialDisplay.initialRiskSnapshot.actualQuantity}`
+              ? financialDisplay.isUserEnteredInitialRisk
+                ? `User Entered Historical Risk (${formatCents(financialDisplay.initialRiskSnapshot.initialRiskAccountCents, trade.account?.currency ?? "USD")})`
+                : financialDisplay.initialRiskSource === "planned_stop_confirmed"
+                  ? `Confirmed Initial Stop: Entry ${financialDisplay.initialRiskSnapshot.actualEntryPrice} · Stop ${financialDisplay.initialRiskSnapshot.initialStopPrice} · Qty ${financialDisplay.initialRiskSnapshot.actualQuantity}`
+                  : financialDisplay.initialRiskSource === "historical_stop_entry"
+                    ? `Recorded Historical Stop: Entry ${financialDisplay.initialRiskSnapshot.actualEntryPrice} · Stop ${financialDisplay.initialRiskSnapshot.initialStopPrice} · Qty ${financialDisplay.initialRiskSnapshot.actualQuantity}`
+                    : `Locked at open: Entry ${financialDisplay.initialRiskSnapshot.actualEntryPrice} · Stop ${financialDisplay.initialRiskSnapshot.initialStopPrice} · Qty ${financialDisplay.initialRiskSnapshot.actualQuantity}`
               : "Initial protective stop not recorded at entry (never substituted from Planned Stop)"
           }
         />
         <MiniStat
-          label={financialDisplay.actualRBasis === "legacy_planned_qualified" ? "Est. R (Planned Basis)" : "Realized R"}
-          value={financialDisplay.actualRAvailable ? formatR(trade.actualR) : "Unavailable"}
+          label={
+            financialDisplay.actualRBasis === "legacy_planned_qualified"
+              ? "Est. R (Planned Basis)"
+              : financialDisplay.isUserEnteredInitialRisk
+                ? "Actual R (User Risk)"
+                : "Actual R"
+          }
+          value={financialDisplay.actualRAvailable ? formatR(trade.actualR) : "R Unavailable"}
+          isSensitive={financialDisplay.actualRAvailable}
           tone={
             financialDisplay.actualRAvailable && trade.actualR && dToNumber(trade.actualR) > 0
               ? "profit"
@@ -876,10 +926,12 @@ export function TradeDetailView({ tradeId, onBack }: { tradeId?: string; onBack?
           }
           hint={
             financialDisplay.actualRBasis === "actual_initial_risk"
-              ? "Realized Net P&L ÷ locked Actual Initial Risk"
+              ? financialDisplay.isUserEnteredInitialRisk
+                ? "Realized Net P&L ÷ User-Entered Historical Initial Risk"
+                : "Realized Net P&L ÷ locked Actual Initial Risk"
               : financialDisplay.actualRBasis === "legacy_planned_qualified"
-                ? "Qualified historical ratio using legacy Planned Risk (no immutable initial stop snapshot)"
-                : "Actual R unavailable without recorded Actual Initial Risk"
+                ? "Qualified historical ratio using legacy Planned Risk (confirm or record Initial Protective Stop to lock Actual Initial Risk)"
+                : financialDisplay.actualRUnavailableReason ?? "Actual R unavailable without recorded Actual Initial Risk"
           }
         />
         <MiniStat
@@ -894,6 +946,35 @@ export function TradeDetailView({ tradeId, onBack }: { tradeId?: string; onBack?
         />
         <MiniStat label="Strategy" value={strategyLabel} />
       </div>
+
+      {/* Historical Initial Risk Correction Prompt (for closed realized trades missing _initialRiskSnapshot) */}
+      {financialDisplay.pnlAvailable && !financialDisplay.initialRiskSnapshot && !financialDisplay.isPartialRealized && (
+        <div className="p-3.5 rounded-xl border border-amber-500/35 bg-amber-500/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="space-y-0.5 text-xs">
+            <div className="font-semibold text-amber-800 dark:text-amber-200 flex items-center gap-1.5">
+              <ShieldCheck className="h-4 w-4 shrink-0" />
+              {financialDisplay.actualRAvailable
+                ? "Historical Initial-Risk Snapshot Missing (Currently Using Legacy Planned Basis)"
+                : "Actual Initial Risk Not Recorded — Actual R Currently Unavailable"}
+            </div>
+            <p className="text-[11px] text-amber-700/90 dark:text-amber-300/90">
+              {trade.plannedStopPrice
+                ? `Planned Stop (${trade.plannedStopPrice}) exists, but wasn't confirmed as the actual initial protective stop when opened. Confirm it or record your historical initial risk to lock immutable Actual R.`
+                : "Record the historical initial protective stop or account-currency initial risk to calculate Actual R without altering execution history or Net P&L."}
+            </p>
+          </div>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => setHistoricalRiskOpen(true)}
+            className="h-8 text-xs gap-1.5 border-amber-500/40 bg-background hover:bg-amber-500/10 shrink-0 cursor-pointer"
+          >
+            <ShieldCheck className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
+            {trade.plannedStopPrice ? "Confirm / Record Initial Risk" : "Record Historical Initial Risk"}
+          </Button>
+        </div>
+      )}
 
       {/* Tabs */}
       <Tabs defaultValue="overview" className="w-full">
@@ -1224,7 +1305,7 @@ export function TradeDetailView({ tradeId, onBack }: { tradeId?: string; onBack?
                       <td className="px-3 py-2 text-right tnum">{formatPrice(e.price, 5)}</td>
                       <td className="px-3 py-2 text-right tnum">{e.quantity}</td>
                       <td className="px-3 py-2 text-right tnum text-xs text-muted-foreground hidden md:table-cell">
-                        {new Date(e.timestamp).toLocaleString()}
+                        {formatInstantInTimezone(e.timestamp, appTimezone)}
                       </td>
                     </tr>
                   ))}
@@ -1386,7 +1467,8 @@ export function TradeDetailView({ tradeId, onBack }: { tradeId?: string; onBack?
                             {trade.positionSize ? ` · ${trade.positionSize} lots` : ""}
                           </div>
                           <div className="text-[11px] text-muted-foreground mt-1">
-                            Planned R:R: {trade.plannedRR ? `${trade.plannedRR}R` : "—"} · Realized: {trade.actualR ? `${trade.actualR}R` : "—"}
+                            Planned R:R: {trade.plannedRR ? formatR(trade.plannedRR) : "—"} · Actual R:{" "}
+                            {financialDisplay.actualRAvailable ? formatR(trade.actualR) : "R Unavailable"}
                           </div>
                         </div>
                       </div>
@@ -1480,7 +1562,7 @@ export function TradeDetailView({ tradeId, onBack }: { tradeId?: string; onBack?
           <Card className="p-4 space-y-4">
             <div className="flex items-center justify-between flex-wrap gap-3 pb-3 border-b border-border">
               <h3 className="font-medium text-foreground">Trade Evidence &amp; Annotations</h3>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
                 {/* View Mode Toggle */}
                 <div className="inline-flex rounded-lg border border-border p-0.5 bg-muted/40 text-xs">
                   <button
@@ -1523,15 +1605,18 @@ export function TradeDetailView({ tradeId, onBack }: { tradeId?: string; onBack?
                   </button>
                 </div>
 
-                <Button size="sm" variant="outline" onClick={() => navigate("tradeNew", { id })}>
-                  <ImageIcon className="h-4 w-4" /> Add Media
+                <Button size="sm" variant="outline" onClick={() => setAddEvidenceOpen(true)} className="gap-1.5">
+                  <ImageIcon className="h-4 w-4" /> Add Evidence
                 </Button>
               </div>
             </div>
 
             {evidenceMedia.length === 0 ? (
-              <div className="rounded-md border border-dashed border-border p-8 text-center text-sm text-muted-foreground">
-                No evidence uploaded yet.
+              <div className="rounded-md border border-dashed border-border p-8 text-center text-sm text-muted-foreground space-y-3">
+                <div>No evidence uploaded yet.</div>
+                <Button size="sm" variant="outline" onClick={() => setAddEvidenceOpen(true)} className="gap-1.5">
+                  <ImageIcon className="h-4 w-4" /> Add Evidence
+                </Button>
               </div>
             ) : evidenceViewMode === "compare" ? (
               /* Before vs After Side-by-Side Comparison Mode */
@@ -2047,6 +2132,34 @@ export function TradeDetailView({ tradeId, onBack }: { tradeId?: string; onBack?
       <ExecuteTradeModal
         tradeId={executeTradeOpen ? id : null}
         onClose={() => setExecuteTradeOpen(false)}
+      />
+
+      {/* Add Evidence Modal (In-Place Upload / Paste) */}
+      <AddEvidenceModal
+        open={addEvidenceOpen}
+        onOpenChange={setAddEvidenceOpen}
+        trade={{
+          id: trade.id,
+          instrumentSymbol: trade.instrumentSymbol,
+          direction: trade.direction,
+          entryTime: trade.entryTime,
+        }}
+        onUploaded={(createdMedia) => {
+          qc.setQueryData(["trade", id], (old: any) => {
+            if (!old) return old;
+            const prevMedia = Array.isArray(old.media) ? old.media : [];
+            if (prevMedia.some((m: any) => m.id === createdMedia.id)) return old;
+            return { ...old, media: [...prevMedia, createdMedia] };
+          });
+          qc.invalidateQueries({ queryKey: ["trade", id], refetchType: "all" });
+        }}
+      />
+
+      {/* Historical Initial Risk Correction Modal */}
+      <HistoricalRiskModal
+        open={historicalRiskOpen}
+        onOpenChange={setHistoricalRiskOpen}
+        trade={trade}
       />
 
       {/* Custom Per-Trade Telegram Post Composer */}

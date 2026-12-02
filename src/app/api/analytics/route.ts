@@ -11,6 +11,7 @@ import { evaluateDataQuality, type ScannableTradeRecord } from "@/lib/data-quali
 import { computeDrawdownAnalytics } from "@/lib/drawdown-analytics-engine";
 import { isSyntheticSampleTrade } from "@/lib/prop-firm-engine";
 import { hasUnverifiedEconomics } from "@/lib/instrument-bridge";
+import { getSessionLabel } from "@/lib/trading-session";
 import {
   computeProcessOutcomeMatrix,
   computeBehavioralAnalytics,
@@ -294,20 +295,7 @@ export async function GET(req: NextRequest) {
   }
   if (dimension === "session") {
     return send({
-      items: groupBy(rows, (t) => t.session, (k) => {
-        const map: Record<string, string> = {
-          asian_range: "Asian Range",
-          asia: "Asia",
-          london_open: "London Open",
-          london: "London",
-          ny_am: "New York AM",
-          ny_lunch: "New York Lunch",
-          ny_pm: "New York PM",
-          off_hours: "Off Hours",
-          custom: "Custom",
-        };
-        return map[k] ?? k.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
-      }),
+      items: groupBy(rows, (t) => t.session, (k) => getSessionLabel(k, false)),
     });
   }
   if (dimension === "strategy") {

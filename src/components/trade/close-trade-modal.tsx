@@ -38,6 +38,12 @@ import {
   inferOutcomeFromPnlCents,
   type TradeOutcomeSelection,
 } from "@/lib/trade-outcome";
+import { useAppTimezone } from "@/lib/use-app-timezone";
+import {
+  formatTimezoneDisplayLabel,
+  getZonedDateTimeParts,
+  zonedDateTimeToUtc,
+} from "@/lib/trading-session";
 
 interface CloseTradeModalProps {
   tradeId: string | null;
@@ -63,12 +69,13 @@ interface TradeData {
   swapCents: number;
   slippageCents: number;
   entryTime: string | null;
-  executions: { id: string; kind: string; price: string; quantity: string }[];
+  executions: { id: string; kind: string; price: string; quantity: string; timestamp?: string }[];
   account: { currency: string } | null;
 }
 
 export function CloseTradeModal({ tradeId, onClose }: CloseTradeModalProps) {
   const qc = useQueryClient();
+  const { timezone: appTimezone } = useAppTimezone();
   const [trade, setTrade] = useState<TradeData | null>(null);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -78,6 +85,8 @@ export function CloseTradeModal({ tradeId, onClose }: CloseTradeModalProps) {
   const [exitQty, setExitQty] = useState("");
   const [exitDate, setExitDate] = useState("");
   const [exitTime, setExitTime] = useState("");
+  const [dstDisambiguation, setDstDisambiguation] = useState<"earlier" | "later">("earlier");
+  const [initialStop, setInitialStop] = useState("");
   const [fees, setFees] = useState("0");
   const [commission, setCommission] = useState("0");
   const [swap, setSwap] = useState("0");
@@ -102,10 +111,13 @@ export function CloseTradeModal({ tradeId, onClose }: CloseTradeModalProps) {
           return;
         }
         setTrade(data);
-        // Pre-fill form
+        // Pre-fill form in configured application timezone
         const now = new Date();
-        setExitDate(now.toISOString().slice(0, 10));
-        setExitTime(now.toTimeString().slice(0, 5));
+        const zoned = getZonedDateTimeParts(now, appTimezone);
+        setExitDate(zoned ? zoned.dateStr : now.toISOString().slice(0, 10));
+        setExitTime(zoned ? zoned.timeStr : now.toTimeString().slice(0, 5));
+        setDstDisambiguation("earlier");
+        setInitialStop("");
         setFees(String(data.feesCents ? (data.feesCents / 100).toFixed(2) : "0"));
         setCommission(String(data.commissionCents ? (data.commissionCents / 100).toFixed(2) : "0"));
         setSwap(String(data.swapCents ? (data.swapCents / 100).toFixed(2) : "0"));
@@ -124,7 +136,16 @@ export function CloseTradeModal({ tradeId, onClose }: CloseTradeModalProps) {
         onClose();
       })
       .finally(() => setLoading(false));
-  }, [tradeId, onClose]);
+  }, [tradeId, onClose, appTimezone]);
+
+  const zonedExit = useMemo(
+    () => zonedDateTimeToUtc(exitDate, exitTime, appTimezone, dstDisambiguation),
+    [exitDate, exitTime, appTimezone, dstDisambiguation],
+  );
+  const exitTimezoneLabel = useMemo(
+    () => formatTimezoneDisplayLabel(appTimezone, zonedExit.instant ?? new Date()),
+    [appTimezone, zonedExit.instant],
+  );
 
   // Live summary calculations using canonical exposure + aggregate executions
   const summary = useMemo(() => {
@@ -152,6 +173,8 @@ export function CloseTradeModal({ tradeId, onClose }: CloseTradeModalProps) {
     const isFullClose = !exposureAfter.isOverClosed && remainingAfter <= 0.000001;
 
     const initialRiskSnapshot = parseInitialRiskSnapshot(trade.setupJson);
+    const effectiveStopForPreview =
+      initialRiskSnapshot?.initialStopPrice ?? (initialStop.trim() || null);
 
     // Preview for THIS exit slice
     const slicePreview = estimateCloseExitPreview({
@@ -170,9 +193,11 @@ export function CloseTradeModal({ tradeId, onClose }: CloseTradeModalProps) {
       slippageCents: toCents(slippage || "0"),
     });
 
-    // Aggregate realized P&L across ALL exits (prior + this slice)
+    // Aggregate realized P&L and Initial Risk across ALL exits (prior + this slice)
     let aggregatePnlCents = slicePreview.estimatedPnlCents;
     let aggregateRCents: string | null = null;
+    let resolvedActualInitialRiskCents: number | null =
+      initialRiskSnapshot?.initialRiskAccountCents ?? null;
     try {
       const instr = resolveInstrument(trade.instrumentSymbol);
       const acctCurr = trade.account?.currency ?? "USD";
@@ -187,7 +212,7 @@ export function CloseTradeModal({ tradeId, onClose }: CloseTradeModalProps) {
           plannedStopPrice: trade.plannedStopPrice,
           plannedTargetPrice: trade.plannedTargetPrice,
           plannedQuantity: exposureBefore.initialQuantity,
-          actualStopPrice: initialRiskSnapshot?.initialStopPrice ?? null,
+          actualStopPrice: effectiveStopForPreview,
           requireActualStopForR: true,
           fills: nextExecs,
           feesCents: toCents(fees || "0"),
@@ -198,6 +223,9 @@ export function CloseTradeModal({ tradeId, onClose }: CloseTradeModalProps) {
           conversionDirection: fx.conversionDirection,
         });
         aggregatePnlCents = agg.convertedNetPnlCents ?? agg.netPnlNativeCents;
+        if (resolvedActualInitialRiskCents == null) {
+          resolvedActualInitialRiskCents = agg.convertedActualInitialRiskCents ?? null;
+        }
         aggregateRCents =
           initialRiskSnapshot && initialRiskSnapshot.initialRiskAccountCents > 0
             ? (aggregatePnlCents / initialRiskSnapshot.initialRiskAccountCents).toFixed(4).replace(/\.?0+$/, "")
@@ -220,7 +248,7 @@ export function CloseTradeModal({ tradeId, onClose }: CloseTradeModalProps) {
       estimatedPnl: aggregatePnlCents / 100,
       estimatedR: aggregateRCents != null ? parseFloat(aggregateRCents) : slicePreview.estimatedR,
       estimatedRAvailable: aggregateRCents != null || slicePreview.estimatedRAvailable,
-      actualInitialRiskCents: initialRiskSnapshot?.initialRiskAccountCents ?? null,
+      actualInitialRiskCents: resolvedActualInitialRiskCents,
       accountCurrency: slicePreview.accountCurrency,
       conversionUnavailable: slicePreview.conversionUnavailable,
       isUnverifiedEconomics: slicePreview.isUnverifiedEconomics,
@@ -229,7 +257,7 @@ export function CloseTradeModal({ tradeId, onClose }: CloseTradeModalProps) {
       direction: trade.direction,
       symbol: trade.instrumentSymbol,
     };
-  }, [trade, exitPrice, exitQty, fees, commission, swap, slippage]);
+  }, [trade, exitPrice, exitQty, initialStop, fees, commission, swap, slippage]);
 
   // Keep outcome synchronized with lifecycle: Partially Closed -> Pending; Full Close -> aggregate P&L inference
   useEffect(() => {
@@ -277,6 +305,10 @@ export function CloseTradeModal({ tradeId, onClose }: CloseTradeModalProps) {
       toast.error(outcomeConflict.error);
       return;
     }
+    if (!zonedExit.ok || !zonedExit.instant) {
+      toast.error(zonedExit.message ?? "Please enter a valid exit date and time.");
+      return;
+    }
 
     setSaving(true);
     // Snapshot caches for rollback on rejection
@@ -287,7 +319,7 @@ export function CloseTradeModal({ tradeId, onClose }: CloseTradeModalProps) {
 
     try {
       // Build exit execution
-      const exitTimestamp = new Date(`${exitDate}T${exitTime}:00`).toISOString();
+      const exitTimestamp = zonedExit.instant.toISOString();
       const newExit = {
         kind: "exit",
         price: exitPrice,
@@ -296,12 +328,12 @@ export function CloseTradeModal({ tradeId, onClose }: CloseTradeModalProps) {
         notes: notes || undefined,
       };
 
-      // Merge with existing executions
+      // Merge with existing executions (preserving each prior execution's own timestamp!)
       const existingExecs = (trade.executions || []).map((e) => ({
         kind: e.kind,
         price: e.price,
         quantity: e.quantity,
-        timestamp: trade.entryTime || new Date().toISOString(),
+        timestamp: e.timestamp || trade.entryTime || new Date().toISOString(),
         notes: undefined,
       }));
 
@@ -318,13 +350,23 @@ export function CloseTradeModal({ tradeId, onClose }: CloseTradeModalProps) {
         exitTime: exitTimestamp,
       };
 
+      // If closing/exiting and trade didn't have an initial risk snapshot yet, allow user-confirmed initial protective stop
+      const existingRiskSnapshot = parseInitialRiskSnapshot(trade.setupJson);
+      if (!existingRiskSnapshot && initialStop.trim()) {
+        payload.initialStopPrice = initialStop.trim();
+        payload.actualStopPrice = initialStop.trim();
+      }
+
       // Optimistic preview update while API executes
       const optimisticPatch = {
         status: summary.isFullClose ? selectedOutcome : "partial",
         exitPriceAvg: String(summary.exitPrice),
         exitTime: exitTimestamp,
         netPnlCents: summary.isUnverifiedEconomics ? 0 : summary.estimatedPnlCents,
-        actualR: !summary.isUnverifiedEconomics && summary.estimatedRAvailable ? String(summary.estimatedR) : null,
+        actualR:
+          summary.isFullClose && !summary.isUnverifiedEconomics && summary.estimatedRAvailable
+            ? String(summary.estimatedR)
+            : null,
         executions: allExecutions,
         updatedAt: new Date().toISOString(),
       };
@@ -477,26 +519,98 @@ export function CloseTradeModal({ tradeId, onClose }: CloseTradeModalProps) {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1">
-                  <Label className="text-xs font-semibold">Exit Date</Label>
-                  <Input
-                    type="date"
-                    value={exitDate}
-                    onChange={(e) => setExitDate(e.target.value)}
-                    className="h-9 text-sm"
-                  />
+              <div className="space-y-2">
+                <Label className="text-xs font-semibold">
+                  Exit Time — <span className="font-mono text-primary">{exitTimezoneLabel}</span>
+                </Label>
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <Label className="text-[11px] text-muted-foreground">Exit Date</Label>
+                    <Input
+                      type="date"
+                      value={exitDate}
+                      onChange={(e) => setExitDate(e.target.value)}
+                      className="h-9 text-sm"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-[11px] text-muted-foreground">Exit Time</Label>
+                    <Input
+                      type="time"
+                      value={exitTime}
+                      onChange={(e) => setExitTime(e.target.value)}
+                      className="h-9 text-sm"
+                    />
+                  </div>
                 </div>
-                <div className="space-y-1">
-                  <Label className="text-xs font-semibold">Exit Time</Label>
-                  <Input
-                    type="time"
-                    value={exitTime}
-                    onChange={(e) => setExitTime(e.target.value)}
-                    className="h-9 text-sm"
-                  />
-                </div>
+                {zonedExit.status === "nonexistent" && (
+                  <div className="rounded-md border border-rose-500/40 bg-rose-500/10 px-2.5 py-1.5 text-[11px] text-rose-600 dark:text-rose-400">
+                    {zonedExit.message}
+                  </div>
+                )}
+                {zonedExit.status === "ambiguous" && zonedExit.candidates.length > 1 && (
+                  <div className="rounded-md border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-700 dark:text-amber-300 space-y-1">
+                    <div>{zonedExit.message}</div>
+                    <div className="flex flex-wrap gap-1">
+                      {zonedExit.candidates.map((cand, idx) => {
+                        const val = idx === 0 ? "earlier" : "later";
+                        return (
+                          <button
+                            key={cand.iso}
+                            type="button"
+                            onClick={() => setDstDisambiguation(val)}
+                            className={cn(
+                              "px-2 py-0.5 rounded border text-[10px]",
+                              dstDisambiguation === val
+                                ? "bg-amber-500 text-white border-amber-600"
+                                : "bg-background text-foreground border-border",
+                            )}
+                          >
+                            {cand.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
               </div>
+
+              {/* Initial Protective Stop (when no immutable snapshot exists yet) */}
+              {!parseInitialRiskSnapshot(trade.setupJson) && (
+                <div className="rounded-md border border-amber-500/30 bg-amber-500/5 p-3 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <Label className="text-xs font-semibold">
+                      Initial Protective Stop <span className="font-normal text-muted-foreground">(unlocks Actual R)</span>
+                    </Label>
+                    {trade.plannedStopPrice && (
+                      <button
+                        type="button"
+                        onClick={() => setInitialStop(String(trade.plannedStopPrice))}
+                        className="text-[10px] px-2 py-0.5 rounded border border-amber-500/40 bg-background hover:bg-amber-500/10 text-amber-700 dark:text-amber-300 font-medium cursor-pointer"
+                      >
+                        Use Planned SL ({trade.plannedStopPrice})
+                      </button>
+                    )}
+                  </div>
+                  <Input
+                    type="number"
+                    step="any"
+                    value={initialStop}
+                    onChange={(e) => setInitialStop(e.target.value)}
+                    placeholder={
+                      trade.plannedStopPrice
+                        ? `Enter actual initial stop or click Use Planned SL (${trade.plannedStopPrice})`
+                        : "Enter actual initial protective stop price"
+                    }
+                    className="h-8 text-xs font-mono"
+                  />
+                  {!initialStop.trim() && (
+                    <p className="text-[11px] text-amber-700 dark:text-amber-300">
+                      No initial stop snapshot was locked at entry. Without confirming it here, Actual R will save as Unavailable.
+                    </p>
+                  )}
+                </div>
+              )}
 
               {/* Costs */}
               <div className="rounded-md border border-border p-3 space-y-2">

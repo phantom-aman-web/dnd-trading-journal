@@ -132,9 +132,20 @@ export function serializeChallengeMetadata(
   });
 }
 
+export interface TradeExecutionForChallenge {
+  id?: string;
+  kind: string; // "entry" | "exit"
+  price: string | number;
+  quantity: string | number;
+  timestamp: string | Date;
+}
+
 export interface TradeForChallenge {
   id: string;
   netPnlCents: number;
+  grossPnlCents?: number | null;
+  direction?: string | null;
+  entryPriceAvg?: string | null;
   entryTime: string | Date | null;
   exitTime: string | Date | null;
   status: string; // "open" | "closed" | "planned" | "draft"
@@ -142,6 +153,140 @@ export interface TradeForChallenge {
   tagsJson?: string | null;
   notes?: string | null;
   setupJson?: string | null;
+  executions?: TradeExecutionForChallenge[];
+}
+
+export interface ChronologicalRealizedEvent {
+  tradeId: string;
+  timestamp: Date;
+  timestampMs: number;
+  pnlCents: number;
+  isFinalTradeEvent: boolean;
+}
+
+/**
+ * Expands a realized/partially-closed trade into chronological realized P&L events.
+ * When multi-leg exit executions exist, attributes each exit slice to its own exit
+ * execution timestamp (never dumping multi-day partial exits onto a single entry/exit date),
+ * while guaranteeing exact integer-cent conservation: sum(all slices) === trade.netPnlCents.
+ */
+export function expandTradeIntoRealizedEvents(
+  trade: Pick<
+    TradeForChallenge,
+    "id" | "netPnlCents" | "grossPnlCents" | "direction" | "entryPriceAvg" | "entryTime" | "exitTime" | "executions"
+  >,
+  windowStartMs = 0,
+  windowEndMs: number | null = null,
+): ChronologicalRealizedEvent[] {
+  const execs = Array.isArray(trade.executions) ? trade.executions : [];
+  const exitExecs = execs
+    .filter((e) => e.kind === "exit" && e.timestamp)
+    .map((e) => ({
+      ...e,
+      ts: new Date(e.timestamp),
+      qty: Number(e.quantity) || 0,
+      px: Number(e.price) || 0,
+    }))
+    .filter((e) => !isNaN(e.ts.getTime()) && e.qty > 0)
+    .sort((a, b) => a.ts.getTime() - b.ts.getTime());
+
+  if (exitExecs.length === 0) {
+    const fallbackRaw = trade.exitTime ?? trade.entryTime;
+    if (!fallbackRaw) return [];
+    const ts = new Date(fallbackRaw);
+    const ms = ts.getTime();
+    if (isNaN(ms) || ms < windowStartMs) return [];
+    if (windowEndMs !== null && Number.isFinite(windowEndMs) && ms > windowEndMs) return [];
+    return [
+      {
+        tradeId: trade.id,
+        timestamp: ts,
+        timestampMs: ms,
+        pnlCents: trade.netPnlCents,
+        isFinalTradeEvent: true,
+      },
+    ];
+  }
+
+  // Compute average entry price from entry fills or denormalized entryPriceAvg
+  const entryExecs = execs.filter((e) => e.kind === "entry");
+  let entryQtySum = 0;
+  let entryWeightedSum = 0;
+  for (const e of entryExecs) {
+    const q = Number(e.quantity) || 0;
+    const p = Number(e.price) || 0;
+    if (q > 0 && p > 0) {
+      entryQtySum += q;
+      entryWeightedSum += q * p;
+    }
+  }
+  const avgEntry =
+    entryQtySum > 0
+      ? entryWeightedSum / entryQtySum
+      : trade.entryPriceAvg
+        ? Number(trade.entryPriceAvg) || 0
+        : 0;
+  const dirSign = (trade.direction || "").toLowerCase() === "short" ? -1 : 1;
+
+  const rawMoves = exitExecs.map((e) =>
+    avgEntry > 0 && e.px > 0 ? (e.px - avgEntry) * dirSign * e.qty : 0,
+  );
+  const sumRawMove = rawMoves.reduce((a, b) => a + b, 0);
+  const totalExitQty = exitExecs.reduce((a, b) => a + b.qty, 0);
+
+  const grossCents =
+    typeof trade.grossPnlCents === "number" && Number.isFinite(trade.grossPnlCents)
+      ? trade.grossPnlCents
+      : trade.netPnlCents;
+  const totalCostsCents = grossCents - trade.netPnlCents;
+
+  const allocatedSlices: number[] = [];
+  if (Math.abs(sumRawMove) > 1e-9 && grossCents !== 0) {
+    let grossAssigned = 0;
+    let costAssigned = 0;
+    for (let i = 0; i < exitExecs.length; i++) {
+      const isLast = i === exitExecs.length - 1;
+      const sliceGross = isLast
+        ? grossCents - grossAssigned
+        : Math.round(grossCents * (rawMoves[i] / sumRawMove));
+      const sliceCost = isLast
+        ? totalCostsCents - costAssigned
+        : totalExitQty > 0
+          ? Math.round(totalCostsCents * (exitExecs[i].qty / totalExitQty))
+          : 0;
+      grossAssigned += sliceGross;
+      costAssigned += sliceCost;
+      allocatedSlices.push(sliceGross - sliceCost);
+    }
+  } else {
+    let assigned = 0;
+    for (let i = 0; i < exitExecs.length; i++) {
+      const isLast = i === exitExecs.length - 1;
+      const sliceNet = isLast
+        ? trade.netPnlCents - assigned
+        : totalExitQty > 0
+          ? Math.round(trade.netPnlCents * (exitExecs[i].qty / totalExitQty))
+          : 0;
+      assigned += sliceNet;
+      allocatedSlices.push(sliceNet);
+    }
+  }
+
+  const out: ChronologicalRealizedEvent[] = [];
+  for (let i = 0; i < exitExecs.length; i++) {
+    const ts = exitExecs[i].ts;
+    const ms = ts.getTime();
+    if (ms < windowStartMs) continue;
+    if (windowEndMs !== null && Number.isFinite(windowEndMs) && ms > windowEndMs) continue;
+    out.push({
+      tradeId: trade.id,
+      timestamp: ts,
+      timestampMs: ms,
+      pnlCents: allocatedSlices[i],
+      isFinalTradeEvent: i === exitExecs.length - 1,
+    });
+  }
+  return out;
 }
 
 export function isSyntheticSampleTrade(t: { tagsJson?: string | null; notes?: string | null }): boolean {
@@ -290,21 +435,23 @@ export function evaluatePropChallenge(
   const drawdownType = (config.drawdownType === "trailing" ? "trailing" : "static") as "static" | "trailing";
 
   // Filter realized trades within the challenge window (excluding open, drafts, planned, cancelled, and synthetic sample records)
-  const validTrades = trades
-    .filter((t) => isRealizedChallengeTrade(t))
-    .filter((t) => {
-      const tradeTime = t.exitTime ? new Date(t.exitTime).getTime() : t.entryTime ? new Date(t.entryTime).getTime() : 0;
-      if (tradeTime < startMs) return false;
-      if (endMs !== null && Number.isFinite(endMs) && tradeTime > endMs) return false;
-      return true;
-    })
-    .sort((a, b) => {
-      const timeA = a.exitTime ? new Date(a.exitTime).getTime() : new Date(a.entryTime || 0).getTime();
-      const timeB = b.exitTime ? new Date(b.exitTime).getTime() : new Date(b.entryTime || 0).getTime();
-      return timeA - timeB;
-    });
+  const realizedTrades = trades.filter((t) => isRealizedChallengeTrade(t));
 
-  // Calculate Starting & Current Balance
+  // Expand into chronological exit events (supports multi-day partial exits cleanly)
+  const allEvents: ChronologicalRealizedEvent[] = [];
+  const validTradeIds = new Set<string>();
+  for (const t of realizedTrades) {
+    const events = expandTradeIntoRealizedEvents(t, startMs, endMs);
+    if (events.length > 0) {
+      validTradeIds.add(t.id);
+      allEvents.push(...events);
+    }
+  }
+  allEvents.sort((a, b) => a.timestampMs - b.timestampMs);
+
+  const validTrades = realizedTrades.filter((t) => validTradeIds.has(t.id));
+
+  // Calculate Starting & Current Balance chronologically
   const startingBalanceCents = config.startingBalanceCents;
   let currentBalanceCents = startingBalanceCents;
   let highWaterMarkCents = Math.max(
@@ -312,25 +459,32 @@ export function evaluatePropChallenge(
     config.trailingHighWaterMarkCents ?? startingBalanceCents,
   );
   let lowestBalanceCents = startingBalanceCents;
+  let maxObservedDrawdownCents = 0;
 
   // Track daily P&L by cycle
   const dailyPnlMap = new Map<string, number>();
   const tradingDayKeys = new Set<string>();
 
-  for (const trade of validTrades) {
-    const timestamp = trade.exitTime ? new Date(trade.exitTime) : new Date(trade.entryTime || 0);
-    const cycleKey = getTradingCycleKey(timestamp, timezone, resetHour);
+  for (const ev of allEvents) {
+    const cycleKey = getTradingCycleKey(ev.timestamp, timezone, resetHour);
     tradingDayKeys.add(cycleKey);
 
     const prevDaily = dailyPnlMap.get(cycleKey) || 0;
-    dailyPnlMap.set(cycleKey, prevDaily + trade.netPnlCents);
+    dailyPnlMap.set(cycleKey, prevDaily + ev.pnlCents);
 
-    currentBalanceCents += trade.netPnlCents;
+    currentBalanceCents += ev.pnlCents;
     if (currentBalanceCents > highWaterMarkCents) {
       highWaterMarkCents = currentBalanceCents;
     }
     if (currentBalanceCents < lowestBalanceCents) {
       lowestBalanceCents = currentBalanceCents;
+    }
+    const stepDrawdown =
+      drawdownType === "trailing"
+        ? Math.max(0, highWaterMarkCents - currentBalanceCents)
+        : Math.max(0, startingBalanceCents - currentBalanceCents);
+    if (stepDrawdown > maxObservedDrawdownCents) {
+      maxObservedDrawdownCents = stepDrawdown;
     }
   }
 
@@ -353,16 +507,23 @@ export function evaluatePropChallenge(
     maxDrawdownLimitCents = Math.round(startingBalanceCents * (config.maxDrawdownPct / 100));
   }
 
-  // Today's Trading Cycle Metrics
+  // Today's Trading Cycle Metrics + Historical Daily Loss Breach Detection
   const currentCycleKey = getTradingCycleKey(now, timezone, resetHour);
   const todayPnlCents = dailyPnlMap.get(currentCycleKey) || 0;
   const todayLossCents = todayPnlCents < 0 ? Math.abs(todayPnlCents) : 0;
+
+  let worstDailyLossCents = todayLossCents;
+  for (const dayPnl of dailyPnlMap.values()) {
+    if (dayPnl < 0 && Math.abs(dayPnl) > worstDailyLossCents) {
+      worstDailyLossCents = Math.abs(dayPnl);
+    }
+  }
 
   let dailyLossUsedPct: number | null = null;
   let dailyLossBreached = false;
   if (dailyLossLimitCents && dailyLossLimitCents > 0) {
     dailyLossUsedPct = Math.round((todayLossCents / dailyLossLimitCents) * 100);
-    dailyLossBreached = todayLossCents >= dailyLossLimitCents;
+    dailyLossBreached = worstDailyLossCents >= dailyLossLimitCents;
   }
 
   // Drawdown Calculation
@@ -377,7 +538,9 @@ export function evaluatePropChallenge(
   let drawdownBreached = false;
   if (maxDrawdownLimitCents && maxDrawdownLimitCents > 0) {
     drawdownUsedPct = Math.round((currentDrawdownCents / maxDrawdownLimitCents) * 100);
-    drawdownBreached = currentDrawdownCents >= maxDrawdownLimitCents;
+    drawdownBreached =
+      currentDrawdownCents >= maxDrawdownLimitCents ||
+      maxObservedDrawdownCents >= maxDrawdownLimitCents;
   }
 
   // Profit Target Progress

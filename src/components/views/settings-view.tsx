@@ -326,7 +326,10 @@ export function SettingsView() {
     setDensity(density as any);
     setLargerText(largerText);
     setReducedMotion(reducedMotion);
-    qc.setQueryData(["settings"], (old: any) => ({ ...old, ...payload }));
+    qc.setQueryData(["settings"], (old: any) => ({
+      ...old,
+      settings: { ...(old?.settings ?? {}), ...payload },
+    }));
 
     toast.success("Settings saved.");
 
@@ -341,7 +344,11 @@ export function SettingsView() {
         throw new Error("Failed to save settings.");
       }
 
-      qc.invalidateQueries({ queryKey: ["settings"] });
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ["settings"], refetchType: "all" }),
+        qc.invalidateQueries({ queryKey: ["me"], refetchType: "all" }),
+        qc.invalidateQueries({ queryKey: ["calendar"], refetchType: "all" }),
+      ]);
     } catch (err: any) {
       if (prevSettings) {
         qc.setQueryData(["settings"], prevSettings);

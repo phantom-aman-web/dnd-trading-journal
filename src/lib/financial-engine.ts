@@ -1,4 +1,5 @@
 import DecimalJs from "decimal.js";
+import { getSessionLabel } from "./trading-session";
 import {
   Decimal,
   dToNumber,
@@ -1833,14 +1834,7 @@ function humanizeFlag(flag: string): string {
 }
 
 function sessionLabel(s: string): string {
-  const map: Record<string, string> = {
-    asia: "Asia",
-    london: "London",
-    ny_am: "New York AM",
-    ny_pm: "New York PM",
-    custom: "Custom",
-  };
-  return map[s] ?? s;
+  return getSessionLabel(s, false);
 }
 
 // ---------------------------------------------------------------------------
