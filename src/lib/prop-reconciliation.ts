@@ -38,6 +38,8 @@ import {
   type TradeForLifecycle,
 } from "@/lib/prop-lifecycle-engine";
 import { invalidateCache } from "@/lib/server-cache";
+import { evaluateAndSyncChallengeRulebook } from "@/lib/prop-rules/service";
+import type { RulebookEvaluationResult } from "@/lib/prop-rules/types";
 
 export type TradeExclusionReasonCode =
   | "before_start"
@@ -122,17 +124,25 @@ export interface PropReconciliationResult {
   lifecycle: PropLifecycleEvaluationResult;
   meta: PropLifecycleMetadata;
   reconciledAt: string;
+  rulebookEvaluation?: RulebookEvaluationResult;
+  payoutHistory?: any[];
+  attestations?: any[];
+  ruleEvents?: any[];
+  equitySnapshotsCount?: number;
 }
 
-const TRADE_RECONCILE_SELECT = {
+const BASE_TRADE_RECONCILE_SELECT = {
   id: true,
   instrumentSymbol: true,
+  market: true,
   direction: true,
   entryPriceAvg: true,
+  exitPriceAvg: true,
   grossPnlCents: true,
   netPnlCents: true,
   feesCents: true,
   commissionCents: true,
+  swapCents: true,
   entryTime: true,
   exitTime: true,
   createdAt: true,
@@ -157,6 +167,42 @@ const TRADE_RECONCILE_SELECT = {
     orderBy: { timestamp: "asc" as const },
   },
 };
+
+const TRADE_RECONCILE_SELECT = {
+  ...BASE_TRADE_RECONCILE_SELECT,
+  stopPlacedAt: true,
+  tradeIdeaId: true,
+};
+
+export async function findAccountTradesForReconcile(
+  client: any,
+  userId: string,
+  accountId: string,
+) {
+  const where = {
+    userId,
+    accountId,
+    isArchived: false,
+  };
+  const orderBy = [{ exitTime: "asc" as const }, { entryTime: "asc" as const }, { createdAt: "asc" as const }];
+  try {
+    return await client.trade.findMany({
+      where,
+      select: TRADE_RECONCILE_SELECT,
+      orderBy,
+    });
+  } catch (err) {
+    console.warn(
+      "[prop-reconciliation] Falling back to base trade select (likely stale hot-reload Prisma client):",
+      err instanceof Error ? err.message : err,
+    );
+    return await client.trade.findMany({
+      where,
+      select: BASE_TRADE_RECONCILE_SELECT,
+      orderBy,
+    });
+  }
+}
 
 type DbTradeForReconcile = {
   id: string;
@@ -747,15 +793,7 @@ export async function previewPropChallengeReconciliation(
   if (!challenge) return null;
 
   const [accountTrades, siblings] = await Promise.all([
-    db.trade.findMany({
-      where: {
-        userId,
-        accountId: challenge.accountId,
-        isArchived: false,
-      },
-      select: TRADE_RECONCILE_SELECT,
-      orderBy: [{ exitTime: "asc" }, { entryTime: "asc" }, { createdAt: "asc" }],
-    }),
+    findAccountTradesForReconcile(db, userId, challenge.accountId),
     db.propChallenge.findMany({
       where: {
         userId,
@@ -774,11 +812,45 @@ export async function previewPropChallengeReconciliation(
     }),
   ]);
 
-  return computePropChallengeReconciliation(
+  const computed = computePropChallengeReconciliation(
     challenge as DbChallengeWithAccount,
     accountTrades as unknown as DbTradeForReconcile[],
     siblings,
   );
+
+  const eligibleIdSet = new Set(computed.eligibleTrades.map((e) => e.id));
+  const eligibleRawTrades = accountTrades.filter((t) => eligibleIdSet.has(t.id));
+  const synced = await evaluateAndSyncChallengeRulebook(
+    db,
+    userId,
+    challenge,
+    eligibleRawTrades as any,
+    accountTrades as any,
+    { persistEvents: false, currentPhaseId: computed.meta.currentPhaseId },
+  );
+
+  if (challenge.activeRulebookVersionId) {
+    computed.nextStatus =
+      synced.evaluation.overallStatus === "in_progress"
+        ? "active"
+        : synced.evaluation.overallStatus === "pending_verification"
+          ? challenge.status
+          : synced.evaluation.overallStatus;
+    computed.statusChanged = computed.nextStatus !== computed.previousStatus;
+    computed.highWaterMarkCents = synced.evaluation.drawdownMonitor.highWaterMarkCents;
+    computed.reconciledBalanceCents = synced.evaluation.drawdownMonitor.currentBalanceCents;
+    computed.netPnlCents = synced.evaluation.targetMonitor.eligibleProfitCents;
+    computed.tradingDaysCount = synced.evaluation.profitableDaysMonitor.completedQualifyingDays;
+  }
+
+  return {
+    ...computed,
+    rulebookEvaluation: synced.evaluation,
+    payoutHistory: synced.payoutHistory,
+    attestations: synced.attestations,
+    ruleEvents: synced.ruleEvents,
+    equitySnapshotsCount: synced.equitySnapshotsCount,
+  };
 }
 
 /**
@@ -806,15 +878,7 @@ export async function reconcilePropChallengeFromHistory(
     if (!challenge) return null;
 
     const [accountTrades, siblings] = await Promise.all([
-      tx.trade.findMany({
-        where: {
-          userId,
-          accountId: challenge.accountId,
-          isArchived: false,
-        },
-        select: TRADE_RECONCILE_SELECT,
-        orderBy: [{ exitTime: "asc" }, { entryTime: "asc" }, { createdAt: "asc" }],
-      }),
+      findAccountTradesForReconcile(tx, userId, challenge.accountId),
       tx.propChallenge.findMany({
         where: {
           userId,
@@ -839,6 +903,31 @@ export async function reconcilePropChallengeFromHistory(
       siblings,
     );
 
+    const eligibleIdSet = new Set(computed.eligibleTrades.map((e) => e.id));
+    const eligibleRawTrades = accountTrades.filter((t) => eligibleIdSet.has(t.id));
+    const synced = await evaluateAndSyncChallengeRulebook(
+      tx,
+      userId,
+      challenge,
+      eligibleRawTrades as any,
+      accountTrades as any,
+      { persistEvents: true, currentPhaseId: computed.meta.currentPhaseId },
+    );
+
+    if (challenge.activeRulebookVersionId) {
+      computed.nextStatus =
+        synced.evaluation.overallStatus === "in_progress"
+          ? "active"
+          : synced.evaluation.overallStatus === "pending_verification"
+            ? challenge.status
+            : synced.evaluation.overallStatus;
+      computed.statusChanged = computed.nextStatus !== computed.previousStatus;
+      computed.highWaterMarkCents = synced.evaluation.drawdownMonitor.highWaterMarkCents;
+      computed.reconciledBalanceCents = synced.evaluation.drawdownMonitor.currentBalanceCents;
+      computed.netPnlCents = synced.evaluation.targetMonitor.eligibleProfitCents;
+      computed.tradingDaysCount = synced.evaluation.profitableDaysMonitor.completedQualifyingDays;
+    }
+
     const serializedNotes = serializePropLifecycleMetadata(computed.meta);
 
     await tx.propChallenge.update({
@@ -850,7 +939,14 @@ export async function reconcilePropChallengeFromHistory(
       },
     });
 
-    return computed;
+    return {
+      ...computed,
+      rulebookEvaluation: synced.evaluation,
+      payoutHistory: synced.payoutHistory,
+      attestations: synced.attestations,
+      ruleEvents: synced.ruleEvents,
+      equitySnapshotsCount: synced.equitySnapshotsCount,
+    };
   });
 
   if (result) {

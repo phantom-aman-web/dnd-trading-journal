@@ -98,7 +98,7 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
     "newsEvent",
     "strategyId", "strategyVersionId", "checklistVersionId",
     "setupGrade", "setupScore", "plannedEntryPrice", "plannedStopPrice", "plannedTargetPrice",
-    "plannedRiskPct", "entryTime", "exitTime", "tradingTimezone",
+    "plannedRiskPct", "entryTime", "exitTime", "stopPlacedAt", "tradingTimezone", "tradeIdeaId",
     "feesCents", "commissionCents", "swapCents", "slippageCents",
     "notes", "lessons", "isDraft", "isArchived", "positionSize",
   ];

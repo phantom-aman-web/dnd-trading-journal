@@ -1,13 +1,15 @@
 import fs from "fs";
 
+const distDir = process.env.ALPHAPIPS_NEXT_DIST_DIR || ".next";
+
 try {
-  if (fs.existsSync(".next/standalone")) {
-    if (fs.existsSync(".next/static")) {
-      fs.mkdirSync(".next/standalone/.next", { recursive: true });
-      fs.cpSync(".next/static", ".next/standalone/.next/static", { recursive: true });
+  if (fs.existsSync(`${distDir}/standalone`)) {
+    if (fs.existsSync(`${distDir}/static`)) {
+      fs.mkdirSync(`${distDir}/standalone/${distDir}`, { recursive: true });
+      fs.cpSync(`${distDir}/static`, `${distDir}/standalone/${distDir}/static`, { recursive: true });
     }
     if (fs.existsSync("public")) {
-      fs.cpSync("public", ".next/standalone/public", { recursive: true });
+      fs.cpSync("public", `${distDir}/standalone/public`, { recursive: true });
     }
   }
 } catch (e) {

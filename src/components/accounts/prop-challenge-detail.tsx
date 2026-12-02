@@ -37,6 +37,7 @@ import {
   ArrowUpRight,
 } from "lucide-react";
 import { FundedPhaseDetailModal } from "./funded-phase-detail-modal";
+import { PropRulesCompliancePanel } from "./prop-rules-compliance-panel";
 import { useNav } from "@/lib/nav-store";
 import { usePrivacyStore, maskAccountName } from "@/lib/privacy-store";
 import { Button } from "@/components/ui/button";
@@ -445,11 +446,16 @@ export function PropChallengeDetail({ challengeId, onBack }: PropChallengeDetail
   const [dismissedAlertKeys, setDismissedAlertKeys] = useState<string[]>([]);
 
   // Fetch challenge details
-  const { data: challenge, isLoading, isError, refetch } = useQuery({
+  const { data: challenge, isLoading, isError, error, refetch } = useQuery({
     queryKey: ["prop-challenge", challengeId],
     queryFn: async () => {
       const res = await fetch(`/api/prop-challenges/${challengeId}`, { cache: "no-store" });
-      if (!res.ok) throw new Error("Failed to load challenge details");
+      if (!res.ok) {
+        const errBody = await res.json().catch(() => null);
+        const err = new Error(errBody?.error || `Failed to load challenge details (HTTP ${res.status})`) as Error & { status?: number };
+        err.status = res.status;
+        throw err;
+      }
       return res.json();
     },
     staleTime: 0,
@@ -625,14 +631,32 @@ export function PropChallengeDetail({ challengeId, onBack }: PropChallengeDetail
   }
 
   if (isError || !challenge) {
+    const errStatus = (error as (Error & { status?: number }) | null)?.status;
+    const isNotFound = !isError || errStatus === 404;
     return (
       <div className="p-6 max-w-7xl mx-auto text-center space-y-4">
-        <AlertTriangle className="h-10 w-10 text-amber-500 mx-auto" />
-        <h2 className="text-lg font-semibold">Challenge Not Found</h2>
-        <p className="text-xs text-muted-foreground">The requested prop challenge record could not be loaded.</p>
-        <Button onClick={onBack} variant="outline" size="sm">
-          Return to All Challenges
-        </Button>
+        <AlertTriangle className={cn("h-10 w-10 mx-auto", isNotFound ? "text-amber-500" : "text-red-500")} />
+        <h2 className="text-lg font-semibold">
+          {isNotFound ? "Challenge Not Found" : "Unable to Load Challenge"}
+        </h2>
+        <p className="text-xs text-muted-foreground">
+          {isNotFound
+            ? "The requested prop challenge record could not be loaded."
+            : error instanceof Error
+              ? error.message
+              : "An unexpected error occurred while loading the prop challenge."}
+        </p>
+        <div className="flex items-center justify-center gap-2">
+          {!isNotFound && (
+            <Button onClick={() => refetch()} variant="default" size="sm" className="gap-1.5">
+              <RefreshCw className="h-3.5 w-3.5" />
+              Retry Loading
+            </Button>
+          )}
+          <Button onClick={onBack} variant="outline" size="sm">
+            Return to All Challenges
+          </Button>
+        </div>
       </div>
     );
   }
@@ -771,7 +795,7 @@ export function PropChallengeDetail({ challengeId, onBack }: PropChallengeDetail
             </Button>
           )}
 
-          {isFunded && payoutEligibility.eligible && (
+          {isFunded && (challenge.rulebookEvaluation?.payoutDashboard?.eligible ?? payoutEligibility.eligible) && (
             <Button
               onClick={() => setIsPayoutModalOpen(true)}
               size="sm"
@@ -1250,10 +1274,98 @@ export function PropChallengeDetail({ challengeId, onBack }: PropChallengeDetail
               </CardContent>
             </Card>
           </div>
+
+          {challenge.rulebookEvaluation && (
+            <Card>
+              <CardHeader className="pb-2.5">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div>
+                    <CardTitle className="text-sm font-semibold">
+                      Live Rulebook Compliance &amp; Risk Monitors (v{challenge.rulebookEvaluation.rulebookVersionNumber})
+                    </CardTitle>
+                    <CardDescription className="text-xs">
+                      Data completeness: {challenge.rulebookEvaluation.dataCompletenessPct}% • State:{" "}
+                      {challenge.rulebookEvaluation.overallComplianceState.replace(/_/g, " ")}
+                    </CardDescription>
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setActiveTab("rules")}
+                    className="h-7 text-xs self-start sm:self-auto"
+                  >
+                    Inspect Full Rulebook →
+                  </Button>
+                </div>
+              </CardHeader>
+              <CardContent className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+                <div className="p-3 rounded-lg border border-border/60 bg-muted/20 space-y-1">
+                  <div className="text-[10px] font-mono uppercase text-muted-foreground">Eligible vs Adjusted Profit</div>
+                  <div className="font-mono font-bold text-foreground">
+                    {isPrivate ? "••••••" : formatSignedCents(challenge.rulebookEvaluation.targetMonitor.eligibleProfitCents, currency).text}
+                  </div>
+                  {challenge.rulebookEvaluation.targetMonitor.disqualifiedProfitCents !== 0 && (
+                    <div className="text-[11px] text-loss font-mono">
+                      Disqualified: -{formatCents(challenge.rulebookEvaluation.targetMonitor.disqualifiedProfitCents, currency)}
+                    </div>
+                  )}
+                </div>
+
+                <div className="p-3 rounded-lg border border-border/60 bg-muted/20 space-y-1">
+                  <div className="text-[10px] font-mono uppercase text-muted-foreground">Drawdown Floor State</div>
+                  <div className="font-mono font-bold text-foreground">
+                    {challenge.rulebookEvaluation.drawdownMonitor.floorState === "locked_at_initial"
+                      ? "Locked at Initial Balance"
+                      : challenge.rulebookEvaluation.drawdownMonitor.drawdownType.toUpperCase()}
+                  </div>
+                  <div className="text-[11px] text-muted-foreground font-mono">
+                    Floor:{" "}
+                    {challenge.rulebookEvaluation.drawdownMonitor.drawdownFloorCents != null
+                      ? (isPrivate ? "••••" : formatCents(challenge.rulebookEvaluation.drawdownMonitor.drawdownFloorCents, currency))
+                      : "—"}
+                  </div>
+                </div>
+
+                <div className="p-3 rounded-lg border border-border/60 bg-muted/20 space-y-1">
+                  <div className="text-[10px] font-mono uppercase text-muted-foreground">Qualifying Profitable Days</div>
+                  <div className="font-mono font-bold text-foreground">
+                    {challenge.rulebookEvaluation.profitableDaysMonitor.completedQualifyingDays} /{" "}
+                    {challenge.rulebookEvaluation.profitableDaysMonitor.requiredDays} days
+                  </div>
+                  <div className="text-[11px] text-muted-foreground font-mono">
+                    Min/day: {formatCents(challenge.rulebookEvaluation.profitableDaysMonitor.minDailyProfitCents, currency)}
+                  </div>
+                </div>
+
+                <div className="p-3 rounded-lg border border-border/60 bg-muted/20 space-y-1">
+                  <div className="text-[10px] font-mono uppercase text-muted-foreground">Execution &amp; News Compliance</div>
+                  <div className="font-mono font-bold text-foreground">
+                    Hold violations: {challenge.rulebookEvaluation.executionMonitor.minHoldingViolationsCount}
+                  </div>
+                  <div className="text-[11px] text-muted-foreground">
+                    News: {challenge.rulebookEvaluation.executionMonitor.newsComplianceState.replace(/_/g, " ")} • SL:{" "}
+                    {challenge.rulebookEvaluation.executionMonitor.slDeadlineComplianceState.replace(/_/g, " ")}
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+          )}
         </TabsContent>
 
         {/* 2. RULES & COMPLIANCE TAB */}
         <TabsContent value="rules" className="space-y-5">
+          {challenge.rulebookEvaluation ? (
+            <PropRulesCompliancePanel
+              challenge={challenge}
+              evaluation={challenge.rulebookEvaluation}
+              activeVersion={challenge.activeRulebookVersion ?? null}
+              rulebookVersions={challenge.rulebookVersions ?? []}
+              currency={currency}
+              isPrivate={isPrivate}
+            />
+          ) : (
+          <>
           {/* Rule Simulator */}
           <RuleSimulatorWidget
             lifecycle={lifecycle}
@@ -1384,6 +1496,8 @@ export function PropChallengeDetail({ challengeId, onBack }: PropChallengeDetail
                 );
               })}
             </div>
+          )}
+          </>
           )}
         </TabsContent>
 
@@ -2030,10 +2144,100 @@ export function PropChallengeDetail({ challengeId, onBack }: PropChallengeDetail
               ))}
             </div>
           )}
+
+          {/* Persistent Rule Events & Penalties Timeline */}
+          {Array.isArray(challenge.ruleEvents) && challenge.ruleEvents.length > 0 && (
+            <Card>
+              <CardHeader className="pb-2.5">
+                <CardTitle className="text-sm font-semibold">Rule Events, Penalties &amp; Audit Timeline</CardTitle>
+                <CardDescription className="text-xs">
+                  Deduplicated compliance events, profit adjustments, and immutable Account Saver triggers.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-2 text-xs">
+                {challenge.ruleEvents.map((ev: any) => (
+                  <div key={ev.id} className="p-3 rounded-lg border border-border/70 bg-muted/20 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div className="space-y-0.5">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="font-semibold text-foreground">{ev.ruleName}</span>
+                        <Badge variant="outline" className="text-[10px] font-mono uppercase">
+                          {ev.severity?.replace(/_/g, " ")}
+                        </Badge>
+                        {ev.isPermanent && (
+                          <Badge className="bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30 text-[10px] font-mono">
+                            Permanent
+                          </Badge>
+                        )}
+                      </div>
+                      <div className="text-[11px] text-muted-foreground">
+                        Recorded: <strong className="font-mono">{ev.recordedValue || "—"}</strong> • Limit:{" "}
+                        <strong className="font-mono">{ev.thresholdValue || "—"}</strong> • Consequence: {ev.consequence || "—"}
+                      </div>
+                    </div>
+                    <div className="text-[11px] font-mono text-muted-foreground shrink-0">
+                      {new Date(ev.occurredAt).toLocaleString()}
+                    </div>
+                  </div>
+                ))}
+              </CardContent>
+            </Card>
+          )}
         </TabsContent>
 
         {/* 7. PAYOUTS TAB */}
         <TabsContent value="payouts" className="space-y-4">
+          {challenge.rulebookEvaluation?.payoutDashboard && (
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-3 text-xs">
+              <div className="p-3.5 rounded-xl border border-border bg-card space-y-1">
+                <div className="text-[10px] font-mono uppercase text-muted-foreground">Payout Cycle &amp; Number</div>
+                <div className="text-base font-bold font-mono text-foreground">
+                  Payout #{challenge.rulebookEvaluation.payoutDashboard.payoutNumber}
+                </div>
+                <div className="text-[11px] text-muted-foreground">
+                  Next eligible: {challenge.rulebookEvaluation.payoutDashboard.nextEligiblePayoutDate?.slice(0, 10) || "—"} (
+                  {challenge.rulebookEvaluation.payoutDashboard.cycleLength}{" "}
+                  {challenge.rulebookEvaluation.payoutDashboard.cycleUnit} days)
+                </div>
+              </div>
+              <div className="p-3.5 rounded-xl border border-border bg-card space-y-1">
+                <div className="text-[10px] font-mono uppercase text-muted-foreground">Applicable Payout Cap</div>
+                <div className="text-base font-bold font-mono text-foreground">
+                  {challenge.rulebookEvaluation.payoutDashboard.applicablePayoutCapCents != null
+                    ? `${challenge.rulebookEvaluation.payoutDashboard.applicablePayoutCapPct}% (${formatCents(challenge.rulebookEvaluation.payoutDashboard.applicablePayoutCapCents, currency)})`
+                    : "Uncapped Phase Cap"}
+                </div>
+                <div className="text-[11px] text-muted-foreground">
+                  Rolling 30d left:{" "}
+                  {challenge.rulebookEvaluation.payoutDashboard.remainingRolling30DayCapCents != null
+                    ? formatCents(challenge.rulebookEvaluation.payoutDashboard.remainingRolling30DayCapCents, currency)
+                    : "Uncapped"}
+                </div>
+              </div>
+              <div className="p-3.5 rounded-xl border border-border bg-card space-y-1">
+                <div className="text-[10px] font-mono uppercase text-muted-foreground">Qualifying Days</div>
+                <div className="text-base font-bold font-mono text-foreground">
+                  {challenge.rulebookEvaluation.payoutDashboard.qualifyingDaysCompleted} /{" "}
+                  {challenge.rulebookEvaluation.payoutDashboard.qualifyingDaysRequired}
+                </div>
+                <div className="text-[11px] text-muted-foreground">
+                  Min withdrawal: {formatCents(challenge.rulebookEvaluation.payoutDashboard.minWithdrawalCents, currency)}
+                </div>
+              </div>
+              <div className="p-3.5 rounded-xl border border-border bg-card space-y-1">
+                <div className="text-[10px] font-mono uppercase text-muted-foreground">Active Profit Split</div>
+                <div className="text-base font-bold font-mono text-profit">
+                  {challenge.rulebookEvaluation.payoutDashboard.effectiveSplitPct}%
+                </div>
+                <div className="text-[11px] text-muted-foreground">
+                  {challenge.rulebookEvaluation.payoutDashboard.penaltySplitActive
+                    ? "M2 Saver 50% Penalty Active"
+                    : challenge.rulebookEvaluation.payoutDashboard.addonSplitApplied
+                      ? "90% Split Add-on Active"
+                      : "Standard Split"}
+                </div>
+              </div>
+            </div>
+          )}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <Card>
               <CardHeader className="pb-2">
@@ -2092,14 +2296,19 @@ export function PropChallengeDetail({ challengeId, onBack }: PropChallengeDetail
           <div className="rounded-xl border border-border bg-card overflow-hidden">
             <div className="p-4 border-b border-border flex justify-between items-center">
               <h4 className="font-semibold text-sm">Payout Requests & Withdrawals</h4>
-              {payoutEligibility.eligible && (
+              {(challenge.rulebookEvaluation?.payoutDashboard?.eligible ?? payoutEligibility.eligible) && (
                 <Button size="sm" onClick={() => setIsPayoutModalOpen(true)} className="text-xs gap-1 cursor-pointer">
                   <Wallet className="h-3.5 w-3.5" /> Request Payout
                 </Button>
               )}
             </div>
 
-            {payouts.length === 0 ? (
+            {(() => {
+              const ledgerPayouts: any[] = Array.isArray(challenge.payoutHistory) && challenge.payoutHistory.length > 0
+                ? challenge.payoutHistory
+                : payouts;
+              const isDbLedger = Array.isArray(challenge.payoutHistory) && challenge.payoutHistory.length > 0;
+              return ledgerPayouts.length === 0 ? (
               <div className="p-8 text-center text-xs text-muted-foreground">
                 No payouts requested on this account yet.
               </div>
@@ -2113,15 +2322,19 @@ export function PropChallengeDetail({ challengeId, onBack }: PropChallengeDetail
                       <th className="py-2.5 px-4 text-right">Net Trader Received</th>
                       <th className="py-2.5 px-4 text-center">Status</th>
                       <th className="py-2.5 px-4">Notes</th>
+                      <th className="py-2.5 px-4 text-right">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border">
-                    {payouts.map((p) => (
+                    {ledgerPayouts.map((p: any) => (
                       <tr key={p.id} className="hover:bg-muted/20">
                         <td className="py-2.5 px-4 font-mono">{new Date(p.requestedAt).toLocaleDateString()}</td>
-                        <td className="py-2.5 px-4 text-right font-mono">{formatCents(p.amountCents, currency)}</td>
+                        <td className="py-2.5 px-4 text-right font-mono">
+                          {formatCents(isDbLedger ? p.requestedGrossCents : p.amountCents, currency)}
+                        </td>
                         <td className="py-2.5 px-4 text-right font-mono font-semibold text-profit">
-                          {formatCents(p.netTraderPayoutCents, currency)}
+                          {formatCents(isDbLedger ? p.traderShareCents : p.netTraderPayoutCents, currency)}
+                          {isDbLedger && p.appliedSplitPct ? ` (${p.appliedSplitPct}%)` : ""}
                         </td>
                         <td className="py-2.5 px-4 text-center">
                           <Badge
@@ -2135,12 +2348,45 @@ export function PropChallengeDetail({ challengeId, onBack }: PropChallengeDetail
                           </Badge>
                         </td>
                         <td className="py-2.5 px-4 text-muted-foreground">{p.notes || "—"}</td>
+                        <td className="py-2.5 px-4 text-right space-x-1">
+                          {p.status === "requested" && (
+                            <>
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                className="h-6 px-2 text-[10px]"
+                                onClick={() => patchMutation.mutate({ action: "update_payout_status", payoutId: p.id, status: "paid" })}
+                              >
+                                Mark Paid
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                className="h-6 px-2 text-[10px] text-loss"
+                                onClick={() => patchMutation.mutate({ action: "update_payout_status", payoutId: p.id, status: "rejected" })}
+                              >
+                                Reject
+                              </Button>
+                            </>
+                          )}
+                          {p.status === "approved" && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="h-6 px-2 text-[10px]"
+                              onClick={() => patchMutation.mutate({ action: "update_payout_status", payoutId: p.id, status: "paid" })}
+                            >
+                              Mark Paid
+                            </Button>
+                          )}
+                        </td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
-            )}
+            );
+            })()}
           </div>
         </TabsContent>
 
@@ -2410,22 +2656,28 @@ export function PropChallengeDetail({ challengeId, onBack }: PropChallengeDetail
                 className="h-9"
               />
             </div>
-            {Number(payoutAmount) > 0 && (
+            {Number(payoutAmount) > 0 && (() => {
+              const splitPct =
+                challenge.rulebookEvaluation?.payoutDashboard?.effectiveSplitPct ??
+                challenge.meta?.payoutConfig?.profitSplitPct ??
+                80;
+              return (
               <div className="p-3 rounded-lg bg-muted/40 border border-border/50 space-y-1">
                 <div className="flex justify-between">
-                  <span className="text-muted-foreground">Trader Net Received ({challenge.meta?.payoutConfig?.profitSplitPct || 80}%):</span>
+                  <span className="text-muted-foreground">Trader Net Received ({splitPct}%):</span>
                   <span className="font-bold font-mono text-profit">
-                    {formatCents(Math.round(Number(payoutAmount) * 100 * ((challenge.meta?.payoutConfig?.profitSplitPct || 80) / 100)), currency)}
+                    {formatCents(Math.round(Number(payoutAmount) * 100 * (splitPct / 100)), currency)}
                   </span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-muted-foreground">Prop Firm Retained Share:</span>
                   <span className="font-mono text-muted-foreground">
-                    {formatCents(Math.round(Number(payoutAmount) * 100 * (1 - (challenge.meta?.payoutConfig?.profitSplitPct || 80) / 100)), currency)}
+                    {formatCents(Math.round(Number(payoutAmount) * 100 * (1 - splitPct / 100)), currency)}
                   </span>
                 </div>
               </div>
-            )}
+              );
+            })()}
             <div className="space-y-1">
               <Label>Notes / Bank / Crypto Reference</Label>
               <Input

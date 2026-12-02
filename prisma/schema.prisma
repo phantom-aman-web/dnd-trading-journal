@@ -59,6 +59,12 @@ model User {
   economicCalendarEvents        EconomicCalendarEvent[]
   telegramNewsAlertSettings     TelegramNewsAlertSettings?
   telegramNewsAlertDeliveries   TelegramNewsAlertDelivery[]
+  propRulebookTemplates         PropRulebookTemplate[]
+  propRulebookVersions          PropChallengeRulebookVersion[]
+  propRuleEvents                PropRuleEvent[]
+  propChallengePayouts          PropChallengePayout[]
+  propComplianceAttestations    PropComplianceAttestation[]
+  accountEquitySnapshots        AccountEquitySnapshot[]
 }
 
 // ---------------------------------------------------------------------------
@@ -87,6 +93,7 @@ model TradingAccount {
   trades Trade[]
   propChallenges PropChallenge[]
   noTrades NoTradeEntry[]
+  equitySnapshots AccountEquitySnapshot[]
 
   @@index([userId])
 }
@@ -268,7 +275,9 @@ model Trade {
   // Times
   entryTime      DateTime?
   exitTime       DateTime?
+  stopPlacedAt   DateTime?
   tradingTimezone String  @default("UTC")
+  tradeIdeaId    String?
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 
@@ -746,8 +755,11 @@ model PropChallenge {
   accountId                  String
   name                       String    // e.g. "FTMO 100k Stage 1"
   propFirm                   String    // "FTMO", "MFF", "FundingPips", etc.
+  programName                String?
+  accountModel               String    @default("two_step") // one_step | two_step | multi_step | instant_funded | direct_funded | custom
+  currency                   String    @default("USD")
   stage                      String    @default("phase1") // phase1 | phase2 | funded
-  status                     String    @default("active") // active | passed | failed | expired
+  status                     String    @default("active") // active | passed | failed | expired | breached | funded
   startingBalanceCents       Int
   profitTargetCents          Int?
   dailyLossLimitCents        Int?
@@ -762,14 +774,193 @@ model PropChallenge {
   resetHour                  Int       @default(17) // 17:00 NY (5pm ET)
   startDate                  DateTime  @default(now())
   endDate                    DateTime?
+  activeRulebookVersionId    String?
+  rulebookStatus             String    @default("active") // draft | active | needs_confirmation | pending_review
   notes                      String?
   createdAt                  DateTime  @default(now())
   updatedAt                  DateTime  @updatedAt
 
-  account TradingAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
-  user    User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  account           TradingAccount                @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  user              User                          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  rulebookVersions  PropChallengeRulebookVersion[]
+  ruleEvents        PropRuleEvent[]
+  payouts           PropChallengePayout[]
+  attestations      PropComplianceAttestation[]
 
   @@index([userId, accountId])
+}
+
+model PropRulebookTemplate {
+  id                   String    @id @default(cuid())
+  userId               String
+  slug                 String
+  name                 String
+  propFirm             String
+  accountModel         String    @default("two_step")
+  description          String?
+  sourceLabel          String?
+  sourceUrl            String?
+  effectiveDate        DateTime?
+  lastReviewedAt       DateTime?
+  isBuiltIn            Boolean   @default(false)
+  defaultCurrency      String    @default("USD")
+  supportedTiersJson   String    @default("[]")
+  addonsJson           String    @default("[]")
+  phasesJson           String    @default("[]")
+  rulesJson            String    @default("[]")
+  payoutConfigJson     String    @default("{}")
+  unresolvedItemsJson  String    @default("[]")
+  sourceText           String?
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, slug])
+  @@index([userId, propFirm])
+}
+
+model PropChallengeRulebookVersion {
+  id                   String    @id @default(cuid())
+  userId               String
+  challengeId          String
+  versionNumber        Int
+  templateId           String?
+  templateSlug         String?
+  propFirm             String
+  programName          String
+  accountSizeCents     Int
+  currency             String    @default("USD")
+  accountModel         String
+  selectedAddonsJson   String    @default("[]")
+  phaseConfigsJson     String    @default("[]")
+  rulesJson            String    @default("[]")
+  payoutConfigJson     String    @default("{}")
+  unresolvedItemsJson  String    @default("[]")
+  sourceLabel          String?
+  sourceText           String?
+  effectiveFrom        DateTime  @default(now())
+  lastReviewedAt       DateTime?
+  isActive             Boolean   @default(true)
+  changeReason         String?
+  createdAt            DateTime  @default(now())
+
+  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  challenge PropChallenge @relation(fields: [challengeId], references: [id], onDelete: Cascade)
+
+  @@unique([challengeId, versionNumber])
+  @@index([userId, challengeId, isActive])
+}
+
+model PropRuleEvent {
+  id                   String    @id @default(cuid())
+  userId               String
+  challengeId          String
+  rulebookVersionId    String?
+  ruleId               String
+  ruleKey              String
+  ruleName             String
+  phaseId              String?
+  eventType            String    // informational | warning | critical_warning | breach | pending_verification | payout_eligible | account_saver_trigger | penalty | target_achieved
+  severity             String    // info | warning | critical | hard_breach | profit_adjustment | conditional_penalty | pending_verification
+  dedupKey             String
+  sourceTradeId        String?
+  sourceTradeIdsJson   String    @default("[]")
+  recordedValue        String?
+  thresholdValue       String?
+  consequence          String?
+  profitAdjustmentCents Int      @default(0)
+  isPermanent          Boolean   @default(false)
+  isReversible         Boolean   @default(true)
+  isAutoDetected       Boolean   @default(true)
+  isResolved           Boolean   @default(false)
+  requiresConfirmation Boolean   @default(false)
+  detailsJson          String?
+  occurredAt           DateTime
+  createdAt            DateTime  @default(now())
+
+  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  challenge PropChallenge @relation(fields: [challengeId], references: [id], onDelete: Cascade)
+
+  @@unique([challengeId, dedupKey])
+  @@index([userId, challengeId, occurredAt])
+}
+
+model PropChallengePayout {
+  id                     String    @id @default(cuid())
+  userId                 String
+  challengeId            String
+  cycleNumber            Int       @default(1)
+  payoutNumber           Int       @default(1)
+  status                 String    @default("requested") // eligible | requested | approved | rejected | paid
+  grossEligibleProfitCents Int
+  requestedGrossCents    Int
+  appliedSplitPct        Int
+  firmShareCents         Int
+  traderShareCents       Int
+  payoutCapCents         Int?
+  rollingCapAppliedCents Int?
+  netPaidCents           Int?
+  penaltySplitActive     Boolean   @default(false)
+  qualifyingDaysCount    Int       @default(0)
+  cycleStartAt           DateTime?
+  cycleEndAt             DateTime?
+  requestedAt            DateTime  @default(now())
+  processedAt            DateTime?
+  transactionRef         String?
+  notes                  String?
+  rejectionReason        String?
+  createdAt              DateTime  @default(now())
+  updatedAt              DateTime  @updatedAt
+
+  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  challenge PropChallenge @relation(fields: [challengeId], references: [id], onDelete: Cascade)
+
+  @@index([userId, challengeId, requestedAt])
+}
+
+model PropComplianceAttestation {
+  id            String   @id @default(cuid())
+  userId        String
+  challengeId   String
+  ruleId        String
+  ruleKey       String
+  status        String   @default("requires_confirmation") // compliant_user_confirmed | warning | potential_violation | violation_confirmed | requires_confirmation | unverifiable | not_applicable
+  notes         String?
+  evidenceUrl   String?
+  evidenceNote  String?
+  attestedAt    DateTime @default(now())
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  challenge PropChallenge @relation(fields: [challengeId], references: [id], onDelete: Cascade)
+
+  @@unique([challengeId, ruleId])
+  @@index([userId, challengeId])
+}
+
+model AccountEquitySnapshot {
+  id                 String   @id @default(cuid())
+  userId             String
+  accountId          String
+  recordedAt         DateTime
+  balanceCents       Int
+  equityCents        Int
+  floatingPnlCents   Int      @default(0)
+  openVolumeLots     Float?
+  openPositionsCount Int?
+  marginUsedCents    Int?
+  freeMarginCents    Int?
+  source             String   @default("manual") // broker_sync | manual | close_snapshot
+  isVerified         Boolean  @default(true)
+  notes              String?
+  createdAt          DateTime @default(now())
+
+  user    User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  account TradingAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@index([userId, accountId, recordedAt])
 }
 
 // ---------------------------------------------------------------------------

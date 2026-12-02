@@ -2311,10 +2311,14 @@ export function TradeFormView() {
         });
       }
 
+      const preservedExistingExit =
+        editingId && existing?.exitTime && !isNaN(new Date(existing.exitTime).getTime())
+          ? new Date(existing.exitTime)
+          : null;
       let exitDateTime: Date | null = null;
       if (!isPlanned && !isCancelledSubmit && !asDraft && !isQualitativeMode && !isManualPnlMode) {
         if (validActualExitLegs.length > 0 && (effectiveLifecycle === "closed" || isPartial || form.status === "open")) {
-          exitDateTime = entryDateTime;
+          exitDateTime = preservedExistingExit ?? entryDateTime;
           for (const leg of validActualExitLegs) {
             executions.push({
               kind: "exit",
@@ -2324,7 +2328,7 @@ export function TradeFormView() {
             });
           }
         } else if ((effectiveLifecycle === "closed" || isPartial) && form.actualExitPrice) {
-          exitDateTime = entryDateTime;
+          exitDateTime = preservedExistingExit ?? entryDateTime;
           const exitQtyNum = parseFloat(String(entryQty)) || 1;
           const exitQuantity = isPartial ? String(Math.max(0.01, exitQtyNum * 0.5)) : String(entryQty);
           executions.push({

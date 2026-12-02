@@ -259,6 +259,48 @@ export const USER_OWNED_DATA_MANIFEST: DeletionManifestEntry[] = [
     deleteAccountAction: "delete",
   },
   {
+    model: "PropRuleEvent",
+    category: "prop_challenge",
+    ownershipPath: "userId",
+    clearWorkspaceAction: "delete",
+    deleteAccountAction: "delete",
+  },
+  {
+    model: "PropChallengePayout",
+    category: "prop_challenge",
+    ownershipPath: "userId",
+    clearWorkspaceAction: "delete",
+    deleteAccountAction: "delete",
+  },
+  {
+    model: "PropComplianceAttestation",
+    category: "prop_challenge",
+    ownershipPath: "userId",
+    clearWorkspaceAction: "delete",
+    deleteAccountAction: "delete",
+  },
+  {
+    model: "PropChallengeRulebookVersion",
+    category: "prop_challenge",
+    ownershipPath: "userId",
+    clearWorkspaceAction: "delete",
+    deleteAccountAction: "delete",
+  },
+  {
+    model: "PropRulebookTemplate",
+    category: "prop_challenge",
+    ownershipPath: "userId",
+    clearWorkspaceAction: "delete",
+    deleteAccountAction: "delete",
+  },
+  {
+    model: "AccountEquitySnapshot",
+    category: "prop_challenge",
+    ownershipPath: "userId",
+    clearWorkspaceAction: "delete",
+    deleteAccountAction: "delete",
+  },
+  {
     model: "PropChallenge",
     category: "prop_challenge",
     ownershipPath: "userId",
@@ -776,6 +818,28 @@ async function deleteWorkspaceRecords(
   counts.StrategyDictionaryEntry = rStrategyDictionaryEntry.count;
 
   const [
+    rPropRuleEvent,
+    rPropChallengePayout,
+    rPropComplianceAttestation,
+    rPropChallengeRulebookVersion,
+    rPropRulebookTemplate,
+    rAccountEquitySnapshot,
+  ] = await Promise.all([
+    db.propRuleEvent.deleteMany({ where: { userId } }),
+    db.propChallengePayout.deleteMany({ where: { userId } }),
+    db.propComplianceAttestation.deleteMany({ where: { userId } }),
+    db.propChallengeRulebookVersion.deleteMany({ where: { userId } }),
+    db.propRulebookTemplate.deleteMany({ where: { userId } }),
+    db.accountEquitySnapshot.deleteMany({ where: { userId } }),
+  ]);
+  counts.PropRuleEvent = rPropRuleEvent.count;
+  counts.PropChallengePayout = rPropChallengePayout.count;
+  counts.PropComplianceAttestation = rPropComplianceAttestation.count;
+  counts.PropChallengeRulebookVersion = rPropChallengeRulebookVersion.count;
+  counts.PropRulebookTemplate = rPropRulebookTemplate.count;
+  counts.AccountEquitySnapshot = rAccountEquitySnapshot.count;
+
+  const [
     rDailyPlan,
     rTradingTask,
     rPropChallenge,
@@ -979,6 +1043,22 @@ export async function verifyUserWorkspaceCleared(
   ]);
 
   const [
+    PropRuleEvent,
+    PropChallengePayout,
+    PropComplianceAttestation,
+    PropChallengeRulebookVersion,
+    PropRulebookTemplate,
+    AccountEquitySnapshot,
+  ] = await Promise.all([
+    db.propRuleEvent.count({ where: { userId } }),
+    db.propChallengePayout.count({ where: { userId } }),
+    db.propComplianceAttestation.count({ where: { userId } }),
+    db.propChallengeRulebookVersion.count({ where: { userId } }),
+    db.propRulebookTemplate.count({ where: { userId } }),
+    db.accountEquitySnapshot.count({ where: { userId } }),
+  ]);
+
+  const [
     PropChallenge,
     StrategyDictionaryEntry,
     StrategyExperiment,
@@ -1063,6 +1143,12 @@ export async function verifyUserWorkspaceCleared(
     NoTradeEntry,
     DailyPlan,
     TradingTask,
+    PropRuleEvent,
+    PropChallengePayout,
+    PropComplianceAttestation,
+    PropChallengeRulebookVersion,
+    PropRulebookTemplate,
+    AccountEquitySnapshot,
     PropChallenge,
     StrategyDictionaryEntry,
     StrategyExperiment,

@@ -59,8 +59,27 @@ const globalForPrisma = globalThis as unknown as {
   prisma: PrismaClient | undefined;
 };
 
+function hasCurrentPrismaDelegates(client: PrismaClient | undefined): boolean {
+  if (!client) return false;
+  const anyClient = client as unknown as Record<string, Record<string, unknown> | undefined>;
+  return (
+    typeof anyClient.propChallengeRulebookVersion?.findFirst === "function" &&
+    typeof anyClient.propRulebookTemplate?.findMany === "function" &&
+    typeof anyClient.propRuleEvent?.findMany === "function" &&
+    typeof anyClient.accountEquitySnapshot?.findMany === "function"
+  );
+}
+
+const existingClient = globalForPrisma.prisma;
+const usableExistingClient = hasCurrentPrismaDelegates(existingClient) ? existingClient : undefined;
+
+if (existingClient && !usableExistingClient) {
+  // Discard stale Next.js hot-reload Prisma singleton created before schema regeneration.
+  existingClient.$disconnect().catch(() => {});
+}
+
 export const db =
-  globalForPrisma.prisma ??
+  usableExistingClient ??
   new PrismaClient({
     datasources: {
       db: {

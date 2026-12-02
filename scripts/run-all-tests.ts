@@ -40,6 +40,7 @@ const OFFLINE_TEST_FILES = [
   "src/lib/prop-lifecycle.test.ts",
   "src/lib/prop-phase-isolation.test.ts",
   "src/lib/prop-reconciliation.test.ts",
+  "src/lib/prop-rules/rulebook-engine.test.ts",
   "src/lib/prop-simulator.test.ts",
   "src/lib/refresh-stability.test.ts",
   "src/lib/report-builder-formatting.test.ts",

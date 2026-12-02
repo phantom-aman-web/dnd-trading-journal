@@ -31,7 +31,9 @@ import {
   Eye,
   ChevronDown,
   ChevronUp,
+  BookOpenCheck,
 } from "lucide-react";
+import { PropRulebookWizardDialog } from "./prop-rulebook-wizard-dialog";
 import { Button } from "@/components/ui/button";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
@@ -95,6 +97,8 @@ interface PropChallengeWithMetrics {
       excludedUnverifiedCount?: number;
     } | null;
   } | null;
+  rulebookEvaluation?: any;
+  activeRulebookVersion?: any;
 }
 
 interface PropChallengesSectionProps {
@@ -116,6 +120,7 @@ export function PropChallengesSection({ accounts: rawAccounts, hideHeader = fals
   const { navigate, selectedAccountId } = useNav();
   const effectiveAccountId = propAccountId !== undefined ? propAccountId : (selectedAccountId || "");
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [wizardOpen, setWizardOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
 
   // Form states
@@ -668,21 +673,31 @@ export function PropChallengesSection({ accounts: rawAccounts, hideHeader = fals
             <Trophy className="h-5 w-5 text-amber-500" />
             Prop Firm Challenge Tracker
           </h2>
-          <Button onClick={handleOpenCreate} size="sm" className="gap-1.5 self-start sm:self-auto">
-            <Plus className="h-4 w-4" /> New Challenge
-          </Button>
+          <div className="flex items-center gap-2 self-start sm:self-auto flex-wrap">
+            <Button onClick={() => setWizardOpen(true)} variant="outline" size="sm" className="gap-1.5 cursor-pointer">
+              <BookOpenCheck className="h-4 w-4 text-primary" /> Rulebook Setup Wizard
+            </Button>
+            <Button onClick={handleOpenCreate} size="sm" className="gap-1.5 cursor-pointer">
+              <Plus className="h-4 w-4" /> New Challenge
+            </Button>
+          </div>
         </div>
       )}
 
       {/* If header is hidden, show action toolbar */}
       {hideHeader && (
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between flex-wrap gap-2">
           <span className="text-xs text-muted-foreground font-medium">
             Active Challenges: {challenges.length}
           </span>
-          <Button onClick={handleOpenCreate} size="sm" className="gap-1.5">
-            <Plus className="h-4 w-4" /> New Challenge
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button onClick={() => setWizardOpen(true)} variant="outline" size="sm" className="gap-1.5 cursor-pointer">
+              <BookOpenCheck className="h-4 w-4 text-primary" /> Rulebook Setup Wizard
+            </Button>
+            <Button onClick={handleOpenCreate} size="sm" className="gap-1.5 cursor-pointer">
+              <Plus className="h-4 w-4" /> New Challenge
+            </Button>
+          </div>
         </div>
       )}
 
@@ -936,6 +951,23 @@ export function PropChallengesSection({ accounts: rawAccounts, hideHeader = fals
                         {c.name}
                       </h3>
                       {getStatusBadge(m, c.lifecycle?.status)}
+                      {c.rulebookEvaluation && (
+                        <Badge
+                          variant="outline"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            navigate("propChallenges", { challengeId: c.id, tab: "rules" });
+                          }}
+                          className="text-[10px] font-mono cursor-pointer hover:bg-muted"
+                        >
+                          Rulebook v{c.rulebookEvaluation.rulebookVersionNumber} · {c.rulebookEvaluation.dataCompletenessPct}% verified
+                        </Badge>
+                      )}
+                      {c.rulebookEvaluation?.drawdownMonitor?.floorLockedAtInitial && (
+                        <Badge variant="outline" className="bg-profit/10 text-profit border-profit/30 text-[10px] font-mono">
+                          Floor Locked
+                        </Badge>
+                      )}
                       {c.meta?.isFirmDispute && (
                         <Badge
                           variant="outline"
@@ -1704,6 +1736,15 @@ export function PropChallengesSection({ accounts: rawAccounts, hideHeader = fals
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      <PropRulebookWizardDialog
+        open={wizardOpen}
+        onOpenChange={setWizardOpen}
+        accounts={accounts}
+        defaultAccountId={effectiveAccountId || accounts[0]?.id}
+        onCreated={(ch) => {
+          if (ch?.id) navigate("propChallenges", { challengeId: ch.id });
+        }}
+      />
     </div>
   );
 }
