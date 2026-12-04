@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect } from "react";
 import { useNav } from "@/lib/nav-store";
 import { useAuth } from "@/lib/auth-store";
 import { Button } from "@/components/ui/button";
@@ -84,6 +85,12 @@ export function TopBar({ onOpenMobileNav, onOpenShortcuts }: TopBarProps) {
 
   const validAccountSelected = selectedAccountId && accounts.some((a: any) => a.id === selectedAccountId);
   const accountFilter = validAccountSelected ? selectedAccountId : "all";
+
+  useEffect(() => {
+    if (accountsData && selectedAccountId && !accounts.some((a: any) => a.id === selectedAccountId)) {
+      setSelectedAccountId("");
+    }
+  }, [accountsData, accounts, selectedAccountId, setSelectedAccountId]);
 
   function setAccountFilter(v: string) {
     setSelectedAccountId(v === "all" ? "" : v);

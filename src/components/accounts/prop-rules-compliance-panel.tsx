@@ -43,6 +43,8 @@ import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { mt5StatusBadge } from "@/components/mt5/mt5-workspace-panel";
 import { formatCents, formatSignedCents } from "@/lib/money";
+import { formatInstantInTimezone } from "@/lib/trading-session";
+import { useAppTimezone } from "@/lib/use-app-timezone";
 import type {
   AccountSaverRecoveryCondition,
   AccountSaverTriggerReference,
@@ -108,6 +110,7 @@ export function PropRulesCompliancePanel({
   isPrivate,
 }: PropRulesCompliancePanelProps) {
   const qc = useQueryClient();
+  const { timezone } = useAppTimezone();
   const [expandedRules, setExpandedRules] = useState<Record<string, boolean>>({});
 
   // Manual Attestation Dialog
@@ -422,8 +425,23 @@ export function PropRulesCompliancePanel({
                   <span>Telemetry: <strong className="text-foreground">{tel.completenessPct}%</strong></span>
                   <span>Live Open: <strong className="text-foreground">{tel.openPositionsCount}</strong></span>
                   <span>Pending Orders: <strong className="text-foreground">{tel.pendingOrdersCount}</strong></span>
+                  {tel.lastTerminalPollAt && (
+                    <span>Last Poll: <strong className="text-foreground">{formatInstantInTimezone(tel.lastTerminalPollAt, timezone)}</strong></span>
+                  )}
+                  {tel.lastDealSyncAt && (
+                    <span>Deals Sync: <strong className="text-foreground">{formatInstantInTimezone(tel.lastDealSyncAt, timezone)}</strong></span>
+                  )}
+                  {tel.lastPropReconcileAt && (
+                    <span>Prop Recalc: <strong className="text-foreground">{formatInstantInTimezone(tel.lastPropReconcileAt, timezone)}</strong></span>
+                  )}
                 </div>
               </div>
+              {Array.isArray(tel.staleReasons) && tel.staleReasons.length > 0 && (
+                <div className="p-2 rounded border border-amber-500/30 bg-amber-500/10 text-[11px] text-amber-800 dark:text-amber-200 flex items-center gap-1.5">
+                  <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                  <span>{tel.staleReasons.join(" · ")}</span>
+                </div>
+              )}
               {tel.incompleteWindows.length > 0 && (
                 <div className="p-2 rounded border border-amber-500/30 bg-amber-500/10 text-[11px] text-amber-800 dark:text-amber-200 space-y-0.5">
                   <div className="font-semibold flex items-center gap-1.5">

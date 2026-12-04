@@ -14,7 +14,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from alphapips_mt5.discovery import DiscoveredTerminal, discover_mt5_terminals
-from alphapips_mt5.manager import ConnectorSupervisor
+from alphapips_mt5.manager import ConnectorSupervisor, _worker_base_command
 from alphapips_mt5.mt5_adapter import (
     Mt5TerminalAdapter,
     RealMetaTrader5Adapter,
@@ -61,7 +61,7 @@ class FakeApiClient:
             raise BackendTransportError(self.should_fail_heartbeat_status, "Unauthorized or revoked device credential")
         self.heartbeats.append(payload)
         return {
-            "serverTimeUtc": datetime.now(timezone.utc).isoformat(),
+            "serverTimeUtc": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
             "terminals": [
                 {
                     "connectionId": payload["terminals"][0].get("connectionId") or "conn_sim_1",
@@ -70,6 +70,8 @@ class FakeApiClient:
                     "connectionStatus": "connected",
                     "shouldSync": self.should_sync,
                     "syncPaused": self.paused,
+                    "shouldAutoBackfill": getattr(self, "should_auto_backfill", False),
+                    "pendingBackfills": list(getattr(self, "pending_backfills", [])),
                     "config": {
                         "positionPollSec": 2,
                         "orderPollSec": 2,
@@ -520,6 +522,172 @@ class ConnectorUnitAndSimulatedTests(unittest.TestCase):
             w.shutdown_terminal()
             self.assertTrue(adapter.shutdown_called)
             # Temporary directory exits cleanly with zero locked SQLite handles on Windows
+
+    def test_17_frozen_supervisor_command_resolution_and_manager_flags(self):
+        base_py = _worker_base_command()
+        self.assertEqual(base_py[1:], ["-m", "alphapips_mt5.cli"])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            exe_dir = Path(tmp)
+            gui_exe = exe_dir / "AlphaPipsMT5Connector.exe"
+            cli_exe = exe_dir / "alphapips-mt5-cli.exe"
+            gui_exe.write_bytes(b"stub")
+            cli_exe.write_bytes(b"stub")
+
+            orig_frozen = getattr(sys, "frozen", None)
+            orig_exe = sys.executable
+            try:
+                sys.frozen = True  # type: ignore[attr-defined]
+                sys.executable = str(gui_exe)
+                frozen_cmd = _worker_base_command()
+                self.assertEqual(frozen_cmd, [str(cli_exe)])
+            finally:
+                if orig_frozen is None:
+                    delattr(sys, "frozen")
+                else:
+                    sys.frozen = orig_frozen  # type: ignore[attr-defined]
+                sys.executable = orig_exe
+
+            sup = ConnectorSupervisor()
+            sup.register_terminal(
+                r"C:\Neomaaa\terminal64.exe",
+                Path(tmp),
+                "https://alphapips.example.com",
+                backfill_days=30,
+                connection_id="conn_xyz",
+            )
+            proc = sup.workers[r"C:\Neomaaa\terminal64.exe"]
+            self.assertIn("worker", proc.cmd)
+            self.assertIn("--connection-id", proc.cmd)
+            self.assertIn("conn_xyz", proc.cmd)
+            self.assertIn("--backfill-days", proc.cmd)
+            self.assertIn("30", proc.cmd)
+
+    def test_18_queued_and_auto_backfill_execution_and_iso_z_timestamps(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            now_dt = datetime.now(timezone.utc)
+            deal_ts = (now_dt - timedelta(hours=2)).isoformat().replace("+00:00", "Z")
+            adapter = SimulatedMt5Adapter(
+                {
+                    "terminal": {"path": r"C:\Maven\terminal64.exe", "connected": True, "build": "4620"},
+                    "account": {"login": "803", "company": "Neomaaa Ltd", "server": "Neomaaa-global", "currency": "USD", "balance_cents": 995560, "equity_cents": 995560, "credit_cents": 0, "floating_pnl_cents": 0},
+                    "positions": [],
+                    "pending_orders": [],
+                    "deals": [
+                        {
+                            "dealTicket": "7001",
+                            "positionId": "6001",
+                            "orderTicket": "5001",
+                            "symbol": "EURUSD",
+                            "dealType": "buy",
+                            "entryType": "in",
+                            "executionTimeUtc": deal_ts,
+                            "volumeLots": "0.1",
+                            "price": "1.1",
+                            "commissionCents": -50,
+                            "swapCents": 0,
+                            "feeCents": 0,
+                            "profitCents": 0,
+                        }
+                    ],
+                    "historical_orders": [],
+                }
+            )
+            api = FakeApiClient()
+            api.pending_backfills = [  # type: ignore[attr-defined]
+                {"id": "bf_srv_1", "rangePreset": "30d", "fromDateUtc": None, "toDateUtc": None}
+            ]
+            api.should_auto_backfill = True  # type: ignore[attr-defined]
+            q, w = _make_worker(Path(tmp), adapter, api)
+            self.assertTrue(w.initialize_terminal())
+            try:
+                now_ts = now_dt.timestamp()
+                w.poll_once(now_ts=now_ts, force_all=False)
+                # Server-queued backfill should produce at least one batch tagged with bf_srv_1
+                bf_batches = [
+                    b
+                    for b in api.ingested_batches
+                    if (b.get("backfillProgress") or {}).get("backfillRunId") == "bf_srv_1"
+                ]
+                self.assertGreaterEqual(len(bf_batches), 1)
+                for b in api.ingested_batches:
+                    self.assertTrue(str(b["sentAtUtc"]).endswith("Z"))
+                    self.assertTrue(str(b.get("terminalPollAtUtc", "")).endswith("Z"))
+                cur = q.get_cursor(w.terminal_key)
+                self.assertIsNotNone(cur)
+                self.assertTrue(bool(cur.get("last_backfill_done_at_utc")))
+                self.assertTrue(bool(cur.get("last_ack_at_utc")))
+
+                # Next tick must not re-run the already-handled bf_srv_1 job or redundant auto-backfill
+                before_count = len(api.ingested_batches)
+                api.pending_backfills = [  # type: ignore[attr-defined]
+                    {"id": "bf_srv_1", "rangePreset": "30d", "fromDateUtc": None, "toDateUtc": None}
+                ]
+                w.poll_once(now_ts=now_ts + 25.0, force_all=False)
+                self.assertFalse(
+                    any(
+                        (b.get("backfillProgress") or {}).get("backfillRunId") == "bf_srv_1"
+                        for b in api.ingested_batches[before_count:]
+                    )
+                )
+            finally:
+                w.shutdown_terminal()
+
+    def test_19_cursor_does_not_advance_until_upload_ack_and_recovers(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            now_dt = datetime.now(timezone.utc)
+            deal_ts = (now_dt - timedelta(hours=1)).isoformat().replace("+00:00", "Z")
+            adapter = SimulatedMt5Adapter(
+                {
+                    "terminal": {"path": r"C:\Maven\terminal64.exe", "connected": True, "build": "4620"},
+                    "account": {"login": "803", "company": "Neomaaa Ltd", "server": "Neomaaa-global", "currency": "USD", "balance_cents": 995560, "equity_cents": 995560, "credit_cents": 0, "floating_pnl_cents": 0},
+                    "positions": [],
+                    "pending_orders": [],
+                    "deals": [
+                        {
+                            "dealTicket": "7002",
+                            "positionId": "6002",
+                            "orderTicket": "5002",
+                            "symbol": "EURUSD",
+                            "dealType": "sell",
+                            "entryType": "out",
+                            "executionTimeUtc": deal_ts,
+                            "volumeLots": "0.1",
+                            "price": "1.105",
+                            "commissionCents": 0,
+                            "swapCents": 0,
+                            "feeCents": 0,
+                            "profitCents": 5000,
+                        }
+                    ],
+                    "historical_orders": [],
+                }
+            )
+            api = FakeApiClient(should_fail_ingest=True, fail_with_status=503)
+            q, w = _make_worker(Path(tmp), adapter, api)
+            self.assertTrue(w.initialize_terminal())
+            try:
+                t0 = now_dt.timestamp()
+                w.poll_once(now_ts=t0, force_all=True)
+                # Upload failed, so deals must remain queued in SQLite and cursor MUST stay empty
+                stats_failed = q.queue_stats()
+                self.assertGreaterEqual(stats_failed["queued"], 1)
+                self.assertGreaterEqual(stats_failed["retrying"], 1)
+                cur_before = q.get_cursor(w.terminal_key)
+                self.assertIsNotNone(cur_before)
+                self.assertFalse(bool(cur_before.get("last_deal_cursor_utc")))
+                self.assertTrue(bool(cur_before.get("last_error")))
+
+                # Restore backend availability -> retry flush succeeds and advances cursor + ack
+                api.should_fail_ingest = False
+                w.poll_once(now_ts=t0 + 60.0, force_all=True)
+                self.assertEqual(q.queue_stats()["queued"], 0)
+                cur_after = q.get_cursor(w.terminal_key)
+                self.assertIsNotNone(cur_after)
+                self.assertTrue(bool(cur_after.get("last_deal_cursor_utc")))
+                self.assertTrue(bool(cur_after.get("last_ack_at_utc")))
+            finally:
+                w.shutdown_terminal()
 
 
 class RealMt5TerminalLocalIntegrationTest(unittest.TestCase):

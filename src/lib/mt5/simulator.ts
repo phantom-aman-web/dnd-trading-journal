@@ -121,6 +121,14 @@ export async function runMt5SimulationScenario(params: {
   if (!conn) {
     throw new Error("No MT5 terminal connection found. Pair a simulated terminal first.");
   }
+  const isSimulatedFixture =
+    Boolean(conn.device?.osVersion?.includes("Simulated")) ||
+    String(conn.terminalPath || "").includes("Simulated");
+  if (!isSimulatedFixture) {
+    throw new Error(
+      "Cannot run MT5 simulator scenarios against a real paired Windows terminal connection. Queue a real connector backfill instead.",
+    );
+  }
 
   const identity = {
     brokerCompany: conn.brokerCompany,

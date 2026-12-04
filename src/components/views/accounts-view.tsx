@@ -25,6 +25,8 @@ import { Plus, PencilLine, Trash2, Wallet, Loader2, AlertTriangle, ShieldAlert, 
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { formatSignedCents } from "@/lib/money";
+import { formatInstantInTimezone } from "@/lib/trading-session";
+import { useAppTimezone } from "@/lib/use-app-timezone";
 import { normalizeTradeOutcome } from "@/lib/financial-engine";
 import { isSyntheticSampleTrade } from "@/lib/prop-firm-engine";
 import { aggregateAccountsByCurrency, type CurrencyGroupSummary } from "@/lib/accounts-currency";
@@ -144,6 +146,7 @@ export function AccountsView() {
   const qc = useQueryClient();
   const confirm = useConfirm();
   const { user } = useAuth();
+  const { timezone } = useAppTimezone();
   const navigate = useNavStore((s) => s.navigate);
   const selectedAccountId = useNavStore((s) => s.selectedAccountId);
   const setSelectedAccountId = useNavStore((s) => s.setSelectedAccountId);
@@ -453,8 +456,9 @@ export function AccountsView() {
             const winRate = closed > 0 ? Math.round((stats!.wins / closed) * 100) : null;
             const pnlCents = stats?.pnlCents ?? 0;
             const pnl = formatSignedCents(pnlCents, a.currency ?? "USD");
-            const balance = formatSignedCents(a.startingBalanceCents + pnlCents, a.currency ?? "USD");
             const mt5Conn = mt5ConnectionByAccountId.get(a.id);
+            const nonTradingCents = mt5Conn?.reconciliationSummary?.nonTradingDepositsWithdrawalsCents ?? 0;
+            const balance = formatSignedCents(a.startingBalanceCents + pnlCents + nonTradingCents, a.currency ?? "USD");
 
             // Daily loss & drawdown tracking
             const accountTrades = trades.filter((t) => t.accountId === a.id);
@@ -693,14 +697,40 @@ export function AccountsView() {
                           {badge.label}
                         </Badge>
                       </div>
-                      <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                      <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground flex-wrap">
                         <span>Completeness {mt5Conn.completeness?.scorePct ?? 0}%</span>
-                        {recon?.brokerEquityCents != null && (
-                          <span className="tabular-nums">
-                            Broker Eq {formatSignedCents(recon.brokerEquityCents, a.currency ?? "USD").text}
-                          </span>
-                        )}
+                        <div className="flex items-center gap-2 tabular-nums">
+                          {recon?.brokerBalanceCents != null && (
+                            <span>
+                              Broker Bal {formatSignedCents(recon.brokerBalanceCents, a.currency ?? "USD").text}
+                            </span>
+                          )}
+                          {recon?.brokerEquityCents != null && (
+                            <span>
+                              Eq {formatSignedCents(recon.brokerEquityCents, a.currency ?? "USD").text}
+                            </span>
+                          )}
+                        </div>
                       </div>
+                      <div className="text-[11px] flex items-center justify-between gap-2 text-muted-foreground">
+                        <span>Last Sync</span>
+                        <span className="tabular-nums text-foreground">
+                          {mt5Conn.freshness?.lastSuccessfulUploadAt || mt5Conn.lastSuccessfulUploadAt
+                            ? formatInstantInTimezone(
+                                mt5Conn.freshness?.lastSuccessfulUploadAt ?? mt5Conn.lastSuccessfulUploadAt,
+                                timezone,
+                              )
+                            : "Awaiting first upload"}
+                        </span>
+                      </div>
+                      {(mt5Conn.lastUploadError ||
+                        (mt5Conn.effectiveStatus !== "up_to_date" &&
+                          Array.isArray(mt5Conn.completeness?.reasons) &&
+                          mt5Conn.completeness.reasons.length > 0)) && (
+                        <div className="text-[10px] text-amber-700 dark:text-amber-300 bg-amber-500/10 border border-amber-500/20 rounded px-2 py-1">
+                          {mt5Conn.lastUploadError || mt5Conn.completeness.reasons[0]}
+                        </div>
+                      )}
                       {diffCents != null && (
                         <div className="text-[11px] flex items-center justify-between gap-2">
                           <span className="text-muted-foreground">Ledger reconciliation</span>
@@ -791,7 +821,9 @@ export function AccountsView() {
                   const winRate = closed > 0 ? Math.round((stats!.wins / closed) * 100) : null;
                   const pnlCents = stats?.pnlCents ?? 0;
                   const pnl = formatSignedCents(pnlCents, a.currency ?? "USD");
-                  const bal = formatSignedCents(a.startingBalanceCents + pnlCents, a.currency ?? "USD");
+                  const mt5ConnRow = mt5ConnectionByAccountId.get(a.id);
+                  const nonTradingCents = mt5ConnRow?.reconciliationSummary?.nonTradingDepositsWithdrawalsCents ?? 0;
+                  const bal = formatSignedCents(a.startingBalanceCents + pnlCents + nonTradingCents, a.currency ?? "USD");
                   const start = formatSignedCents(a.startingBalanceCents, a.currency ?? "USD");
                   return (
                     <tr key={a.id} className="border-b border-border last:border-b-0">

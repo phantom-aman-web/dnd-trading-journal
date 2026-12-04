@@ -35,6 +35,21 @@ def make_identity_key(account: Dict[str, Any]) -> str:
     return f"{company}|{server}|{login}"
 
 
+def _range_preset_to_days(preset: Optional[str]) -> int:
+    key = str(preset or "90d").strip().lower()
+    if key == "30d":
+        return 30
+    if key == "90d":
+        return 90
+    if key == "180d":
+        return 180
+    if key == "365d":
+        return 365
+    if key == "all":
+        return 1825
+    return 90
+
+
 class TerminalSyncWorker:
     def __init__(
         self,
@@ -70,12 +85,19 @@ class TerminalSyncWorker:
         self.last_observed_stops: Dict[str, Optional[str]] = {}
         self.known_symbol_specs_sent: set[str] = set()
         self.consecutive_failures = 0
+        self.last_terminal_poll_iso: Optional[str] = None
+        self.last_upload_error: Optional[str] = None
+        self.pending_backfills: List[Dict[str, Any]] = []
+        self.should_auto_backfill_from_server = False
+        self._handled_backfill_ids: set[str] = set()
+        self._initial_backfill_done = False
 
         # Dynamic config overridden by AlphaPips heartbeat directives
         self.position_poll_sec = 3
         self.order_poll_sec = 3
         self.account_poll_sec = 5
         self.history_poll_sec = 10
+        self.backfill_range = "90d"
         self.should_sync_from_server = False
 
     def initialize_terminal(self) -> bool:
@@ -123,6 +145,10 @@ class TerminalSyncWorker:
         stats = self.queue.queue_stats()
         terminal_connected = bool(ti and ti.get("connected") and ai)
 
+        now_iso = _iso_utc_z(datetime.fromtimestamp(now, tz=timezone.utc))
+        if ti or ai:
+            self.last_terminal_poll_iso = now_iso
+
         term_entry: Dict[str, Any] = {
             "connectionId": self.connection_id,
             "terminal": {
@@ -131,6 +157,7 @@ class TerminalSyncWorker:
                 "connected": terminal_connected,
             },
             "terminalConnected": terminal_connected,
+            "terminalPollAtUtc": self.last_terminal_poll_iso,
             "queuedRecordsCount": stats["queued"],
             "retryingRecordsCount": stats["retrying"],
         }
@@ -140,6 +167,8 @@ class TerminalSyncWorker:
             mismatch = self.check_identity_lock(ai)
             if mismatch:
                 term_entry["syncError"] = mismatch
+        if self.last_upload_error and "syncError" not in term_entry:
+            term_entry["syncError"] = self.last_upload_error
 
         resp = self.api_client.send_heartbeat(
             self.device_id,
@@ -151,6 +180,7 @@ class TerminalSyncWorker:
                 "connectorVersion": __version__,
                 "queuedRecordsCount": stats["queued"],
                 "retryingRecordsCount": stats["retrying"],
+                "lastError": self.last_upload_error,
                 "terminals": [term_entry],
             },
         )
@@ -160,13 +190,25 @@ class TerminalSyncWorker:
         if directives:
             d = directives[0]
             self.connection_id = d.get("connectionId") or self.connection_id
+            prev_sync = self.should_sync_from_server
             self.should_sync_from_server = bool(d.get("shouldSync"))
             self.paused = bool(d.get("syncPaused"))
+            self.should_auto_backfill_from_server = bool(d.get("shouldAutoBackfill"))
+            self.pending_backfills = list(d.get("pendingBackfills") or [])
             cfg = d.get("config") or {}
             self.position_poll_sec = int(cfg.get("positionPollSec", self.position_poll_sec))
             self.order_poll_sec = int(cfg.get("orderPollSec", self.order_poll_sec))
             self.account_poll_sec = int(cfg.get("accountPollSec", self.account_poll_sec))
             self.history_poll_sec = int(cfg.get("historyPollSec", self.history_poll_sec))
+            self.backfill_range = str(cfg.get("backfillRange") or self.backfill_range)
+            if self.should_sync_from_server != prev_sync:
+                logger.info(
+                    "Sync state transition for terminal=%s connection=%s shouldSync=%s paused=%s",
+                    self.terminal_path,
+                    self.connection_id,
+                    self.should_sync_from_server,
+                    self.paused,
+                )
             if self.should_sync_from_server and ai:
                 existing_cursor = self.queue.get_cursor(self.terminal_key)
                 existing_id_key = existing_cursor.get("paired_identity_key") if existing_cursor else None
@@ -177,6 +219,57 @@ class TerminalSyncWorker:
                         paired_identity_key=make_identity_key(ai),
                     )
         return resp
+
+    def _run_server_backfills_if_needed(self, now: float) -> None:
+        if not self.should_sync_from_server or self.paused or not self.connection_id:
+            return
+        now_dt = datetime.fromtimestamp(now, tz=timezone.utc)
+
+        # 1. Execute any queued backfill jobs requested via AlphaPips web UI
+        pending = list(self.pending_backfills)
+        self.pending_backfills = []
+        for job in pending:
+            job_id = str(job.get("id") or "")
+            if not job_id or job_id in self._handled_backfill_ids:
+                continue
+            self._handled_backfill_ids.add(job_id)
+            preset = str(job.get("rangePreset") or self.backfill_range or "90d")
+            raw_from = job.get("fromDateUtc")
+            raw_to = job.get("toDateUtc")
+            dt_from = (
+                datetime.fromisoformat(str(raw_from).replace("Z", "+00:00"))
+                if raw_from
+                else now_dt - timedelta(days=_range_preset_to_days(preset))
+            )
+            dt_to = (
+                datetime.fromisoformat(str(raw_to).replace("Z", "+00:00"))
+                if raw_to
+                else now_dt + timedelta(hours=12)
+            )
+            logger.info("Executing server-queued MT5 backfill id=%s preset=%s connection=%s", job_id, preset, self.connection_id)
+            res = self.run_backfill_windowed(
+                dt_from,
+                dt_to,
+                range_preset=preset,
+                backfill_run_id=job_id,
+            )
+            logger.info("Completed server backfill id=%s: %s", job_id, res)
+            self._initial_backfill_done = True
+
+        # 2. Automatic initial backfill on first server confirmation (when never backfilled yet)
+        if self.should_auto_backfill_from_server and not self._initial_backfill_done:
+            cursor = self.queue.get_cursor(self.terminal_key)
+            if not (cursor and cursor.get("last_backfill_done_at_utc")):
+                days = _range_preset_to_days(self.backfill_range)
+                logger.info("Running automatic initial MT5 backfill (%sd) for connection=%s", days, self.connection_id)
+                res = self.run_backfill_windowed(
+                    now_dt - timedelta(days=days),
+                    now_dt + timedelta(hours=12),
+                    range_preset=self.backfill_range,
+                )
+                logger.info("Initial MT5 backfill finished: %s", res)
+                self.should_auto_backfill_from_server = False
+                self._initial_backfill_done = True
 
     def poll_once(self, now_ts: Optional[float] = None, force_all: bool = False) -> Dict[str, Any]:
         """Executes one deterministic read-only poll + queue flush cycle."""
@@ -192,7 +285,8 @@ class TerminalSyncWorker:
                     pass
                 return {"status": "account_switched", "error": mismatch_pre}
 
-        if (force_all or now - self.last_heartbeat >= 15.0) or not self.connection_id:
+        hb_interval = 5.0 if (not self.should_sync_from_server or not self.connection_id) else 10.0
+        if (force_all or now - self.last_heartbeat >= hb_interval) or not self.connection_id:
             try:
                 self.send_heartbeat(now)
             except BackendTransportError as exc:
@@ -228,8 +322,11 @@ class TerminalSyncWorker:
                 pass
             return {"status": "account_switched", "error": mismatch}
 
+        self._run_server_backfills_if_needed(now)
+
         now_dt = datetime.fromtimestamp(now, tz=timezone.utc)
         now_iso = _iso_utc_z(now_dt)
+        self.last_terminal_poll_iso = now_iso
         batch_id = f"b_{uuid.uuid4().hex[:16]}"
         request_id = f"r_{uuid.uuid4().hex[:16]}"
         batch: Dict[str, Any] = {
@@ -239,6 +336,7 @@ class TerminalSyncWorker:
             "connectionId": self.connection_id,
             "accountIdentity": self.build_account_identity_payload(ai),
             "sentAtUtc": now_iso,
+            "terminalPollAtUtc": now_iso,
             "openPositionsAuthoritative": False,
             "pendingOrdersAuthoritative": False,
         }
@@ -274,7 +372,7 @@ class TerminalSyncWorker:
             has_payload = True
 
         if force_all or (now - self.last_account_poll >= self.account_poll_sec):
-            open_pos = batch.get("openPositions") or self.adapter.positions_get()
+            open_pos = batch["openPositions"] if "openPositions" in batch else self.adapter.positions_get()
             open_lots = sum(float(p.get("volumeCurrent", 0) or 0) for p in open_pos)
             batch["accountSnapshot"] = {
                 "recordedAtUtc": now_iso,
@@ -302,8 +400,9 @@ class TerminalSyncWorker:
                 if raw_last_deal
                 else now_dt - timedelta(days=7)
             )
-            deals = self.adapter.history_deals_get(since_dt, now_dt + timedelta(seconds=60))
-            hist_orders = self.adapter.history_orders_get(since_dt, now_dt + timedelta(seconds=60))
+            # Upper bound uses +12h margin so broker server timezone offsets never clip newly closed deals
+            deals = self.adapter.history_deals_get(since_dt, now_dt + timedelta(hours=12))
+            hist_orders = self.adapter.history_orders_get(since_dt, now_dt + timedelta(hours=12))
             for d in deals:
                 if d.get("symbol"):
                     symbols_needed.add(d["symbol"])
@@ -345,9 +444,7 @@ class TerminalSyncWorker:
             self.queue.enqueue_batch(batch)
             self.queue.upsert_cursor(
                 self.terminal_key,
-                last_deal_cursor_utc=now_iso,
-                last_order_cursor_utc=now_iso,
-                last_snapshot_at_utc=now_iso,
+                last_poll_at_utc=now_iso,
             )
 
         flush_res = self.flush_queue(now)
@@ -422,6 +519,12 @@ class TerminalSyncWorker:
             self.queue.enqueue_batch(batch)
 
         flush_res = self.flush_queue()
+        if flush_res.get("sent", 0) > 0 and flush_res.get("retried", 0) == 0:
+            self.queue.upsert_cursor(
+                self.terminal_key,
+                last_backfill_done_at_utc=_iso_utc_z(datetime.now(timezone.utc)),
+                last_error=None,
+            )
         return {"windows": len(windows), "deals": total_deals, "orders": total_orders, "flushed": flush_res}
 
     def flush_queue(self, now_ts: Optional[float] = None) -> Dict[str, int]:
@@ -439,12 +542,13 @@ class TerminalSyncWorker:
                 err_txt = f"Corrupt queued batch skipped ({type(parse_exc).__name__}): {parse_exc}"
                 self.queue.mark_corrupt(batch_id, err_txt)
                 self.queue.upsert_cursor(self.terminal_key, last_error=err_txt)
+                logger.warning(err_txt)
                 continue
 
             raw_for_sig = item["payload_json"]
             payload["payloadChecksum"] = compute_sha256_hex(raw_for_sig)
             try:
-                self.api_client.send_ingest_batch(
+                ack = self.api_client.send_ingest_batch(
                     self.device_id,
                     self.device_token,
                     self.signing_secret,
@@ -452,12 +556,36 @@ class TerminalSyncWorker:
                 )
                 self.queue.mark_acknowledged(batch_id)
                 self.consecutive_failures = 0
+                self.last_upload_error = None
                 sent += 1
+
+                # Advance durable MT5 cursors ONLY after backend ACK succeeds!
+                ack_iso = _iso_utc_z(datetime.fromtimestamp(now, tz=timezone.utc))
+                cursors_obj = payload.get("cursors") or {}
+                snap_obj = payload.get("accountSnapshot") or {}
+                bf_obj = payload.get("backfillProgress") or {}
+                self.queue.upsert_cursor(
+                    self.terminal_key,
+                    last_deal_cursor_utc=cursors_obj.get("lastDealCursorAt"),
+                    last_order_cursor_utc=cursors_obj.get("lastOrderCursorAt"),
+                    last_snapshot_at_utc=snap_obj.get("recordedAtUtc"),
+                    last_ack_at_utc=ack_iso,
+                    last_backfill_done_at_utc=ack_iso if bf_obj.get("status") == "completed" else None,
+                    last_error=None,
+                )
+                logger.info(
+                    "Ingest batch ACKed batch=%s deals=%s acked=%s",
+                    batch_id,
+                    len(payload.get("deals") or []),
+                    ack.get("acknowledgedCount"),
+                )
             except BackendTransportError as exc:
                 self.consecutive_failures += 1
                 backoff = min(300.0, 2.0 ** min(8, int(item["attempts"]) + 1))
                 err_txt = f"HTTP {exc.status_code}: {exc.message}"
+                self.last_upload_error = err_txt
                 self.queue.mark_retry(batch_id, err_txt, backoff, now)
+                logger.warning("Ingest batch retry batch=%s err=%s", batch_id, err_txt)
                 if exc.status_code in (401, 403, 409):
                     self.should_sync_from_server = False
                     if exc.status_code in (401, 403):

@@ -3,7 +3,12 @@
 import { NextResponse } from "next/server";
 
 export function ok<T>(data: T, status = 200) {
-  return NextResponse.json(data, { status });
+  return NextResponse.json(data, {
+    status,
+    headers: {
+      "Cache-Control": "no-store, no-cache, must-revalidate",
+    },
+  });
 }
 
 export function bad(msg = "Bad request", details?: unknown) {

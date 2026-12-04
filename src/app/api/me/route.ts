@@ -2,13 +2,14 @@ import { NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { ok, toApiError } from "@/lib/api";
-import { getCached, setCached } from "@/lib/server-cache";
+import { getCached, setCached, getUserMt5CacheVersion } from "@/lib/server-cache";
 
 export async function GET() {
   let user;
   try { user = await requireUser(); } catch (e) { return toApiError(e); }
 
-  const cacheKey = `me:${user.id}`;
+  const mt5Ver = await getUserMt5CacheVersion(db, user.id);
+  const cacheKey = `me:${user.id}:${mt5Ver}`;
   const cached = getCached<any>(cacheKey);
   if (cached) return ok(cached);
 

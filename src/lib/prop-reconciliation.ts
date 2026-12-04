@@ -950,8 +950,10 @@ export async function reconcilePropChallengeFromHistory(
   });
 
   if (result) {
-    invalidateCache(`prop-challenges:${userId}*`);
-    invalidateCache(`dashboard:${userId}*`);
+    invalidateCache(`prop-challenges:${userId}`);
+    invalidateCache(`dashboard:${userId}`);
+    invalidateCache(`accounts:${userId}`);
+    invalidateCache(`analytics:${userId}`);
   }
 
   return result;

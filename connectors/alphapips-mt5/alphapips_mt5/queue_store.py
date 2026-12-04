@@ -48,6 +48,9 @@ class PersistentSyncQueue:
                     last_deal_cursor_utc TEXT,
                     last_order_cursor_utc TEXT,
                     last_snapshot_at_utc TEXT,
+                    last_poll_at_utc TEXT,
+                    last_ack_at_utc TEXT,
+                    last_backfill_done_at_utc TEXT,
                     last_error TEXT,
                     updated_at TEXT NOT NULL
                 );
@@ -68,6 +71,13 @@ class PersistentSyncQueue:
                 ON outbound_batches(status, next_attempt_epoch, created_at);
                 """
             )
+            existing_cols = {
+                row["name"]
+                for row in conn.execute("PRAGMA table_info(sync_cursors)").fetchall()
+            }
+            for col in ("last_poll_at_utc", "last_ack_at_utc", "last_backfill_done_at_utc"):
+                if col not in existing_cols:
+                    conn.execute(f"ALTER TABLE sync_cursors ADD COLUMN {col} TEXT;")
 
     def get_cursor(self, terminal_key: str) -> Optional[Dict[str, Any]]:
         with self._connect() as conn:
@@ -85,24 +95,32 @@ class PersistentSyncQueue:
         last_deal_cursor_utc: Optional[str] = None,
         last_order_cursor_utc: Optional[str] = None,
         last_snapshot_at_utc: Optional[str] = None,
-        last_error: Optional[str] = None,
+        last_poll_at_utc: Optional[str] = None,
+        last_ack_at_utc: Optional[str] = None,
+        last_backfill_done_at_utc: Optional[str] = None,
+        last_error: Optional[str] = "__KEEP__",
     ) -> None:
         existing = self.get_cursor(terminal_key) or {}
-        now_iso = datetime.now(timezone.utc).isoformat()
+        now_iso = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+        resolved_error = existing.get("last_error") if last_error == "__KEEP__" else last_error
         with self._connect() as conn:
             conn.execute(
                 """
                 INSERT INTO sync_cursors (
                     terminal_key, connection_id, paired_identity_key,
                     last_deal_cursor_utc, last_order_cursor_utc,
-                    last_snapshot_at_utc, last_error, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    last_snapshot_at_utc, last_poll_at_utc, last_ack_at_utc,
+                    last_backfill_done_at_utc, last_error, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(terminal_key) DO UPDATE SET
                     connection_id = excluded.connection_id,
                     paired_identity_key = excluded.paired_identity_key,
                     last_deal_cursor_utc = excluded.last_deal_cursor_utc,
                     last_order_cursor_utc = excluded.last_order_cursor_utc,
                     last_snapshot_at_utc = excluded.last_snapshot_at_utc,
+                    last_poll_at_utc = excluded.last_poll_at_utc,
+                    last_ack_at_utc = excluded.last_ack_at_utc,
+                    last_backfill_done_at_utc = excluded.last_backfill_done_at_utc,
                     last_error = excluded.last_error,
                     updated_at = excluded.updated_at
                 """,
@@ -113,7 +131,10 @@ class PersistentSyncQueue:
                     last_deal_cursor_utc if last_deal_cursor_utc is not None else existing.get("last_deal_cursor_utc"),
                     last_order_cursor_utc if last_order_cursor_utc is not None else existing.get("last_order_cursor_utc"),
                     last_snapshot_at_utc if last_snapshot_at_utc is not None else existing.get("last_snapshot_at_utc"),
-                    last_error,
+                    last_poll_at_utc if last_poll_at_utc is not None else existing.get("last_poll_at_utc"),
+                    last_ack_at_utc if last_ack_at_utc is not None else existing.get("last_ack_at_utc"),
+                    last_backfill_done_at_utc if last_backfill_done_at_utc is not None else existing.get("last_backfill_done_at_utc"),
+                    resolved_error,
                     now_iso,
                 ),
             )

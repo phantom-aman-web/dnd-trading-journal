@@ -2,7 +2,7 @@ import { NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { ok, toApiError } from "@/lib/api";
-import { getCached, setCached } from "@/lib/server-cache";
+import { getCached, setCached, getUserMt5CacheVersion } from "@/lib/server-cache";
 import { isSyntheticSampleTrade } from "@/lib/prop-firm-engine";
 import { normalizeTradeOutcome } from "@/lib/financial-engine";
 import { hasUnverifiedEconomics } from "@/lib/instrument-bridge";
@@ -95,7 +95,8 @@ export async function GET(req: NextRequest) {
   const year = yearStr ? parseInt(yearStr) : now.getFullYear();
   const month = monthStr ? parseInt(monthStr) : now.getMonth() + 1;
 
-  const cacheKey = `calendar:${user.id}:${year}:${month}:${accountId ?? "all"}:${instrumentId ?? "all"}:${strategyId ?? "all"}`;
+  const mt5Ver = await getUserMt5CacheVersion(db, user.id);
+  const cacheKey = `calendar:${user.id}:${mt5Ver}:${year}:${month}:${accountId ?? "all"}:${instrumentId ?? "all"}:${strategyId ?? "all"}`;
   const cached = getCached<any>(cacheKey);
   if (cached) return ok(cached);
 

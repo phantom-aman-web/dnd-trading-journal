@@ -27,6 +27,7 @@ import {
   type DealRecordForSegmentation,
 } from "./trade-reconstructor";
 import { evaluateMt5ConnectionCompleteness } from "./health";
+import { getUserMt5CacheVersion } from "@/lib/server-cache";
 import {
   confirmMt5AccountMapping,
   createMt5PairingCode,
@@ -1007,5 +1008,322 @@ describe("AlphaPips MT5 Read-Only Connector & Sync Engine", () => {
       update: {},
       create: { id: uidA, email: `${uidA}@example.com`, name: "Cleaned", passwordHash: "x" },
     });
+  }, 60000);
+
+  it("9. Enforces honest live sync freshness, queued backfill directives, quiet-poll timestamps, initial-deposit parity, and cache salting", async () => {
+    const uidSync = `test_mt5_sync_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    await db.user.create({
+      data: { id: uidSync, email: `${uidSync}@example.com`, name: "Sync Tester", passwordHash: "x" },
+    });
+
+    try {
+      const acct = await db.tradingAccount.create({
+        data: {
+          userId: uidSync,
+          name: "NEOM Live Test",
+          broker: "Neomaaa Ltd",
+          accountType: "prop_challenge",
+          startingBalanceCents: 1_000_000,
+          currentBalanceCents: 1_000_000,
+          currency: "USD",
+        },
+      });
+
+      const pairing = await createMt5PairingCode(uidSync, "Win11 Live QA");
+      const redeemed = await redeemMt5PairingCode({
+        pairingCode: pairing.pairingCode,
+        deviceName: "WIN11-QA",
+        machineId: `fp-${uidSync}`,
+        connectorVersion: "1.0.0",
+        schemaVersion: MT5_SCHEMA_VERSION,
+        requestedScopes: ["mt5:read_only", "mt5:sync"],
+        terminals: [
+          {
+            terminal: {
+              terminalPath: "C:\\Program Files\\Neomaaa MT5 Terminal\\terminal64.exe",
+              connected: true,
+            },
+            account: {
+              brokerCompany: "Neomaaa Ltd",
+              serverName: "Neomaaa-global",
+              accountLogin: "998803",
+              accountMode: "demo",
+              marginMode: "hedging",
+              currency: "USD",
+              leverage: 50,
+            },
+          },
+        ],
+      });
+      const connId = redeemed.connections[0].id;
+      await confirmMt5AccountMapping({
+        userId: uidSync,
+        connectionId: connId,
+        accountId: acct.id,
+      });
+
+      // Safety guard: simulator scenario MUST refuse running against a real paired Windows terminal
+      await expect(
+        runMt5SimulationScenario({
+          userId: uidSync,
+          action: "backfill_history",
+          connectionId: connId,
+        }),
+      ).rejects.toThrow(/real paired Windows terminal/i);
+
+      // Heartbeat before any batch upload must NOT claim up_to_date/connected; returns shouldAutoBackfill=true
+      const hbInitial = await handleMt5Heartbeat({
+        deviceId: redeemed.deviceId,
+        userId: uidSync,
+        payload: {
+          schemaVersion: MT5_SCHEMA_VERSION,
+          deviceStatus: "online",
+          queuedRecordsCount: 0,
+          retryingRecordsCount: 0,
+          terminals: [
+            {
+              connectionId: connId,
+              terminal: {
+                terminalPath: "C:\\Program Files\\Neomaaa MT5 Terminal\\terminal64.exe",
+                connected: true,
+              },
+              account: {
+                brokerCompany: "Neomaaa Ltd",
+                serverName: "Neomaaa-global",
+                accountLogin: "998803",
+                accountMode: "demo",
+                marginMode: "hedging",
+                currency: "USD",
+                leverage: 50,
+              },
+              terminalConnected: true,
+              terminalPollAtUtc: new Date().toISOString(),
+              queuedRecordsCount: 0,
+              retryingRecordsCount: 0,
+            },
+          ],
+        },
+      });
+      expect(hbInitial.terminals[0].shouldSync).toBe(true);
+      expect(hbInitial.terminals[0].connectionStatus).toBe("synchronizing");
+      expect(hbInitial.terminals[0].shouldAutoBackfill).toBe(true);
+
+      const ovBeforeUpload = await getMt5OverviewForUser(uidSync);
+      expect(ovBeforeUpload.connections[0].effectiveStatus).toBe("synchronizing");
+      expect(ovBeforeUpload.connections[0].completeness.scorePct).toBeLessThan(100);
+
+      // Queue a manual 30d backfill and verify heartbeat dispatches it in pendingBackfills
+      const bfJob = await db.mt5BackfillRun.create({
+        data: {
+          userId: uidSync,
+          connectionId: connId,
+          rangePreset: "30d",
+          fromDateUtc: new Date(Date.now() - 30 * 86_400_000),
+          toDateUtc: new Date(),
+          status: "queued",
+        },
+      });
+      const hbWithQueue = await handleMt5Heartbeat({
+        deviceId: redeemed.deviceId,
+        userId: uidSync,
+        payload: {
+          schemaVersion: MT5_SCHEMA_VERSION,
+          deviceStatus: "online",
+          queuedRecordsCount: 0,
+          retryingRecordsCount: 0,
+          terminals: [
+            {
+              connectionId: connId,
+              terminal: { terminalPath: "C:\\Program Files\\Neomaaa MT5 Terminal\\terminal64.exe", connected: true },
+              terminalConnected: true,
+              terminalPollAtUtc: new Date().toISOString(),
+              queuedRecordsCount: 0,
+              retryingRecordsCount: 0,
+            },
+          ],
+        },
+      });
+      expect(hbWithQueue.terminals[0].pendingBackfills.some((b) => b.id === bfJob.id)).toBe(true);
+
+      const verBefore = await getUserMt5CacheVersion(db, uidSync);
+
+      // Ingest initial backfill containing initial funding deposit ($10,000 == startingBalanceCents) + 1 closed trade (-$44.40)
+      const nowMs = Date.now();
+      const identityPayload = {
+        brokerCompany: "Neomaaa Ltd",
+        serverName: "Neomaaa-global",
+        accountLogin: "998803",
+        accountMode: "demo" as const,
+        marginMode: "hedging" as const,
+        currency: "USD",
+        leverage: 50,
+      };
+      const backfillBatch = Mt5IngestBatchSchema.parse({
+        schemaVersion: MT5_SCHEMA_VERSION,
+        batchId: `bf-batch-${uidSync}`,
+        requestId: `bf-req-${uidSync}`,
+        connectionId: connId,
+        accountIdentity: identityPayload,
+        sentAtUtc: new Date(nowMs).toISOString(),
+        terminalPollAtUtc: new Date(nowMs - 500).toISOString(),
+        backfillProgress: {
+          backfillRunId: bfJob.id,
+          rangePreset: "30d",
+          fromDateUtc: new Date(nowMs - 30 * 86_400_000).toISOString(),
+          toDateUtc: new Date(nowMs).toISOString(),
+          cursorAtUtc: new Date(nowMs).toISOString(),
+          status: "completed",
+          windowsTotal: 1,
+          windowsCompleted: 1,
+          recordsDiscovered: 3,
+        },
+        accountSnapshot: {
+          recordedAtUtc: new Date(nowMs).toISOString(),
+          balanceCents: 995_560,
+          equityCents: 995_560,
+          freeMarginCents: 995_560,
+          floatingPnlCents: 0,
+        },
+        symbolSpecs: [
+          {
+            brokerSymbol: "EURUSD",
+            contractSize: "100000",
+            digits: 5,
+            point: "0.00001",
+            tickSize: "0.00001",
+            tickValue: "1",
+          },
+        ],
+        deals: [
+          {
+            dealTicket: "900001",
+            symbol: "",
+            dealType: "balance",
+            entryKind: "non_trading",
+            executionTimeUtc: new Date(nowMs - 3600_000).toISOString(),
+            volume: "0",
+            price: "0",
+            commissionCents: 0,
+            swapCents: 0,
+            feeCents: 0,
+            profitCents: 1_000_000,
+            comment: "Initial deposit",
+          },
+          {
+            dealTicket: "900002",
+            positionId: "880001",
+            orderTicket: "770001",
+            symbol: "EURUSD",
+            dealType: "buy",
+            entryKind: "in",
+            executionTimeUtc: new Date(nowMs - 1800_000).toISOString(),
+            volume: "0.1",
+            price: "1.1",
+            brokerInitialStopLoss: "1.095",
+            commissionCents: -70,
+            swapCents: 0,
+            feeCents: 0,
+            profitCents: 0,
+          },
+          {
+            dealTicket: "900003",
+            positionId: "880001",
+            orderTicket: "770002",
+            symbol: "EURUSD",
+            dealType: "sell",
+            entryKind: "out",
+            executionTimeUtc: new Date(nowMs - 900_000).toISOString(),
+            volume: "0.1",
+            price: "1.09563",
+            commissionCents: 0,
+            swapCents: 0,
+            feeCents: 0,
+            profitCents: -4_370,
+          },
+        ],
+      });
+
+      const ingest1 = await ingestMt5Batch({
+        deviceId: redeemed.deviceId,
+        userId: uidSync,
+        batch: backfillBatch,
+        rawBodyText: "{}",
+      });
+      expect(ingest1.statusCode).toBe(200);
+
+      // Quiet incremental poll with empty deals/historicalOrders must still update freshness timestamps
+      const quietPollBatch = Mt5IngestBatchSchema.parse({
+        schemaVersion: MT5_SCHEMA_VERSION,
+        batchId: `quiet-batch-${uidSync}`,
+        requestId: `quiet-req-${uidSync}`,
+        connectionId: connId,
+        accountIdentity: identityPayload,
+        sentAtUtc: new Date(nowMs + 2000).toISOString(),
+        terminalPollAtUtc: new Date(nowMs + 1900).toISOString(),
+        accountSnapshot: {
+          recordedAtUtc: new Date(nowMs + 2000).toISOString(),
+          balanceCents: 995_560,
+          equityCents: 995_560,
+          freeMarginCents: 995_560,
+          floatingPnlCents: 0,
+        },
+        openPositions: [],
+        openPositionsAuthoritative: true,
+        pendingOrders: [],
+        pendingOrdersAuthoritative: true,
+        historicalOrders: [],
+        deals: [],
+      });
+      const ingest2 = await ingestMt5Batch({
+        deviceId: redeemed.deviceId,
+        userId: uidSync,
+        batch: quietPollBatch,
+        rawBodyText: "{}",
+      });
+      expect(ingest2.statusCode).toBe(200);
+
+      const verAfter = await getUserMt5CacheVersion(db, uidSync);
+      expect(verAfter).not.toBe(verBefore);
+
+      const overview = await getMt5OverviewForUser(uidSync);
+      const conn = overview.connections[0];
+      expect(conn.effectiveStatus).toBe("up_to_date");
+      expect(conn.freshness.lastHeartbeatAt).toBeTruthy();
+      expect(conn.freshness.lastTerminalPollAt).toBeTruthy();
+      expect(conn.freshness.lastAccountSyncAt).toBeTruthy();
+      expect(conn.freshness.lastPositionSyncAt).toBeTruthy();
+      expect(conn.freshness.lastPendingOrderSyncAt).toBeTruthy();
+      expect(conn.freshness.lastOrderHistorySyncAt).toBeTruthy();
+      expect(conn.freshness.lastDealSyncAt).toBeTruthy();
+      expect(conn.freshness.lastSuccessfulUploadAt).toBeTruthy();
+      expect(conn.freshness.lastPropReconcileAt).toBeTruthy();
+
+      // Opening initial deposit matching startingBalanceCents must NOT be double-counted
+      expect(conn.reconciliationSummary.openingDepositIncludedInStartingCents).toBe(1_000_000);
+      expect(conn.reconciliationSummary.nonTradingDepositsWithdrawalsCents).toBe(0);
+      expect(conn.reconciliationSummary.reconciliationDiffCents).toBe(0);
+
+      // Aged telemetry (>45s) must honestly drop effectiveStatus even if connectionStatus column says up_to_date
+      const agedEval = evaluateMt5ConnectionCompleteness({
+        connection: {
+          ...conn,
+          connectionStatus: "up_to_date",
+          lastHeartbeatAt: new Date(Date.now() - 120_000),
+          lastAccountSyncAt: new Date(Date.now() - 120_000),
+          lastSuccessfulUploadAt: new Date(Date.now() - 120_000),
+        },
+        device: { lastHeartbeatAt: new Date(Date.now() - 120_000) },
+        equitySnapshotCount: 1,
+        unmappedSpecsCount: 0,
+        totalSpecsCount: 1,
+        tradesMissingInitialRiskCount: 0,
+        totalSyncedTradesCount: 1,
+        openGapCount: 0,
+      });
+      expect(agedEval.effectiveStatus).toBe("connector_offline");
+      expect(agedEval.scorePct).toBeLessThan(100);
+    } finally {
+      await deleteUserAccountData(uidSync, { storageDeleter: async () => {}, webhookDeleter: async () => {} });
+    }
   }, 60000);
 });

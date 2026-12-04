@@ -622,6 +622,13 @@ export interface RulebookEvaluationResult {
     openPositionsCount: number;
     pendingOrdersCount: number;
     lastSyncAt: string | null;
+    lastHeartbeatAt?: string | null;
+    lastTerminalPollAt?: string | null;
+    lastAccountSyncAt?: string | null;
+    lastPositionSyncAt?: string | null;
+    lastDealSyncAt?: string | null;
+    lastPropReconcileAt?: string | null;
+    staleReasons?: string[];
     incompleteWindows: Array<{ fromUtc: string; toUtc: string; reason: string }>;
     missingCategories: string[];
   } | null;

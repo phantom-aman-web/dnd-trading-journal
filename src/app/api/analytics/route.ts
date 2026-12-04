@@ -2,7 +2,7 @@ import { NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { ok, toApiError } from "@/lib/api";
-import { getCached, setCached } from "@/lib/server-cache";
+import { getCached, setCached, getUserMt5CacheVersion } from "@/lib/server-cache";
 import { TradeMetricRow, computeAggregateMetrics, groupBy, safeParsePsychTags, normalizeTradeOutcome } from "@/lib/financial-engine";
 import { computeTimeInTradeAnalytics } from "@/lib/duration-analytics";
 import { computeChecklistAdherence, evaluateTradeAdherence, type TradeChecklistRecord } from "@/lib/checklist-adherence";
@@ -83,7 +83,8 @@ export async function GET(req: NextRequest) {
   const direction = url.searchParams.get("direction") || undefined;
   const session = url.searchParams.get("session") || undefined;
 
-  const cacheKey = `analytics:${user.id}:${dimension}:${accountId ?? "all"}:${fromStr ?? ""}:${toStr ?? ""}:${instrumentId ?? "all"}:${strategyId ?? "all"}:${direction ?? "all"}:${session ?? "all"}`;
+  const mt5Ver = await getUserMt5CacheVersion(db, user.id);
+  const cacheKey = `analytics:${user.id}:${mt5Ver}:${dimension}:${accountId ?? "all"}:${fromStr ?? ""}:${toStr ?? ""}:${instrumentId ?? "all"}:${strategyId ?? "all"}:${direction ?? "all"}:${session ?? "all"}`;
   const cached = getCached<any>(cacheKey);
   if (cached) return ok(cached);
 

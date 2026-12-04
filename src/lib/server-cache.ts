@@ -54,10 +54,33 @@ export function setCached<T>(key: string, data: T, ttlMs = 30_000): T {
  * Typically called on mutations (e.g. `invalidateUserCache(userId)`).
  */
 export function invalidateCache(prefix: string): void {
+  const cleanPrefix = prefix.endsWith("*") ? prefix.slice(0, -1) : prefix;
   for (const key of memoryStore.keys()) {
-    if (key.startsWith(prefix)) {
+    if (key.startsWith(cleanPrefix)) {
       memoryStore.delete(key);
     }
+  }
+}
+
+/**
+ * Returns the latest MT5 upload/update timestamp for a user so cached route
+ * keys automatically bust across serverless/multi-process deployments when an
+ * external MT5 connector ingests new batches on another instance.
+ */
+export async function getUserMt5CacheVersion(dbClient: any, userId: string): Promise<string> {
+  try {
+    const agg = await dbClient?.mt5TerminalConnection?.aggregate?.({
+      where: { userId, identityStatus: { not: "revoked" } },
+      _max: { updatedAt: true, lastSuccessfulUploadAt: true },
+    });
+    const ts = agg?._max?.lastSuccessfulUploadAt
+      ? new Date(agg._max.lastSuccessfulUploadAt).getTime()
+      : agg?._max?.updatedAt
+        ? new Date(agg._max.updatedAt).getTime()
+        : 0;
+    return Number.isFinite(ts) ? String(ts) : "0";
+  } catch {
+    return "0";
   }
 }
 

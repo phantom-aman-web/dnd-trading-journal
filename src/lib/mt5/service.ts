@@ -70,6 +70,37 @@ function parseJsonObj(raw: string | null | undefined): Record<string, any> {
   }
 }
 
+export interface Mt5SyncMeta {
+  lastTerminalPollAt?: string | null;
+  lastUploadAttemptAt?: string | null;
+  lastUploadError?: string | null;
+  lastPropReconcileAt?: string | null;
+}
+
+function readSyncMeta(ownershipPolicyJson: string | null | undefined): Mt5SyncMeta {
+  const obj = parseJsonObj(ownershipPolicyJson);
+  const raw = obj?._syncMeta;
+  return raw && typeof raw === "object" ? raw : {};
+}
+
+function mergeOwnershipWithSyncMeta(
+  ownershipPolicyJson: string | null | undefined,
+  patch: Partial<Mt5SyncMeta>,
+): string {
+  const obj = parseJsonObj(ownershipPolicyJson);
+  const prevMeta = obj?._syncMeta && typeof obj._syncMeta === "object" ? obj._syncMeta : {};
+  const nextMeta: Record<string, any> = { ...prevMeta };
+  for (const [k, v] of Object.entries(patch)) {
+    if (v !== undefined) {
+      nextMeta[k] = v;
+    }
+  }
+  return JSON.stringify({
+    ...obj,
+    _syncMeta: nextMeta,
+  });
+}
+
 async function emitMt5NotificationOnce(params: {
   userId: string;
   category?: "trading" | "journal" | "system";
@@ -436,7 +467,7 @@ export async function confirmMt5AccountMapping(params: {
       expectedIdentityKey: nextExpectedIdentityKey,
       identityStatus: "confirmed",
       detectedMismatchJson: null,
-      connectionStatus: conn.syncPaused ? "sync_paused" : "connected",
+      connectionStatus: conn.syncPaused ? "sync_paused" : conn.lastSuccessfulUploadAt ? "connected" : "synchronizing",
       syncEnabled: true,
       lastError: null,
       lastErrorCode: null,
@@ -456,6 +487,10 @@ export async function confirmMt5AccountMapping(params: {
   });
 
   invalidateCache(`accounts:${params.userId}`);
+  invalidateCache(`trades:${params.userId}`);
+  invalidateCache(`dashboard:${params.userId}`);
+  invalidateCache(`prop-challenges:${params.userId}`);
+  invalidateCache(`me:${params.userId}`);
   return updated;
 }
 
@@ -487,6 +522,14 @@ export async function handleMt5Heartbeat(params: {
     shouldSync: boolean;
     syncPaused: boolean;
     reason?: string;
+    lastBackfillAt: string | null;
+    shouldAutoBackfill: boolean;
+    pendingBackfills: Array<{
+      id: string;
+      rangePreset: string;
+      fromDateUtc: string | null;
+      toDateUtc: string | null;
+    }>;
     config: {
       positionPollSec: number;
       orderPollSec: number;
@@ -598,17 +641,33 @@ export async function handleMt5Heartbeat(params: {
           dedupHours: 1,
         });
       } else if (conn.identityStatus === "confirmed") {
+        const staleMs = Math.max(45_000, (conn.accountPollSec || 5) * 6_000);
+        const hasRecentUpload =
+          Boolean(conn.lastSuccessfulUploadAt) &&
+          now.getTime() - new Date(conn.lastSuccessfulUploadAt).getTime() <= staleMs;
+        const hasRetryFailure = (t.retryingRecordsCount ?? 0) > 0 || Boolean(payload.lastError);
         nextConnStatus = conn.syncPaused
           ? "sync_paused"
           : t.syncError
             ? "error"
-            : conn.lastDealSyncAt || conn.lastAccountSyncAt
-              ? "up_to_date"
-              : "connected";
+            : hasRetryFailure
+              ? "upload_failed"
+              : hasRecentUpload
+                ? "up_to_date"
+                : conn.lastSuccessfulUploadAt
+                  ? "data_stale"
+                  : "synchronizing";
       } else if (conn.identityStatus === "pending_mapping") {
         nextConnStatus = "pairing_required";
       }
     }
+
+    const updatedOwnershipJson = mergeOwnershipWithSyncMeta(conn.ownershipPolicyJson, {
+      ...(t.terminalPollAtUtc || t.terminalConnected
+        ? { lastTerminalPollAt: t.terminalPollAtUtc || now.toISOString() }
+        : {}),
+      ...(payload.lastError ? { lastUploadError: String(payload.lastError) } : {}),
+    });
 
     const updatedConn = await db.mt5TerminalConnection.update({
       where: { id: conn.id },
@@ -618,6 +677,7 @@ export async function handleMt5Heartbeat(params: {
         identityStatus: nextIdentityStatus,
         connectionStatus: nextConnStatus,
         detectedMismatchJson: mismatchJson,
+        ownershipPolicyJson: updatedOwnershipJson,
         lastHeartbeatAt: now,
         lastError: t.syncError ?? (nextConnStatus === "wrong_account" ? "Account identity switched in MT5 terminal." : null),
         queuedRecordsCount: t.queuedRecordsCount ?? conn.queuedRecordsCount,
@@ -634,6 +694,15 @@ export async function handleMt5Heartbeat(params: {
       nextConnStatus !== "wrong_account" &&
       nextConnStatus !== "auth_expired";
 
+    const queuedBackfills = shouldSync
+      ? await db.mt5BackfillRun.findMany({
+          where: { connectionId: updatedConn.id, status: "queued" },
+          orderBy: { startedAt: "asc" },
+          take: 5,
+          select: { id: true, rangePreset: true, fromDateUtc: true, toDateUtc: true },
+        })
+      : [];
+
     terminalDirectives.push({
       connectionId: updatedConn.id,
       accountId: updatedConn.accountId,
@@ -647,6 +716,14 @@ export async function handleMt5Heartbeat(params: {
           : !updatedConn.accountId
             ? "Terminal pending AlphaPips account mapping."
             : undefined,
+      lastBackfillAt: updatedConn.lastBackfillAt?.toISOString() ?? null,
+      shouldAutoBackfill: Boolean(shouldSync && !updatedConn.lastBackfillAt && queuedBackfills.length === 0),
+      pendingBackfills: queuedBackfills.map((b) => ({
+        id: b.id,
+        rangePreset: b.rangePreset,
+        fromDateUtc: b.fromDateUtc?.toISOString() ?? null,
+        toDateUtc: b.toDateUtc?.toISOString() ?? null,
+      })),
       config: {
         positionPollSec: updatedConn.positionPollSec,
         orderPollSec: updatedConn.orderPollSec,
@@ -831,6 +908,11 @@ export async function ingestMt5Batch(params: {
         investorMode: batch.accountIdentity.investorMode ?? conn.investorMode,
         lastHeartbeatAt: now,
         lastSuccessfulUploadAt: now,
+        ownershipPolicyJson: mergeOwnershipWithSyncMeta(conn.ownershipPolicyJson, {
+          lastTerminalPollAt: batch.terminalPollAtUtc || now.toISOString(),
+          lastUploadAttemptAt: now.toISOString(),
+          lastUploadError: null,
+        }),
         lastError: null,
         lastErrorCode: null,
         queuedRecordsCount: batch.cursors?.queuedRecordsCount ?? 0,
@@ -1122,13 +1204,15 @@ export async function ingestMt5Batch(params: {
         connUpdates.lastPendingOrderSyncAt = now;
         await processOrders(batch.pendingOrders, batch.pendingOrdersAuthoritative);
       }
-      if (batch.historicalOrders && batch.historicalOrders.length > 0) {
+      if (batch.historicalOrders !== undefined) {
         connUpdates.lastOrderHistorySyncAt = now;
-        await processOrders(batch.historicalOrders, false);
+        if (batch.historicalOrders.length > 0) {
+          await processOrders(batch.historicalOrders, false);
+        }
       }
 
       // 6. Deals ingestion with digest-based revision detection & classification
-      if (batch.deals && batch.deals.length > 0) {
+      if (batch.deals !== undefined) {
         connUpdates.lastDealSyncAt = now;
         let earliestDeal: Date | null = conn.earliestHistoryAt;
         let latestDeal: Date | null = conn.latestHistoryAt;
@@ -1400,16 +1484,34 @@ export async function ingestMt5Batch(params: {
   );
 
   // 9. Dependent recalculations AFTER durable commit
+  const syncMetaBefore = readSyncMeta(conn.ownershipPolicyJson);
   const propTrigger =
     snapshotPersisted ||
     reconstructionSummary.tradesCreated > 0 ||
     reconstructionSummary.tradesUpdated > 0 ||
-    touchedPositionIds.length > 0;
+    touchedPositionIds.length > 0 ||
+    !syncMetaBefore.lastPropReconcileAt;
 
   let propChallengesReconciled = 0;
+  let lastPropReconcileAt: string | null = syncMetaBefore.lastPropReconcileAt ?? null;
   if (propTrigger && conn.accountId) {
     const res = await reconcilePropChallengesForAccount(userId, conn.accountId).catch(() => []);
     propChallengesReconciled = res.length;
+    lastPropReconcileAt = new Date().toISOString();
+    const freshConn = await db.mt5TerminalConnection.findUnique({
+      where: { id: conn.id },
+      select: { ownershipPolicyJson: true },
+    });
+    if (freshConn) {
+      await db.mt5TerminalConnection.update({
+        where: { id: conn.id },
+        data: {
+          ownershipPolicyJson: mergeOwnershipWithSyncMeta(freshConn.ownershipPolicyJson, {
+            lastPropReconcileAt,
+          }),
+        },
+      });
+    }
     triggerChallengeRuleAlertsForAccount(userId, conn.accountId).catch(() => {});
   }
 
@@ -1457,6 +1559,8 @@ export async function ingestMt5Batch(params: {
   invalidateCache(`trades:${userId}`);
   invalidateCache(`accounts:${userId}`);
   invalidateCache(`prop-challenges:${userId}`);
+  invalidateCache(`calendar:${userId}`);
+  invalidateCache(`me:${userId}`);
   for (const tid of reconstructionSummary.touchedTradeIds) {
     invalidateCache(`trade:${userId}:${tid}`);
   }
@@ -1474,6 +1578,7 @@ export async function ingestMt5Batch(params: {
       unmappedSymbols,
       backfillRunId,
       propChallengesReconciled,
+      lastPropReconcileAt,
       ...reconstructionSummary,
       stagesCompleted: {
         received: true,
@@ -1598,7 +1703,7 @@ export async function getMt5OverviewForUser(userId: string) {
   // Enrich each connection with completeness + non-trading balance operations + ledger reconciliation diff
   const enrichedConnections = await Promise.all(
     connections.map(async (c) => {
-      const [acctTrades, nonTradingDeals] = await Promise.all([
+      const [acctTrades, nonTradingDeals, earliestTradingDeal] = await Promise.all([
         c.accountId
           ? db.trade.findMany({
               where: { userId, accountId: c.accountId, isArchived: false, isDraft: false },
@@ -1620,7 +1725,17 @@ export async function getMt5OverviewForUser(userId: string) {
             connectionId: c.id,
             classification: { in: ["deposit", "withdrawal", "credit", "fee_adjustment", "balance_correction"] },
           },
+          orderBy: { executionTimeUtc: "asc" },
           select: { classification: true, profitCents: true, executionTimeUtc: true },
+        }),
+        db.mt5ExecutionDeal.findFirst({
+          where: {
+            userId,
+            connectionId: c.id,
+            classification: { in: ["trade_entry", "trade_exit", "trade_reversal", "close_by"] },
+          },
+          orderBy: { executionTimeUtc: "asc" },
+          select: { executionTimeUtc: true },
         }),
       ]);
 
@@ -1635,6 +1750,7 @@ export async function getMt5OverviewForUser(userId: string) {
         (b) => b.connectionId === c.id && (b.status === "completed_with_gaps" || b.status === "interrupted" || b.status === "failed"),
       ).length;
 
+      const syncMeta = readSyncMeta(c.ownershipPolicyJson);
       const completeness = evaluateMt5ConnectionCompleteness({
         connection: c,
         device: c.device,
@@ -1650,11 +1766,23 @@ export async function getMt5OverviewForUser(userId: string) {
         .filter((t) => isRealizedChallengeTrade(t as any) && !hasUnverifiedEconomics(t))
         .reduce((s, t) => s + (t.netPnlCents || 0), 0);
 
-      const nonTradingDepositsWithdrawalsCents = nonTradingDeals
-        .filter((d) => d.classification === "deposit" || d.classification === "withdrawal")
-        .reduce((s, d) => s + d.profitCents, 0);
+      const depositWithdrawalDeals = nonTradingDeals.filter(
+        (d) => d.classification === "deposit" || d.classification === "withdrawal",
+      );
+      const rawDepositsWithdrawalsCents = depositWithdrawalDeals.reduce((s, d) => s + d.profitCents, 0);
 
       const startingBalanceCents = c.account?.startingBalanceCents ?? 0;
+      const firstDeposit = depositWithdrawalDeals.find((d) => d.classification === "deposit" && d.profitCents > 0);
+      const openingDepositAlreadyInStartingBalance =
+        startingBalanceCents > 0 &&
+        Boolean(firstDeposit) &&
+        firstDeposit!.profitCents === startingBalanceCents &&
+        (!earliestTradingDeal ||
+          firstDeposit!.executionTimeUtc.getTime() <= earliestTradingDeal.executionTimeUtc.getTime() + 60_000);
+      const nonTradingDepositsWithdrawalsCents = openingDepositAlreadyInStartingBalance
+        ? rawDepositsWithdrawalsCents - firstDeposit!.profitCents
+        : rawDepositsWithdrawalsCents;
+
       const derivedLedgerBalanceCents = startingBalanceCents + realizedLedgerPnlCents;
       const brokerBalanceCents = c.lastBalanceCents;
       const reconciliationDiffCents =
@@ -1666,11 +1794,30 @@ export async function getMt5OverviewForUser(userId: string) {
         ...c,
         effectiveStatus: completeness.effectiveStatus,
         completeness,
+        lastTerminalPollAt: syncMeta.lastTerminalPollAt ?? null,
+        lastUploadAttemptAt: syncMeta.lastUploadAttemptAt ?? null,
+        lastUploadError: syncMeta.lastUploadError ?? null,
+        lastPropReconcileAt: syncMeta.lastPropReconcileAt ?? null,
+        freshness: {
+          lastHeartbeatAt: c.lastHeartbeatAt ? new Date(c.lastHeartbeatAt).toISOString() : null,
+          lastTerminalPollAt: syncMeta.lastTerminalPollAt ?? null,
+          lastAccountSyncAt: c.lastAccountSyncAt ? new Date(c.lastAccountSyncAt).toISOString() : null,
+          lastPositionSyncAt: c.lastPositionSyncAt ? new Date(c.lastPositionSyncAt).toISOString() : null,
+          lastPendingOrderSyncAt: c.lastPendingOrderSyncAt ? new Date(c.lastPendingOrderSyncAt).toISOString() : null,
+          lastOrderHistorySyncAt: c.lastOrderHistorySyncAt ? new Date(c.lastOrderHistorySyncAt).toISOString() : null,
+          lastDealSyncAt: c.lastDealSyncAt ? new Date(c.lastDealSyncAt).toISOString() : null,
+          lastBackfillAt: c.lastBackfillAt ? new Date(c.lastBackfillAt).toISOString() : null,
+          lastSuccessfulUploadAt: c.lastSuccessfulUploadAt ? new Date(c.lastSuccessfulUploadAt).toISOString() : null,
+          lastPropReconcileAt: syncMeta.lastPropReconcileAt ?? null,
+          lastUploadAttemptAt: syncMeta.lastUploadAttemptAt ?? null,
+          lastUploadError: syncMeta.lastUploadError ?? null,
+        },
         reconciliationSummary: {
           startingBalanceCents,
           realizedLedgerPnlCents,
           derivedLedgerBalanceCents,
           nonTradingDepositsWithdrawalsCents,
+          openingDepositIncludedInStartingCents: openingDepositAlreadyInStartingBalance ? firstDeposit!.profitCents : 0,
           brokerBalanceCents,
           brokerEquityCents: c.lastEquityCents,
           brokerCreditCents: c.lastCreditCents,

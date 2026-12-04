@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Activity,
@@ -47,6 +47,8 @@ export function mt5StatusBadge(status: string): {
       return { label: "Wrong Account Paused", className: "bg-loss/15 text-loss border-loss/30" };
     case "auth_expired":
       return { label: "Auth Expired / Revoked", className: "bg-loss/15 text-loss border-loss/30" };
+    case "upload_failed":
+      return { label: "Upload Failed", className: "bg-loss/15 text-loss border-loss/30" };
     case "error":
       return { label: "Attention Required", className: "bg-loss/15 text-loss border-loss/30" };
     case "mt5_disconnected":
@@ -523,4 +525,94 @@ export function Mt5WorkspacePanel({
       </CardContent>
     </Card>
   );
+}
+
+/**
+ * Background watcher mounted in AppShell when a user is signed in.
+ * Polls `/api/mt5/overview` every 5s when MT5 devices/connections exist and
+ * automatically invalidates dependent account, trade, dashboard, analytics,
+ * calendar, floating widget, and Prop Challenge queries whenever broker
+ * timestamps, balances, open positions, orders, or backfills advance.
+ */
+export function Mt5LiveSyncWatcher() {
+  const qc = useQueryClient();
+  const prevSigRef = useRef<string | null>(null);
+
+  const { data } = useQuery({
+    queryKey: ["mt5-overview"],
+    queryFn: fetchMt5Overview,
+    refetchInterval: (q) => {
+      const d = q.state.data as any;
+      const hasAny =
+        (Array.isArray(d?.devices) && d.devices.length > 0) ||
+        (Array.isArray(d?.connections) && d.connections.length > 0);
+      return hasAny ? 5000 : false;
+    },
+    refetchIntervalInBackground: false,
+    refetchOnWindowFocus: true,
+    staleTime: 0,
+  });
+
+  useEffect(() => {
+    if (!data) return;
+    const conns = Array.isArray(data.connections) ? data.connections : [];
+    const backfills = Array.isArray(data.backfillRuns) ? data.backfillRuns : [];
+    const sig = JSON.stringify({
+      c: conns.map((c: any) => [
+        c.id,
+        c.effectiveStatus,
+        c.connectionStatus,
+        c.identityStatus,
+        c.accountId,
+        c.lastBalanceCents,
+        c.lastEquityCents,
+        c.lastFloatingPnlCents,
+        c.lastSuccessfulUploadAt,
+        c.lastPositionSyncAt,
+        c.lastPendingOrderSyncAt,
+        c.lastDealSyncAt,
+        c.lastPropReconcileAt,
+        c.lastAccountSyncAt,
+        c.lastUploadError,
+      ]),
+      pos: Array.isArray(data.openPositions) ? data.openPositions.length : 0,
+      ord: Array.isArray(data.pendingOrders) ? data.pendingOrders.length : 0,
+      bf: backfills.map((b: any) => [b.id, b.status, b.tradesReconstructed]),
+    });
+
+    if (prevSigRef.current === null) {
+      prevSigRef.current = sig;
+      return;
+    }
+    if (prevSigRef.current !== sig) {
+      prevSigRef.current = sig;
+      const keys = [
+        ["accounts"],
+        ["trading-accounts"],
+        ["trades"],
+        ["trades-log"],
+        ["trade"],
+        ["dashboard"],
+        ["dashboard-recent-trades"],
+        ["dashboard-today-loss"],
+        ["analytics"],
+        ["analytics-behavioral-dashboard"],
+        ["calendar"],
+        ["day-detail-trades"],
+        ["prop-challenges"],
+        ["prop-challenge"],
+        ["prop-challenge-reconcile-preview"],
+        ["prop-challenges-daily-limit"],
+        ["accounts-daily-limit"],
+        ["prop-challenges-monitor"],
+        ["accounts-monitor"],
+        ["drawdown-monitor-fallback"],
+      ];
+      for (const queryKey of keys) {
+        qc.invalidateQueries({ queryKey, refetchType: "all" });
+      }
+    }
+  }, [data, qc]);
+
+  return null;
 }

@@ -6,35 +6,71 @@ Includes Windows per-user Run-key autostart management (zero Admin privileges ne
 
 from __future__ import annotations
 
+import logging
 import subprocess
 import sys
-import time
+from datetime import datetime, timezone
 from pathlib import Path
-from typing import Dict, List
+from typing import Dict, List, Optional
+
+logger = logging.getLogger("alphapips_mt5.manager")
+
+
+def _worker_base_command(python_exe: Optional[str] = None) -> List[str]:
+    """
+    Resolves the right executable to run worker subcommands cleanly in BOTH:
+    - PyInstaller frozen --onedir bundles (uses sibling `alphapips-mt5-cli.exe` when running from GUI exe)
+    - Standard Python source environments (`python -m alphapips_mt5.cli`)
+    """
+    if getattr(sys, "frozen", False):
+        exe_path = Path(sys.executable)
+        cli_candidate = exe_path.parent / ("alphapips-mt5-cli.exe" if sys.platform == "win32" else "alphapips-mt5-cli")
+        if cli_candidate.exists():
+            return [str(cli_candidate)]
+        return [str(exe_path)]
+    return [python_exe or sys.executable, "-m", "alphapips_mt5.cli"]
 
 
 class SupervisedTerminalProcess:
-    def __init__(self, terminal_path: str, cmd: List[str]) -> None:
+    def __init__(self, terminal_path: str, cmd: List[str], headless: bool = True) -> None:
         self.terminal_path = terminal_path
         self.cmd = cmd
+        self.headless = headless
         self.proc: subprocess.Popen | None = None
         self.restarts = 0
+        self.last_started_utc: Optional[str] = None
+        self.last_exit_code: Optional[int] = None
 
     def start(self) -> None:
         if self.proc is None or self.proc.poll() is not None:
-            self.proc = subprocess.Popen(self.cmd)
+            kwargs: dict = {}
+            if self.headless and sys.platform == "win32":
+                kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+                kwargs["stdin"] = subprocess.DEVNULL
+            self.proc = subprocess.Popen(self.cmd, **kwargs)
+            self.last_started_utc = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+            logger.info("Started supervised MT5 worker pid=%s for terminal=%s", self.proc.pid, self.terminal_path)
 
     def stop(self) -> None:
-        if self.proc is not None and self.proc.poll() is None:
-            self.proc.terminate()
-            try:
-                self.proc.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                self.proc.kill()
+        if self.proc is not None:
+            if self.proc.poll() is None:
+                self.proc.terminate()
+                try:
+                    self.proc.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    self.proc.kill()
+                logger.info("Stopped supervised MT5 worker for terminal=%s", self.terminal_path)
+            self.last_exit_code = self.proc.poll()
         self.proc = None
 
     def is_running(self) -> bool:
-        return self.proc is not None and self.proc.poll() is None
+        if self.proc is None:
+            return False
+        code = self.proc.poll()
+        if code is not None:
+            self.last_exit_code = code
+            return False
+        return True
 
 
 class ConnectorSupervisor:
@@ -42,20 +78,32 @@ class ConnectorSupervisor:
         self.python_exe = python_exe or sys.executable
         self.workers: Dict[str, SupervisedTerminalProcess] = {}
 
-    def register_terminal(self, terminal_path: str, data_dir: Path, backend_url: str) -> None:
-        cmd = [
-            self.python_exe,
-            "-m",
-            "alphapips_mt5.cli",
+    def register_terminal(
+        self,
+        terminal_path: str,
+        data_dir: Path,
+        backend_url: str,
+        *,
+        backfill_days: Optional[int] = None,
+        connection_id: Optional[str] = None,
+        simulate: bool = False,
+    ) -> None:
+        cmd = _worker_base_command(self.python_exe) + [
+            "--data-dir",
+            str(data_dir),
             "worker",
             "--backend-url",
             backend_url,
             "--terminal-path",
             terminal_path,
-            "--data-dir",
-            str(data_dir),
         ]
-        self.workers[terminal_path] = SupervisedTerminalProcess(terminal_path, cmd)
+        if backfill_days is not None and backfill_days > 0:
+            cmd.extend(["--backfill-days", str(int(backfill_days))])
+        if connection_id:
+            cmd.extend(["--connection-id", connection_id])
+        if simulate:
+            cmd.append("--simulate")
+        self.workers[terminal_path] = SupervisedTerminalProcess(terminal_path, cmd, headless=True)
 
     def start_all(self) -> None:
         for w in self.workers.values():
@@ -65,11 +113,28 @@ class ConnectorSupervisor:
         for w in self.workers.values():
             if not w.is_running():
                 w.restarts += 1
+                logger.warning("Restarting exited MT5 worker (%s, restart #%s)", w.terminal_path, w.restarts)
                 w.start()
 
     def stop_all(self) -> None:
         for w in self.workers.values():
             w.stop()
+
+    def statuses(self) -> List[Dict[str, object]]:
+        out: List[Dict[str, object]] = []
+        for path, w in self.workers.items():
+            running = w.is_running()
+            out.append(
+                {
+                    "terminalPath": path,
+                    "running": running,
+                    "pid": w.proc.pid if running and w.proc else None,
+                    "restarts": w.restarts,
+                    "lastStartedUtc": w.last_started_utc,
+                    "lastExitCode": w.last_exit_code,
+                }
+            )
+        return out
 
 
 OptionalString = str | None

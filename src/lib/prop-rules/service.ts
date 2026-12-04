@@ -588,18 +588,45 @@ export async function evaluateAndSyncChallengeRulebook(
         openGapCount: incompleteWindows.length,
       });
 
+      const ownershipObj = safeParseJson<Record<string, any>>(mt5Conn.ownershipPolicyJson, {});
+      const syncMeta =
+        ownershipObj && typeof ownershipObj._syncMeta === "object" && ownershipObj._syncMeta
+          ? ownershipObj._syncMeta
+          : {};
+      const freshComp = evaluateMt5ConnectionCompleteness({
+        connection: mt5Conn,
+        device: mt5Conn.device,
+        equitySnapshotCount: equitySnapshots.length,
+        unmappedSpecsCount: unmappedSpecs,
+        totalSpecsCount: mt5Specs.length,
+        tradesMissingInitialRiskCount: missingRisk,
+        totalSyncedTradesCount: allAccountTrades.length,
+        openGapCount: incompleteWindows.length,
+      });
+
       mt5Telemetry = {
-        connected: comp.effectiveStatus === "up_to_date" || comp.effectiveStatus === "connected" || comp.effectiveStatus === "synchronizing",
+        connected:
+          freshComp.effectiveStatus === "up_to_date" ||
+          freshComp.effectiveStatus === "connected" ||
+          freshComp.effectiveStatus === "synchronizing" ||
+          freshComp.effectiveStatus === "backfill_in_progress",
         connectionId: mt5Conn.id,
-        effectiveStatus: comp.effectiveStatus,
+        effectiveStatus: freshComp.effectiveStatus,
         accountLogin: mt5Conn.accountLogin,
         brokerCompany: mt5Conn.brokerCompany,
-        completenessPct: comp.scorePct,
+        completenessPct: freshComp.scorePct,
         openPositionsCount: mt5OpenPos.length,
         pendingOrdersCount: mt5PendingCount,
         lastSyncAt: mt5Conn.lastSuccessfulUploadAt ? new Date(mt5Conn.lastSuccessfulUploadAt).toISOString() : null,
+        lastHeartbeatAt: mt5Conn.lastHeartbeatAt ? new Date(mt5Conn.lastHeartbeatAt).toISOString() : null,
+        lastTerminalPollAt: syncMeta.lastTerminalPollAt ?? null,
+        lastAccountSyncAt: mt5Conn.lastAccountSyncAt ? new Date(mt5Conn.lastAccountSyncAt).toISOString() : null,
+        lastPositionSyncAt: mt5Conn.lastPositionSyncAt ? new Date(mt5Conn.lastPositionSyncAt).toISOString() : null,
+        lastDealSyncAt: mt5Conn.lastDealSyncAt ? new Date(mt5Conn.lastDealSyncAt).toISOString() : null,
+        lastPropReconcileAt: syncMeta.lastPropReconcileAt ?? new Date().toISOString(),
+        staleReasons: freshComp.staleReasons,
         incompleteWindows,
-        missingCategories: comp.breakdown.filter((b) => b.status !== "complete").map((b) => b.label),
+        missingCategories: freshComp.breakdown.filter((b) => b.status !== "complete").map((b) => b.label),
       };
     }
   }

@@ -73,7 +73,7 @@
  [],
  False,
  False,
- 1796393531,
+ 1796407868,
  [('run.exe',
    'C:\\Users\\hp\\Downloads\\DnD_COMPLETE_LATEST_20260915\\connectors\\alphapips-mt5\\.venv\\Lib\\site-packages\\PyInstaller\\bootloader\\Windows-64bit-intel\\run.exe',
    'EXECUTABLE')],

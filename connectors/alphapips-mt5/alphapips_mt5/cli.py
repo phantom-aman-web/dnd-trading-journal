@@ -18,11 +18,14 @@ from typing import List, Optional
 
 from . import SCHEMA_VERSION, __version__
 from .discovery import discover_mt5_terminals
+from .manager import ConnectorSupervisor, set_windows_autostart
 from .mt5_adapter import RealMetaTrader5Adapter, SimulatedMt5Adapter
 from .queue_store import PersistentSyncQueue
 from .security import CredentialVault, RedactingFilter, validate_backend_url
 from .sync_client import AlphaPipsApiClient
 from .worker import TerminalSyncWorker
+
+logger = logging.getLogger("alphapips_mt5.cli")
 
 
 def default_data_dir() -> Path:
@@ -37,18 +40,20 @@ def configure_logging(data_dir: Path) -> None:
     log_dir.mkdir(parents=True, exist_ok=True)
     root = logging.getLogger("alphapips_mt5")
     root.setLevel(logging.INFO)
+    if root.handlers:
+        return
     redactor = RedactingFilter()
 
     fh = logging.FileHandler(log_dir / "connector.log", encoding="utf-8")
     fh.setFormatter(logging.Formatter("%(asctime)s [%(levelname)s] %(name)s: %(message)s"))
     fh.addFilter(redactor)
-
-    sh = logging.StreamHandler(sys.stdout)
-    sh.setFormatter(logging.Formatter("%(asctime)s [%(levelname)s] %(message)s"))
-    sh.addFilter(redactor)
-
     root.addHandler(fh)
-    root.addHandler(sh)
+
+    if sys.stdout is not None:
+        sh = logging.StreamHandler(sys.stdout)
+        sh.setFormatter(logging.Formatter("%(asctime)s [%(levelname)s] %(message)s"))
+        sh.addFilter(redactor)
+        root.addHandler(sh)
 
 
 def _safe_print(text: str) -> None:
@@ -199,6 +204,12 @@ def cmd_pair(args: argparse.Namespace) -> None:
             "connections": res.get("connections", []),
         }
     )
+    logger.info(
+        "Paired workstation deviceId=%s backend=%s terminals=%s",
+        res["deviceId"],
+        backend_url,
+        len(res.get("connections", [])),
+    )
     _safe_print(
         json.dumps(
             {
@@ -213,6 +224,63 @@ def cmd_pair(args: argparse.Namespace) -> None:
     )
 
 
+def resolve_terminal_targets(
+    creds: dict,
+    manual_paths: Optional[List[str]] = None,
+) -> List[dict]:
+    """Combines vault-paired connections and discovered MT5 paths without duplicates."""
+    targets: List[dict] = []
+    seen: set[str] = set()
+    vault_conns = creds.get("connections") or []
+    conn_by_key: dict[str, dict] = {}
+    for vc in vault_conns:
+        tp = str(vc.get("terminalPath") or "").strip()
+        if tp:
+            conn_by_key[tp.replace("\\", "/").lower()] = vc
+
+    discovered = discover_mt5_terminals(manual_paths=manual_paths or [])
+    for vc in vault_conns:
+        tp = str(vc.get("terminalPath") or "").strip()
+        if not tp:
+            continue
+        key = tp.replace("\\", "/").lower()
+        if key in seen:
+            continue
+        if Path(tp).exists():
+            seen.add(key)
+            targets.append(
+                {
+                    "terminalPath": tp,
+                    "connectionId": vc.get("id"),
+                    "brokerCompany": vc.get("brokerCompany"),
+                }
+            )
+
+    for t in discovered:
+        key = t.terminal_path.strip().replace("\\", "/").lower()
+        if key in seen or not t.exists:
+            continue
+        seen.add(key)
+        vc = conn_by_key.get(key)
+        targets.append(
+            {
+                "terminalPath": t.terminal_path,
+                "connectionId": vc.get("id") if vc else None,
+                "brokerCompany": (vc.get("brokerCompany") if vc else None) or t.label,
+            }
+        )
+    return targets
+
+
+def _match_vault_connection_id(creds: dict, terminal_path: str) -> Optional[str]:
+    norm_target = terminal_path.strip().replace("\\", "/").lower()
+    for vc in creds.get("connections") or []:
+        tp = str(vc.get("terminalPath") or "").strip().replace("\\", "/").lower()
+        if tp == norm_target:
+            return vc.get("id")
+    return None
+
+
 def cmd_worker(args: argparse.Namespace) -> None:
     data_dir = Path(args.data_dir)
     configure_logging(data_dir)
@@ -225,6 +293,7 @@ def cmd_worker(args: argparse.Namespace) -> None:
     client = AlphaPipsApiClient(backend_url)
     queue = PersistentSyncQueue(data_dir / "sync_queue.sqlite3")
     adapter = SimulatedMt5Adapter() if args.simulate else RealMetaTrader5Adapter()
+    init_conn_id = getattr(args, "connection_id", None) or _match_vault_connection_id(creds, args.terminal_path)
 
     worker = TerminalSyncWorker(
         adapter=adapter,
@@ -234,43 +303,112 @@ def cmd_worker(args: argparse.Namespace) -> None:
         device_token=creds["deviceToken"],
         signing_secret=creds["signingSecret"],
         terminal_path=args.terminal_path,
+        connection_id=init_conn_id,
     )
 
-    if not worker.initialize_terminal():
+    logger.info("Worker starting for terminal=%s connection=%s", args.terminal_path, init_conn_id)
+    initialized = worker.initialize_terminal()
+    if not initialized and args.once:
         raise RuntimeError("Failed to initialize MetaTrader 5 terminal.")
 
-    try:
-        if args.backfill_days:
-            now_dt = datetime.now(timezone.utc)
-            worker.send_heartbeat()
-            worker.run_backfill_windowed(now_dt - timedelta(days=int(args.backfill_days)), now_dt)
+    pending_cli_backfill_days = int(args.backfill_days) if args.backfill_days else None
 
+    try:
         if args.once:
+            if pending_cli_backfill_days:
+                worker.send_heartbeat()
+                if worker.should_sync_from_server:
+                    now_dt = datetime.now(timezone.utc)
+                    worker.run_backfill_windowed(now_dt - timedelta(days=pending_cli_backfill_days), now_dt + timedelta(hours=12))
             res = worker.poll_once(force_all=True)
             _safe_print(json.dumps(res, indent=2))
             return
 
         while True:
-            worker.poll_once()
+            try:
+                if not initialized:
+                    initialized = worker.initialize_terminal()
+                    if not initialized:
+                        try:
+                            worker.send_heartbeat()
+                        except Exception as hb_exc:
+                            logger.warning("Disconnected heartbeat attempt failed: %s", hb_exc)
+                        time.sleep(5.0)
+                        continue
+
+                if pending_cli_backfill_days:
+                    worker.send_heartbeat()
+                    if worker.should_sync_from_server:
+                        now_dt = datetime.now(timezone.utc)
+                        worker.run_backfill_windowed(
+                            now_dt - timedelta(days=pending_cli_backfill_days),
+                            now_dt + timedelta(hours=12),
+                        )
+                        pending_cli_backfill_days = None
+
+                worker.poll_once()
+            except KeyboardInterrupt:
+                raise
+            except Exception as exc:
+                logger.exception("Worker loop error for terminal=%s: %s", args.terminal_path, exc)
+                time.sleep(3.0)
             time.sleep(1.0)
     except KeyboardInterrupt:
-        pass
+        logger.info("Worker interrupted cleanly for terminal=%s", args.terminal_path)
     finally:
-        worker.shutdown_terminal()
+        if initialized:
+            worker.shutdown_terminal()
+
+
+def cmd_sync_all(args: argparse.Namespace) -> None:
+    data_dir = Path(args.data_dir)
+    configure_logging(data_dir)
+    vault = CredentialVault(data_dir / "credentials.vault.json")
+    creds = vault.load()
+    if not creds:
+        raise RuntimeError("No connector credentials found. Pair with AlphaPips first.")
+
+    backend_url = args.backend_url or creds["backendUrl"]
+    targets = resolve_terminal_targets(creds, manual_paths=args.terminal_path or [])
+    if not targets:
+        raise RuntimeError("No installed MetaTrader 5 terminals found on disk.")
+
+    sup = ConnectorSupervisor()
+    for t in targets:
+        sup.register_terminal(
+            t["terminalPath"],
+            data_dir,
+            backend_url,
+            backfill_days=args.backfill_days,
+            connection_id=t.get("connectionId"),
+            simulate=bool(args.simulate),
+        )
+    sup.start_all()
+    logger.info("Supervised sync running for %s terminal(s)", len(targets))
+    try:
+        while True:
+            sup.ensure_healthy()
+            time.sleep(3.0)
+    except KeyboardInterrupt:
+        logger.info("Supervisor interrupted cleanly.")
+    finally:
+        sup.stop_all()
 
 
 def launch_desktop_status_ui(data_dir: Path, ui_smoke_ms: Optional[int] = None) -> None:
-    """Built-in Tkinter Windows desktop status, read-only MT5 check & pairing UI."""
+    """Built-in Tkinter Windows desktop status, automatic worker supervisor, read-only MT5 check & pairing UI."""
     import tkinter as tk
     from tkinter import messagebox, simpledialog
 
     configure_logging(data_dir)
     vault = CredentialVault(data_dir / "credentials.vault.json")
     queue = PersistentSyncQueue(data_dir / "sync_queue.sqlite3")
+    sup = ConnectorSupervisor()
+    sync_enabled_ui = {"active": False}
 
     root = tk.Tk()
     root.title(f"AlphaPips MT5 Read-Only Connector v{__version__}")
-    root.geometry("620x470")
+    root.geometry("680x560")
 
     header = tk.Label(
         root,
@@ -292,7 +430,7 @@ def launch_desktop_status_ui(data_dir: Path, ui_smoke_ms: Optional[int] = None) 
     status_lbl = tk.Label(root, textvariable=status_var, justify="left", anchor="nw", padx=16, pady=10, font=("Consolas", 9))
     status_lbl.pack(fill="both", expand=True)
 
-    probe_var = tk.StringVar(value="Live Check: Not run yet. Click 'Check Live MT5 (Read-Only)' to inspect existing session.")
+    probe_var = tk.StringVar(value="Live Check: Idle. Continuous sync starts automatically once paired.")
     probe_lbl = tk.Label(root, textvariable=probe_var, justify="left", anchor="w", padx=16, pady=4, fg="#1d4ed8", font=("Segoe UI", 9))
     probe_lbl.pack(fill="x")
 
@@ -302,6 +440,56 @@ def launch_desktop_status_ui(data_dir: Path, ui_smoke_ms: Optional[int] = None) 
         except Exception as exc:
             return None, f"Credential vault error: {exc}"
 
+    def start_sync_workers(force_restart: bool = False) -> None:
+        if ui_smoke_ms is not None:
+            return
+        creds, vault_err = safe_load_vault()
+        if vault_err or not creds:
+            sync_enabled_ui["active"] = False
+            sup.stop_all()
+            return
+        if force_restart:
+            sup.stop_all()
+            sup.workers.clear()
+        backend_url = creds.get("backendUrl")
+        if not backend_url:
+            return
+        targets = resolve_terminal_targets(creds)
+        if not targets:
+            probe_var.set("Sync Waiting: No installed MT5 terminal found on disk.")
+            return
+        for t in targets:
+            tp = t["terminalPath"]
+            if tp not in sup.workers:
+                sup.register_terminal(
+                    tp,
+                    data_dir,
+                    backend_url,
+                    connection_id=t.get("connectionId"),
+                )
+        sup.start_all()
+        sync_enabled_ui["active"] = True
+        probe_var.set(f"Continuous Sync Active: Supervising {len(sup.workers)} MT5 terminal worker(s).")
+        logger.info("Desktop UI activated continuous sync for %s terminal(s)", len(sup.workers))
+
+    def stop_sync_workers() -> None:
+        sync_enabled_ui["active"] = False
+        sup.stop_all()
+        probe_var.set("Continuous Sync Paused locally. Click 'Start / Resume Sync' to resume.")
+
+    def toggle_autostart_action() -> None:
+        enabled = bool(autostart_var.get())
+        if getattr(sys, "frozen", False):
+            cmd_line = f'"{sys.executable}"'
+        else:
+            bat_path = Path(__file__).resolve().parent.parent / "launch_connector.bat"
+            cmd_line = f'"{bat_path}"' if bat_path.exists() else f'"{sys.executable}" -m alphapips_mt5.cli ui'
+        ok = set_windows_autostart(enabled, cmd_line)
+        if ok:
+            probe_var.set("Windows Login Auto-Start Enabled." if enabled else "Windows Login Auto-Start Disabled.")
+        else:
+            probe_var.set("Auto-Start toggle supported on Windows only.")
+
     def refresh_status() -> None:
         creds, vault_err = safe_load_vault()
         try:
@@ -310,6 +498,17 @@ def launch_desktop_status_ui(data_dir: Path, ui_smoke_ms: Optional[int] = None) 
             stats = {"queued": 0, "retrying": 0, "corrupt": 0}
             vault_err = f"{vault_err or ''} SQLite queue error: {exc}".strip()
 
+        if sync_enabled_ui["active"] and ui_smoke_ms is None:
+            sup.ensure_healthy()
+
+        worker_rows = sup.statuses()
+        running_count = sum(1 for w in worker_rows if w["running"])
+        worker_summary = (
+            f"Running ({running_count}/{len(worker_rows)} active)"
+            if sync_enabled_ui["active"]
+            else ("Not paired yet" if not creds else ("Smoke test mode" if ui_smoke_ms is not None else "Stopped"))
+        )
+
         terms = discover_mt5_terminals()
         runtime_mode = "Frozen Windows Executable (--onedir)" if getattr(sys, "frozen", False) else "Python Source Runtime"
         lines = [
@@ -317,6 +516,7 @@ def launch_desktop_status_ui(data_dir: Path, ui_smoke_ms: Optional[int] = None) 
             f"Data Directory : {data_dir}",
             f"Pairing Status : {'Paired (' + creds.get('deviceId', '') + ')' if creds else 'Not paired yet'}",
             f"AlphaPips URL  : {creds.get('backendUrl') if creds else '—'}",
+            f"Sync Workers   : {worker_summary}",
             f"DPAPI Protection: {'Active (Windows CryptProtectData)' if sys.platform == 'win32' else 'Test fallback'}",
             f"Outbound Queue : {stats['queued']} pending | {stats['retrying']} retrying | {stats.get('corrupt', 0)} corrupt",
             f"MT5 Terminals  : {len(terms)} detected",
@@ -324,9 +524,11 @@ def launch_desktop_status_ui(data_dir: Path, ui_smoke_ms: Optional[int] = None) 
         if vault_err:
             lines.append(f"ERROR STATE    : {vault_err}")
         for t in terms[:4]:
-            cur = queue.get_cursor(t.terminal_path.strip().replace('\\', '/').lower()) or {}
+            cur = queue.get_cursor(t.terminal_path.strip().replace("\\", "/").lower()) or {}
+            ack_hint = f" | Ack: {str(cur.get('last_ack_at_utc') or '')[:19]}" if cur.get("last_ack_at_utc") else ""
+            poll_hint = f" | Poll: {str(cur.get('last_poll_at_utc') or '')[:19]}" if cur.get("last_poll_at_utc") else ""
             err_hint = f" | Last Err: {cur['last_error']}" if cur.get("last_error") else ""
-            lines.append(f"  - [{t.discovery_source}] {t.terminal_path}{err_hint}")
+            lines.append(f"  - [{t.discovery_source}] {t.terminal_path}{poll_hint}{ack_hint}{err_hint}")
         status_var.set("\n".join(lines))
         root._refresh_after_id = root.after(3000, refresh_status)  # type: ignore[attr-defined]
 
@@ -365,8 +567,13 @@ def launch_desktop_status_ui(data_dir: Path, ui_smoke_ms: Optional[int] = None) 
                 simulate=False,
             )
             cmd_pair(ns)
+            start_sync_workers(force_restart=True)
             refresh_status()
-            messagebox.showinfo("Paired", "Terminal paired in strictly read-only mode (sealed with Windows DPAPI)!")
+            messagebox.showinfo(
+                "Paired & Syncing",
+                "Terminal paired in strictly read-only mode (sealed with Windows DPAPI).\n\n"
+                "Continuous synchronization worker started! Now confirm account mapping in AlphaPips Settings -> MetaTrader 5.",
+            )
         except Exception as exc:
             probe_var.set(f"Pairing Error: {exc}")
             messagebox.showerror("Pairing Failed", str(exc))
@@ -378,18 +585,41 @@ def launch_desktop_status_ui(data_dir: Path, ui_smoke_ms: Optional[int] = None) 
                 root.after_cancel(after_id)
             except Exception:
                 pass
+        sup.stop_all()
         root.quit()
         root.destroy()
 
     root.protocol("WM_DELETE_WINDOW", shutdown_clean)
 
-    btn_frame = tk.Frame(root, pady=10)
+    btn_frame = tk.Frame(root, pady=8)
     btn_frame.pack()
-    tk.Button(btn_frame, text="Check Live MT5 (Read-Only)", command=check_live_action, width=22).pack(side="left", padx=4)
-    tk.Button(btn_frame, text="Pair Terminal", command=pair_action, width=14).pack(side="left", padx=4)
-    tk.Button(btn_frame, text="Refresh", command=refresh_status, width=10).pack(side="left", padx=4)
-    tk.Button(btn_frame, text="Shut Down", command=shutdown_clean, width=11).pack(side="left", padx=4)
+    tk.Button(btn_frame, text="Check Live MT5 (Read-Only)", command=check_live_action, width=22).pack(side="left", padx=3)
+    tk.Button(btn_frame, text="Pair Terminal", command=pair_action, width=13).pack(side="left", padx=3)
+    tk.Button(btn_frame, text="Start / Restart Sync", command=lambda: start_sync_workers(force_restart=True), width=17).pack(side="left", padx=3)
+    tk.Button(btn_frame, text="Pause Sync", command=stop_sync_workers, width=10).pack(side="left", padx=3)
+    tk.Button(btn_frame, text="Shut Down", command=shutdown_clean, width=10).pack(side="left", padx=3)
 
+    autostart_var = tk.BooleanVar(value=False)
+    if sys.platform == "win32":
+        try:
+            import winreg  # type: ignore
+
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Run", 0, winreg.KEY_READ) as k:
+                val, _ = winreg.QueryValueEx(k, "AlphaPipsMT5Connector")
+                if val:
+                    autostart_var.set(True)
+        except OSError:
+            pass
+    tk.Checkbutton(
+        root,
+        text="Run AlphaPips MT5 Connector automatically when Windows starts",
+        variable=autostart_var,
+        command=toggle_autostart_action,
+        pady=4,
+    ).pack()
+
+    if ui_smoke_ms is None:
+        start_sync_workers()
     refresh_status()
     if ui_smoke_ms is not None:
         root.after(max(100, int(ui_smoke_ms)), shutdown_clean)
@@ -417,9 +647,16 @@ def main(argv: Optional[List[str]] = None) -> int:
     p_work = sub.add_parser("worker", help="Run synchronization worker for one terminal")
     p_work.add_argument("--backend-url", default=None)
     p_work.add_argument("--terminal-path", required=True)
+    p_work.add_argument("--connection-id", default=None)
     p_work.add_argument("--backfill-days", type=int, default=None)
     p_work.add_argument("--once", action="store_true")
     p_work.add_argument("--simulate", action="store_true")
+
+    p_sync_all = sub.add_parser("sync-all", help="Supervise continuous synchronization across all discovered/paired terminals")
+    p_sync_all.add_argument("--backend-url", default=None)
+    p_sync_all.add_argument("--terminal-path", action="append", default=[])
+    p_sync_all.add_argument("--backfill-days", type=int, default=None)
+    p_sync_all.add_argument("--simulate", action="store_true")
 
     sub.add_parser("status", help="Show paired status and local queue stats")
     p_ui = sub.add_parser("ui", help="Launch desktop status window")
@@ -439,6 +676,9 @@ def main(argv: Optional[List[str]] = None) -> int:
         return 0
     if args.command == "worker":
         cmd_worker(args)
+        return 0
+    if args.command == "sync-all":
+        cmd_sync_all(args)
         return 0
     if args.command == "status":
         vault = CredentialVault(data_dir / "credentials.vault.json")

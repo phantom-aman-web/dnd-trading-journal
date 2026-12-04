@@ -19,6 +19,7 @@ export const MT5_CONNECTION_STATUSES = [
   "auth_expired",
   "sync_paused",
   "error",
+  "upload_failed",
   "data_stale",
 ] as const;
 
@@ -343,6 +344,7 @@ export const Mt5IngestBatchSchema = z.object({
   accountIdentity: Mt5AccountIdentitySchema,
   terminalInfo: Mt5TerminalInfoSchema.optional(),
   sentAtUtc: z.string().datetime({ offset: true }),
+  terminalPollAtUtc: z.string().datetime({ offset: true }).optional().nullable(),
   payloadChecksum: z.string().max(128).optional().nullable(),
   cursors: z
     .object({
@@ -405,6 +407,7 @@ export const Mt5HeartbeatSchema = z.object({
         terminal: Mt5TerminalInfoSchema,
         account: Mt5AccountIdentitySchema.optional().nullable(),
         terminalConnected: z.boolean().default(true),
+        terminalPollAtUtc: z.string().datetime({ offset: true }).optional().nullable(),
         syncError: z.string().max(500).optional().nullable(),
         queuedRecordsCount: z.number().int().nonnegative().default(0),
         retryingRecordsCount: z.number().int().nonnegative().default(0),

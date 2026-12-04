@@ -26,6 +26,7 @@ import { NoTradesView } from "@/components/views/no-trades-view";
 import { ArchivedView } from "@/components/views/archived-view";
 import { NoTradeDialog } from "@/components/no-trades/no-trade-dialog";
 import { MultiPanelWorkspace } from "@/components/workspace/multi-panel-workspace";
+import { Mt5LiveSyncWatcher } from "@/components/mt5/mt5-workspace-panel";
 import { useWorkspaceStore } from "@/lib/workspace-store";
 import dynamic from "next/dynamic";
 import { KeyboardShortcutsDialog } from "@/components/keyboard-shortcuts-dialog";
@@ -243,6 +244,7 @@ export function AppShell() {
         <MobileNav />
       </div>
 
+      {user?.id && <Mt5LiveSyncWatcher />}
       <FloatingWidgetsLayer />
       <NoTradeDialog open={noTradeFormOpen} onOpenChange={setNoTradeFormOpen} />
       <CommandPalette onOpenShortcuts={() => setShortcutsOpen(true)} />

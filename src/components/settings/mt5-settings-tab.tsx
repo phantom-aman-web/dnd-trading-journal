@@ -58,6 +58,13 @@ export function Mt5SettingsTab() {
   const { data, isLoading, refetch } = useQuery({
     queryKey: ["mt5-overview"],
     queryFn: fetchMt5Overview,
+    refetchInterval: (q) => {
+      const d = q.state.data as any;
+      const hasAny =
+        (Array.isArray(d?.devices) && d.devices.length > 0) ||
+        (Array.isArray(d?.connections) && d.connections.length > 0);
+      return hasAny ? 5000 : false;
+    },
     staleTime: 0,
   });
 
@@ -110,6 +117,14 @@ export function Mt5SettingsTab() {
   const accounts: any[] = data?.accounts ?? [];
   const strategies: any[] = Array.isArray(strategiesData) ? strategiesData : [];
   const simulationAllowed = Boolean(data?.simulationAllowed);
+  const isSimulatedConn = (conn: any) => {
+    if (!conn) return false;
+    const dev = devices.find((d: any) => d.id === conn.deviceId);
+    return (
+      Boolean(dev?.osVersion && String(dev.osVersion).includes("Simulated")) ||
+      String(conn.terminalPath || "").includes("Simulated")
+    );
+  };
 
   const invalidateAll = () => {
     qc.invalidateQueries({ queryKey: ["mt5-overview"] });
@@ -238,7 +253,8 @@ export function Mt5SettingsTab() {
           defaultStrategyId: wizardDefaultStrategyId === "__none" ? null : wizardDefaultStrategyId,
         },
       });
-      if (simulationAllowed) {
+      const targetConn = connections.find((c: any) => c.id === wizardConnId);
+      if (simulationAllowed && isSimulatedConn(targetConn)) {
         const selectedAcc = accounts.find((a: any) => a.id === wizardAccountId);
         const simRes = await overviewActionMutation.mutateAsync({
           action: "run_simulation",
@@ -361,12 +377,26 @@ export function Mt5SettingsTab() {
                           <span> · Challenge: <strong>{c.account.propChallenges[0].name}</strong></span>
                         )}
                       </div>
-                      <div className="text-[11px] text-muted-foreground">
-                        Terminal: <code>{c.terminalPath}</code> · Last Sync:{" "}
-                        {c.lastSuccessfulUploadAt
-                          ? formatInstantInTimezone(c.lastSuccessfulUploadAt, timezone)
-                          : "Awaiting first sync"}{" "}
-                        · Queue: {c.queuedRecordsCount} pending ({c.retryingRecordsCount} retrying)
+                      <div className="text-[11px] text-muted-foreground space-y-1.5">
+                        <div>
+                          Terminal: <code>{c.terminalPath}</code> · Queue: {c.queuedRecordsCount} pending ({c.retryingRecordsCount} retrying)
+                        </div>
+                        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-x-3 gap-y-1 text-[10px] pt-1 border-t border-border/50">
+                          <div>Heartbeat: <strong className="text-foreground">{c.freshness?.lastHeartbeatAt ? formatInstantInTimezone(c.freshness.lastHeartbeatAt, timezone) : "Never"}</strong></div>
+                          <div>Terminal Poll: <strong className="text-foreground">{c.freshness?.lastTerminalPollAt ? formatInstantInTimezone(c.freshness.lastTerminalPollAt, timezone) : "Never"}</strong></div>
+                          <div>Account Snap: <strong className="text-foreground">{c.freshness?.lastAccountSyncAt ? formatInstantInTimezone(c.freshness.lastAccountSyncAt, timezone) : "Never"}</strong></div>
+                          <div>Positions: <strong className="text-foreground">{c.freshness?.lastPositionSyncAt ? formatInstantInTimezone(c.freshness.lastPositionSyncAt, timezone) : "Never"}</strong></div>
+                          <div>Pending Orders: <strong className="text-foreground">{c.freshness?.lastPendingOrderSyncAt ? formatInstantInTimezone(c.freshness.lastPendingOrderSyncAt, timezone) : "Never"}</strong></div>
+                          <div>Order History: <strong className="text-foreground">{c.freshness?.lastOrderHistorySyncAt ? formatInstantInTimezone(c.freshness.lastOrderHistorySyncAt, timezone) : "Never"}</strong></div>
+                          <div>Deals: <strong className="text-foreground">{c.freshness?.lastDealSyncAt ? formatInstantInTimezone(c.freshness.lastDealSyncAt, timezone) : "Never"}</strong></div>
+                          <div>Ingestion ACK: <strong className="text-foreground">{c.freshness?.lastSuccessfulUploadAt ? formatInstantInTimezone(c.freshness.lastSuccessfulUploadAt, timezone) : "Awaiting first upload"}</strong></div>
+                          <div>Prop Recalc: <strong className="text-foreground">{c.freshness?.lastPropReconcileAt ? formatInstantInTimezone(c.freshness.lastPropReconcileAt, timezone) : "Pending"}</strong></div>
+                        </div>
+                        {c.lastUploadError && (
+                          <div className="p-1.5 rounded bg-loss/10 border border-loss/25 text-loss text-[10px]">
+                            Last Upload Error: {c.lastUploadError}
+                          </div>
+                        )}
                       </div>
                     </div>
 
@@ -495,8 +525,8 @@ export function Mt5SettingsTab() {
                     </div>
                   )}
 
-                  {/* Local Test DB / Chrome QA Simulation Controls */}
-                  {simulationAllowed && c.accountId && (
+                  {/* Local Test DB / Chrome QA Simulation Controls (only for simulated fixture devices) */}
+                  {simulationAllowed && c.accountId && isSimulatedConn(c) && (
                     <div className="pt-2 border-t border-dashed border-border/60 flex flex-wrap items-center gap-1.5">
                       <span className="text-[10px] font-mono uppercase text-muted-foreground mr-1">
                         Sim Lab (Test DB Only):
@@ -612,9 +642,12 @@ export function Mt5SettingsTab() {
               </div>
               <div className="p-3 rounded-lg border border-border bg-muted/30 space-y-1.5">
                 <div className="font-semibold text-foreground">Windows Connector Package Location</div>
-                <p className="text-muted-foreground">Run directly with Python 3.10–3.12 (recommended for MetaQuotes&apos; official <code>MetaTrader5</code> wheel) or build the standalone `.exe`:</p>
+                <p className="text-muted-foreground">Run the bundled Windows GUI app (auto-starts continuous sync right after pairing) or run from source on Python 3.10–3.14:</p>
                 <pre className="p-2 rounded bg-background border border-border overflow-x-auto text-[11px]">
-{`cd connectors\\alphapips-mt5
+{`connectors\\alphapips-mt5\\dist\\AlphaPipsMT5Connector\\AlphaPipsMT5Connector.exe
+
+# Or from source:
+cd connectors\\alphapips-mt5
 pip install -r requirements.txt
 launch_connector.bat`}
                 </pre>
@@ -834,7 +867,7 @@ launch_connector.bat`}
                   </p>
                 ) : (
                   <p className="text-foreground">
-                    Your account mapping and backfill configuration are saved. Start your Windows connector worker to begin continuous read-only synchronization.
+                    Your account mapping and backfill configuration are saved. If running the desktop app, continuous read-only sync and automatic initial backfill start automatically; for CLI use run <code>alphapips-mt5-cli sync-all</code> (or <code>python -m alphapips_mt5.cli sync-all</code>).
                   </p>
                 )}
               </div>

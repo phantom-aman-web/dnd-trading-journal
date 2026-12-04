@@ -24,7 +24,7 @@ import {
 } from "@/lib/checklist-evaluation";
 import { buildSignedUrl } from "@/lib/storage";
 import { audit } from "@/lib/audit";
-import { invalidateCache, getCached, setCached } from "@/lib/server-cache";
+import { invalidateCache, getCached, setCached, getUserMt5CacheVersion } from "@/lib/server-cache";
 import {
   queueTradeClosure,
   persistAndQueueTradeTelegramPost,
@@ -45,7 +45,8 @@ export async function GET(_req: NextRequest, ctx: { params: Promise<{ id: string
   try { user = await requireUser(); } catch (e) { return toApiError(e); }
   const { id } = await ctx.params;
 
-  const cacheKey = `trade:${user.id}:${id}`;
+  const mt5Ver = await getUserMt5CacheVersion(db, user.id);
+  const cacheKey = `trade:${user.id}:${id}:${mt5Ver}`;
   const cached = getCached<any>(cacheKey);
   if (cached) return ok(cached);
 

@@ -2,7 +2,7 @@ import { NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { ok, toApiError } from "@/lib/api";
-import { getCached, setCached } from "@/lib/server-cache";
+import { getCached, setCached, getUserMt5CacheVersion } from "@/lib/server-cache";
 import {
   TradeMetricRow,
   computeAggregateMetrics,
@@ -128,7 +128,8 @@ export async function GET(req: NextRequest) {
   const url = new URL(req.url);
   const accountId = url.searchParams.get("accountId") ?? undefined;
 
-  const cacheKey = `dashboard:${user.id}:${preset}:${accountId ?? "all"}:${from?.toISOString() ?? ""}:${to?.toISOString() ?? ""}`;
+  const mt5Ver = await getUserMt5CacheVersion(db, user.id);
+  const cacheKey = `dashboard:${user.id}:${mt5Ver}:${preset}:${accountId ?? "all"}:${from?.toISOString() ?? ""}:${to?.toISOString() ?? ""}`;
   const cached = getCached<any>(cacheKey);
   if (cached) return ok(cached);
 

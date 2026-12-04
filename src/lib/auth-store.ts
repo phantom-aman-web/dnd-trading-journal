@@ -63,6 +63,7 @@ export const useAuth = create<AuthState>((set) => ({
         if (nav?.state) {
           nav.state.view = "landing";
           nav.state.params = {};
+          nav.state.selectedAccountId = "";
           localStorage.setItem("dnd-nav", JSON.stringify(nav));
         }
         localStorage.removeItem("dnd-trade-draft");

@@ -3,7 +3,7 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { ok, bad, toApiError, parseJson } from "@/lib/api";
-import { invalidateCache, getCached, setCached } from "@/lib/server-cache";
+import { invalidateCache, getCached, setCached, getUserMt5CacheVersion } from "@/lib/server-cache";
 import {  } from "@/lib/financial-engine";
 import { calculateTradeMetrics } from "@/lib/financial-engine";
 import {
@@ -183,7 +183,8 @@ export async function GET(req: NextRequest) {
   try { user = await requireUser(); } catch (e) { return toApiError(e); }
 
   const url = new URL(req.url);
-  const cacheKey = `trades:${user.id}:${url.searchParams.toString()}`;
+  const mt5Ver = await getUserMt5CacheVersion(db, user.id);
+  const cacheKey = `trades:${user.id}:${mt5Ver}:${url.searchParams.toString()}`;
   const cached = getCached<any>(cacheKey);
   if (cached) return ok(cached);
 
