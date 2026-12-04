@@ -67,6 +67,19 @@ export async function GET(_req: NextRequest, ctx: { params: Promise<{ id: string
         orderBy: { evaluatedAt: "desc" },
       },
       media: { include: { annotations: true }, orderBy: { createdAt: "asc" } },
+      mt5BrokerLinks: {
+        include: {
+          connection: {
+            select: {
+              id: true,
+              brokerCompany: true,
+              serverName: true,
+              accountLogin: true,
+              marginMode: true,
+            },
+          },
+        },
+      },
     },
   });
   if (!trade) return notFound("Trade not found");
@@ -91,8 +104,24 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
   const body = await parseJson(req);
   if (!body) return bad("Invalid JSON body");
 
+  const isProtectedMt5BrokerRecord =
+    trade.sourceType === "mt5" && body.allowBrokerFactOverride !== true;
+
   // Mass-assignment protection: explicit allowlist (spec section 102)
   const allowed: Record<string, unknown> = {};
+  const protectedMt5FactFields = new Set([
+    "instrumentSymbol",
+    "market",
+    "direction",
+    "status",
+    "feesCents",
+    "commissionCents",
+    "swapCents",
+    "slippageCents",
+    "entryTime",
+    "exitTime",
+    "positionSize",
+  ]);
   const fields = [
     "instrumentSymbol", "market", "direction", "status", "session",
     "newsEvent",
@@ -104,6 +133,9 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
   ];
   for (const f of fields) {
     if (f in body) {
+      if (isProtectedMt5BrokerRecord && protectedMt5FactFields.has(f)) {
+        continue;
+      }
       // Validate FK ownership for relational fields before passing through.
       if (f === "strategyId" && body[f]) {
         const strat = await db.strategy.findFirst({ where: { id: body[f], userId: user.id } });
@@ -137,6 +169,14 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
       ...body.setup,
       ...(existingSetupParsed.strategySnapshot && !body.setup.strategySnapshot
         ? { strategySnapshot: existingSetupParsed.strategySnapshot }
+        : {}),
+      ...(isProtectedMt5BrokerRecord
+        ? {
+            ...(existingSetupParsed._economicsProvenance ? { _economicsProvenance: existingSetupParsed._economicsProvenance } : {}),
+            ...(existingSetupParsed._initialRiskSnapshot ? { _initialRiskSnapshot: existingSetupParsed._initialRiskSnapshot } : {}),
+            ...(existingSetupParsed._mt5Meta ? { _mt5Meta: existingSetupParsed._mt5Meta } : {}),
+            ...(existingSetupParsed._outcomeSelection ? { _outcomeSelection: existingSetupParsed._outcomeSelection } : {}),
+          }
         : {}),
     } : null;
     allowed.setupJson = mergedSetup ? JSON.stringify(mergedSetup) : null;
@@ -211,7 +251,7 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
 
   if (hasFinancialChange) {
     let fills: ExecutionFill[];
-    if (hasExecutions) {
+    if (hasExecutions && !isProtectedMt5BrokerRecord) {
       fills = body.executions.map((e: any): ExecutionFill => ({
         kind: e.kind,
         price: String(e.price),
@@ -513,8 +553,8 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
       );
     }
 
-    // All validation passed — now persist executions ledger cleanly.
-    if (hasExecutions) {
+    // All validation passed — persist executions ledger cleanly ONLY for non-MT5 or explicit override edits.
+    if (hasExecutions && !isProtectedMt5BrokerRecord) {
       await db.tradeExecution.deleteMany({ where: { tradeId: id } });
       if (body.executions.length > 0) {
         await db.tradeExecution.createMany({
@@ -549,34 +589,62 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
       const rawSetup = typeof allowed.setupJson === "string" ? allowed.setupJson : trade.setupJson;
       if (rawSetup) existingSetupObj = JSON.parse(rawSetup);
     } catch {}
-    allowed.setupJson = JSON.stringify({
-      ...existingSetupObj,
-      _economicsProvenance: economicsProvenance,
-      _outcomeSelection: outcomeSelectionMeta,
-      ...(typeof body.plannedQuantity === "string" && body.plannedQuantity.trim() !== ""
-        ? { plannedQuantity: body.plannedQuantity }
-        : storedPlannedQty
-          ? { plannedQuantity: storedPlannedQty }
-          : {}),
-      ...(finalInitialRiskSnapshot ? { _initialRiskSnapshot: finalInitialRiskSnapshot } : {}),
-      ...(typeof body.trailingStopPrice === "string" || typeof body.actualStopPrice === "string"
-        ? { activeStopPrice: body.trailingStopPrice || body.actualStopPrice }
-        : {}),
-    });
 
-    allowed.entryPriceAvg = engineResult.entryPriceAvg;
-    allowed.exitPriceAvg = engineResult.exitPriceAvg;
-    allowed.grossPnlCents = recomputedGrossPnlCents;
-    allowed.netPnlCents = recomputedNetPnlCents;
-    allowed.actualR = recomputedActualR;
-    allowed.plannedRiskAmountCents = !isCancelled && economicsTrusted
-      ? (engineResult.convertedRiskAmountCents ?? engineResult.plannedRiskAmountCents)
-      : null;
-    allowed.plannedRR = engineResult.plannedRR;
-    if (engineResult.entryQuantity && engineResult.entryQuantity !== "0") {
-      allowed.positionSize = engineResult.entryQuantity;
+    if (isProtectedMt5BrokerRecord) {
+      // Preserve MT5 broker execution facts, broker provenance, initial risk snapshot & P&L;
+      // update only planned risk / planned R:R / user setup metadata cleanly.
+      const preservedProv = existingSetupObj._economicsProvenance ?? {
+        ...economicsProvenance,
+        economicsStatus: "broker_imported",
+        instrumentSource: "broker",
+        financialProvenanceLevel: "broker_verified",
+        isEstimatedOrUnresolved: false,
+        hasBrokerReportedPnl: true,
+        brokerPnlResolved: true,
+      };
+      allowed.setupJson = JSON.stringify({
+        ...existingSetupObj,
+        _economicsProvenance: preservedProv,
+        ...(existingSetupObj._mt5Meta ? { _mt5Meta: existingSetupObj._mt5Meta } : {}),
+        ...(finalInitialRiskSnapshot ? { _initialRiskSnapshot: finalInitialRiskSnapshot } : {}),
+        ...(typeof body.plannedQuantity === "string" && body.plannedQuantity.trim() !== ""
+          ? { plannedQuantity: body.plannedQuantity }
+          : storedPlannedQty
+            ? { plannedQuantity: storedPlannedQty }
+            : {}),
+      });
+      allowed.plannedRiskAmountCents = engineResult.convertedRiskAmountCents ?? engineResult.plannedRiskAmountCents;
+      allowed.plannedRR = engineResult.plannedRR;
+    } else {
+      allowed.setupJson = JSON.stringify({
+        ...existingSetupObj,
+        _economicsProvenance: economicsProvenance,
+        _outcomeSelection: outcomeSelectionMeta,
+        ...(typeof body.plannedQuantity === "string" && body.plannedQuantity.trim() !== ""
+          ? { plannedQuantity: body.plannedQuantity }
+          : storedPlannedQty
+            ? { plannedQuantity: storedPlannedQty }
+            : {}),
+        ...(finalInitialRiskSnapshot ? { _initialRiskSnapshot: finalInitialRiskSnapshot } : {}),
+        ...(typeof body.trailingStopPrice === "string" || typeof body.actualStopPrice === "string"
+          ? { activeStopPrice: body.trailingStopPrice || body.actualStopPrice }
+          : {}),
+      });
+
+      allowed.entryPriceAvg = engineResult.entryPriceAvg;
+      allowed.exitPriceAvg = engineResult.exitPriceAvg;
+      allowed.grossPnlCents = recomputedGrossPnlCents;
+      allowed.netPnlCents = recomputedNetPnlCents;
+      allowed.actualR = recomputedActualR;
+      allowed.plannedRiskAmountCents = !isCancelled && economicsTrusted
+        ? (engineResult.convertedRiskAmountCents ?? engineResult.plannedRiskAmountCents)
+        : null;
+      allowed.plannedRR = engineResult.plannedRR;
+      if (engineResult.entryQuantity && engineResult.entryQuantity !== "0") {
+        allowed.positionSize = engineResult.entryQuantity;
+      }
+      allowed.status = outcomeResolution.persistedStatus;
     }
-    allowed.status = outcomeResolution.persistedStatus;
   }
 
   // ── CHECKLIST ANTI-CHEAT (Fix #1) ────────────────────────────────

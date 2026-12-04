@@ -143,6 +143,7 @@ export interface EvaluatePropRulebookInput {
   resetTimezone?: string;
   resetHour?: number;
   now?: Date;
+  mt5Telemetry?: RulebookEvaluationResult["mt5Telemetry"];
 }
 
 // ---------------------------------------------------------------------------
@@ -786,6 +787,7 @@ export function evaluatePropRulebook(input: EvaluatePropRulebookInput): Rulebook
   const remainingDailyBufferCents =
     dailyLossLimitCents != null ? Math.max(0, dailyLossLimitCents - currentDailyLossCents) : null;
 
+  const missingDataRequirementsSet = new Set<string>();
   let dailyLossState: RuleEvaluationState = "not_applicable";
   let dailyLossMissingDataReason: string | null = null;
   if (dailyLossRule && dailyLossLimitCents != null) {
@@ -798,6 +800,11 @@ export function evaluatePropRulebook(input: EvaluatePropRulebookInput): Rulebook
 
     if (dailyLossBreached) {
       dailyLossState = "breached";
+    } else if ((input.mt5Telemetry?.incompleteWindows?.length ?? 0) > 0 && needsEquity) {
+      dailyLossState = "pending_verification";
+      const firstGap = input.mt5Telemetry!.incompleteWindows[0];
+      dailyLossMissingDataReason = `MT5 connector gap/offline interval detected (${firstGap.fromUtc.slice(0, 16)} -> ${firstGap.toUtc.slice(0, 16)}: ${firstGap.reason}). Cannot verify intraday equity lows across missing telemetry windows.`;
+      missingDataRequirementsSet.add(dailyLossMissingDataReason);
     } else if (needsEquity && !hasVerifiedEquityHistory && validRealizedTrades.length > 0) {
       dailyLossState = "pending_verification";
       dailyLossMissingDataReason =
@@ -921,6 +928,11 @@ export function evaluatePropRulebook(input: EvaluatePropRulebookInput): Rulebook
     const needsEquityForDd = ddEvalBasis === "equity" || ddEvalBasis === "higher_of_balance_or_equity";
     if (ddBreached) {
       ddState = "breached";
+    } else if ((input.mt5Telemetry?.incompleteWindows?.length ?? 0) > 0 && needsEquityForDd) {
+      ddState = "unverifiable";
+      const firstGap = input.mt5Telemetry!.incompleteWindows[0];
+      ddMissingDataReason = `MT5 equity telemetry incomplete across window ${firstGap.fromUtc.slice(0, 16)} -> ${firstGap.toUtc.slice(0, 16)} (${firstGap.reason}). Trailing/equity HWM cannot be verified without complete snapshot coverage.`;
+      missingDataRequirementsSet.add(ddMissingDataReason);
     } else if (needsEquityForDd && !hasVerifiedEquityHistory && validRealizedTrades.length > 0) {
       ddState = "unverifiable";
       ddMissingDataReason =
@@ -1417,7 +1429,6 @@ export function evaluatePropRulebook(input: EvaluatePropRulebookInput): Rulebook
 
   const evaluatedRules: EvaluatedRuleResult[] = [];
   const ruleEventsToSync: RuleEventDraft[] = [];
-  const missingDataRequirementsSet = new Set<string>();
 
   for (const rule of input.rules) {
     if (!ruleAppliesToPhase(rule, phase)) {
@@ -2365,5 +2376,6 @@ export function evaluatePropRulebook(input: EvaluatePropRulebookInput): Rulebook
     evaluatedRules,
     ruleEventsToSync,
     evaluatedAt: nowIso,
+    mt5Telemetry: input.mt5Telemetry ?? null,
   };
 }

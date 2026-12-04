@@ -3,6 +3,8 @@
  */
 
 import { db } from "@/lib/db";
+import { parseInitialRiskSnapshot } from "@/lib/instrument-bridge";
+import { evaluateMt5ConnectionCompleteness } from "@/lib/mt5/health";
 import { parsePropLifecycleMetadata } from "@/lib/prop-lifecycle-engine";
 import { evaluatePropRulebook, type TradeForRuleEval } from "./evaluator";
 import { getBuiltInPropTemplates, instantiateRulebookFromTemplate } from "./templates";
@@ -476,6 +478,132 @@ export async function evaluateAndSyncChallengeRulebook(
 
   const openTrades = allAccountTrades.filter((t) => (t.status || "").toLowerCase() === "open" && !t.isDraft);
 
+  // Pull optional MT5 telemetry for the challenge's linked TradingAccount cleanly
+  let mt5Telemetry: RulebookEvaluationResult["mt5Telemetry"] = null;
+  let mergedOpenTrades = [...openTrades];
+  if (hasDelegate(tx, "mt5TerminalConnection", "findFirst") && challenge.accountId) {
+    const mt5Conn = await safeRulebookQuery<any>(
+      () =>
+        tx.mt5TerminalConnection.findFirst({
+          where: { userId, accountId: challenge.accountId, identityStatus: "confirmed" },
+          include: {
+            device: {
+              select: { id: true, status: true, lastHeartbeatAt: true, connectorVersion: true },
+            },
+          },
+          orderBy: { lastHeartbeatAt: "desc" },
+        }),
+      null,
+    );
+
+    if (mt5Conn) {
+      const [mt5OpenPos, mt5PendingCount, mt5Specs, mt5Backfills] = await Promise.all([
+        hasDelegate(tx, "mt5OpenPosition", "findMany")
+          ? safeRulebookQuery<any[]>(
+              () =>
+                tx.mt5OpenPosition.findMany({
+                  where: { userId, connectionId: mt5Conn.id, isOpen: true },
+                }),
+              [],
+            )
+          : Promise.resolve([] as any[]),
+        hasDelegate(tx, "mt5OrderRecord", "count")
+          ? safeRulebookQuery<number>(
+              () =>
+                tx.mt5OrderRecord.count({
+                  where: { userId, connectionId: mt5Conn.id, isPending: true, state: { in: ["placed", "started", "partial"] } },
+                }),
+              0,
+            )
+          : Promise.resolve(0),
+        hasDelegate(tx, "mt5SymbolSpec", "findMany")
+          ? safeRulebookQuery<any[]>(
+              () =>
+                tx.mt5SymbolSpec.findMany({
+                  where: { userId, connectionId: mt5Conn.id },
+                  select: { mappingConfidence: true },
+                }),
+              [],
+            )
+          : Promise.resolve([] as any[]),
+        hasDelegate(tx, "mt5BackfillRun", "findMany")
+          ? safeRulebookQuery<any[]>(
+              () =>
+                tx.mt5BackfillRun.findMany({
+                  where: { userId, connectionId: mt5Conn.id },
+                  orderBy: { startedAt: "desc" },
+                  take: 10,
+                }),
+              [],
+            )
+          : Promise.resolve([] as any[]),
+      ]);
+
+      // Merge any live MT5 open position not already in openTrades (for simultaneous volume & hedging evaluation)
+      const openTradeIds = new Set(mergedOpenTrades.map((t) => t.id));
+      for (const pos of mt5OpenPos) {
+        if (pos.linkedTradeId && openTradeIds.has(pos.linkedTradeId)) continue;
+        mergedOpenTrades.push({
+          id: pos.linkedTradeId || `mt5pos:${pos.positionId}`,
+          instrumentSymbol: pos.symbol,
+          direction: pos.direction,
+          entryPriceAvg: pos.openPrice,
+          netPnlCents: pos.floatingPnlCents,
+          entryTime: pos.openTimeUtc,
+          exitTime: null,
+          status: "open",
+          isDraft: false,
+          positionSize: pos.volumeCurrent,
+          stopPlacedAt: pos.initialStopObservedAt ?? null,
+        });
+      }
+
+      const incompleteWindows: Array<{ fromUtc: string; toUtc: string; reason: string }> = [];
+      for (const bf of mt5Backfills) {
+        const gaps = safeParseJson<Array<{ fromUtc: string; toUtc: string; reason: string }>>(bf.gapsJson, []);
+        for (const g of gaps) {
+          if (g?.fromUtc && g?.toUtc) incompleteWindows.push(g);
+        }
+        if ((bf.status === "interrupted" || bf.status === "failed") && gaps.length === 0) {
+          incompleteWindows.push({
+            fromUtc: (bf.cursorAtUtc || bf.fromDateUtc || bf.startedAt).toISOString?.() || new Date(bf.startedAt).toISOString(),
+            toUtc: (bf.toDateUtc || bf.updatedAt).toISOString?.() || new Date(bf.updatedAt).toISOString(),
+            reason: bf.errorSummary || `History backfill ${bf.status}`,
+          });
+        }
+      }
+
+      const missingRisk = allAccountTrades.filter(
+        (t) => !t.isDraft && !parseInitialRiskSnapshot(t.setupJson),
+      ).length;
+      const unmappedSpecs = mt5Specs.filter((s) => s.mappingConfidence === "unmapped").length;
+      const comp = evaluateMt5ConnectionCompleteness({
+        connection: mt5Conn,
+        device: mt5Conn.device,
+        equitySnapshotCount: equitySnapshots.length,
+        unmappedSpecsCount: unmappedSpecs,
+        totalSpecsCount: mt5Specs.length,
+        tradesMissingInitialRiskCount: missingRisk,
+        totalSyncedTradesCount: allAccountTrades.length,
+        openGapCount: incompleteWindows.length,
+      });
+
+      mt5Telemetry = {
+        connected: comp.effectiveStatus === "up_to_date" || comp.effectiveStatus === "connected" || comp.effectiveStatus === "synchronizing",
+        connectionId: mt5Conn.id,
+        effectiveStatus: comp.effectiveStatus,
+        accountLogin: mt5Conn.accountLogin,
+        brokerCompany: mt5Conn.brokerCompany,
+        completenessPct: comp.scorePct,
+        openPositionsCount: mt5OpenPos.length,
+        pendingOrdersCount: mt5PendingCount,
+        lastSyncAt: mt5Conn.lastSuccessfulUploadAt ? new Date(mt5Conn.lastSuccessfulUploadAt).toISOString() : null,
+        incompleteWindows,
+        missingCategories: comp.breakdown.filter((b) => b.status !== "complete").map((b) => b.label),
+      };
+    }
+  }
+
   const evaluation = evaluatePropRulebook({
     challengeId: challenge.id,
     startingBalanceCents: challenge.startingBalanceCents,
@@ -493,7 +621,7 @@ export async function evaluateAndSyncChallengeRulebook(
     tierLabel: null,
     trades: eligibleTradesInWindow,
     allAccountTrades,
-    openTrades,
+    openTrades: mergedOpenTrades,
     equitySnapshots,
     newsEvents,
     payouts,
@@ -502,6 +630,7 @@ export async function evaluateAndSyncChallengeRulebook(
     selectedAddonKeys,
     resetTimezone: challenge.resetTimezone || "UTC",
     resetHour: challenge.resetHour ?? 0,
+    mt5Telemetry,
   });
 
   if (opts?.persistEvents && hasDelegate(tx, "propRuleEvent", "upsert")) {

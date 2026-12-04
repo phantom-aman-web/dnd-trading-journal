@@ -3,6 +3,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -20,7 +21,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Plus, PencilLine, Trash2, Wallet, Loader2, AlertTriangle, ShieldAlert, Trophy, Archive } from "lucide-react";
+import { Plus, PencilLine, Trash2, Wallet, Loader2, AlertTriangle, ShieldAlert, Trophy, Archive, Activity } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { formatSignedCents } from "@/lib/money";
@@ -31,6 +32,7 @@ import { PrivacyMask } from "@/components/common/privacy-mask";
 import { useNavStore } from "@/lib/nav-store";
 import { useAuth } from "@/lib/auth-store";
 import { useConfirm } from "@/components/ui/confirm-dialog";
+import { Mt5WorkspacePanel, mt5StatusBadge } from "@/components/mt5/mt5-workspace-panel";
 import {
   generateTempId,
   optimisticInsert,
@@ -163,6 +165,26 @@ export function AccountsView() {
       return json.items ?? [];
     },
   });
+  const { data: mt5Overview } = useQuery({
+    queryKey: ["mt5-overview"],
+    queryFn: async () => {
+      const res = await fetch("/api/mt5/overview", { cache: "no-store" });
+      if (!res.ok) return null;
+      return res.json();
+    },
+    enabled: !!user?.id,
+    refetchInterval: 15000,
+  });
+  const mt5ConnectionByAccountId = useMemo(() => {
+    const map = new Map<string, any>();
+    const list: any[] = Array.isArray(mt5Overview?.connections) ? mt5Overview.connections : [];
+    for (const c of list) {
+      if (c.accountId && !map.has(c.accountId)) {
+        map.set(c.accountId, c);
+      }
+    }
+    return map;
+  }, [mt5Overview]);
 
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<TradingAccount | null>(null);
@@ -247,7 +269,10 @@ export function AccountsView() {
       {/* Heading */}
       <div className="flex flex-col sm:flex-row sm:items-center gap-3">
         <h1 className="text-2xl font-bold text-foreground">Accounts</h1>
-        <div className="sm:ml-auto flex items-center gap-2">
+        <div className="sm:ml-auto flex items-center gap-2 flex-wrap">
+          <Button variant="outline" onClick={() => navigate("settings", { tab: "mt5" })} className="gap-1.5 text-xs h-9">
+            <Activity className="h-4 w-4 text-emerald-500" /> MT5 Connections
+          </Button>
           <Button variant="outline" onClick={() => navigate("archived")} className="gap-1.5 text-xs h-9">
             <Archive className="h-4 w-4 text-muted-foreground" /> Archived Accounts
           </Button>
@@ -429,6 +454,7 @@ export function AccountsView() {
             const pnlCents = stats?.pnlCents ?? 0;
             const pnl = formatSignedCents(pnlCents, a.currency ?? "USD");
             const balance = formatSignedCents(a.startingBalanceCents + pnlCents, a.currency ?? "USD");
+            const mt5Conn = mt5ConnectionByAccountId.get(a.id);
 
             // Daily loss & drawdown tracking
             const accountTrades = trades.filter((t) => t.accountId === a.id);
@@ -652,6 +678,50 @@ export function AccountsView() {
                   </div>
                 )}
 
+                {/* MT5 Connected Broker Telemetry */}
+                {mt5Conn && (() => {
+                  const badge = mt5StatusBadge(mt5Conn.effectiveStatus);
+                  const recon = mt5Conn.reconciliationSummary;
+                  const diffCents: number | null = recon?.reconciliationDiffCents ?? null;
+                  return (
+                    <div className="p-2.5 rounded-lg border border-emerald-500/25 bg-emerald-500/5 text-xs space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold text-foreground truncate">
+                          MT5 #{mt5Conn.accountLogin} · {mt5Conn.brokerCompany}
+                        </span>
+                        <Badge variant="outline" className={cn("text-[10px] shrink-0", badge.className)}>
+                          {badge.label}
+                        </Badge>
+                      </div>
+                      <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                        <span>Completeness {mt5Conn.completeness?.scorePct ?? 0}%</span>
+                        {recon?.brokerEquityCents != null && (
+                          <span className="tabular-nums">
+                            Broker Eq {formatSignedCents(recon.brokerEquityCents, a.currency ?? "USD").text}
+                          </span>
+                        )}
+                      </div>
+                      {diffCents != null && (
+                        <div className="text-[11px] flex items-center justify-between gap-2">
+                          <span className="text-muted-foreground">Ledger reconciliation</span>
+                          <span
+                            className={cn(
+                              "font-semibold tabular-nums",
+                              Math.abs(diffCents) <= 2
+                                ? "text-emerald-600 dark:text-emerald-400"
+                                : "text-amber-600 dark:text-amber-400",
+                            )}
+                          >
+                            {Math.abs(diffCents) <= 2
+                              ? "Exact match"
+                              : `Diff ${formatSignedCents(diffCents, a.currency ?? "USD").text}`}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
+
                 {/* Stats row */}
                 <div className="grid grid-cols-3 gap-2 pt-3 border-t border-border">
                   <StatCell label="Trades" value={String(tradesCount)} />
@@ -762,6 +832,9 @@ export function AccountsView() {
           </div>
         </div>
       )}
+
+      {/* MT5 Live Positions, Orders, Match Review & Diagnostics */}
+      <Mt5WorkspacePanel compact />
 
       {/* Account create / edit dialog (controlled, triggerless) */}
       <AccountDialog

@@ -1,0 +1,2 @@
+# Official MetaQuotes Python package (Windows; MetaQuotes provides binary wheels on PyPI for Python 3.9-3.12 x64)
+MetaTrader5>=5.0.45

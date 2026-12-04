@@ -27,6 +27,7 @@ export const DB_DEPENDENT_TEST_FILES = [
   "src/lib/economic-calendar-json.test.ts",
   "src/lib/economic-calendar-weekly-bulk.test.ts",
   "src/lib/multi-user-isolation.test.ts",
+  "src/lib/mt5/mt5-integration.test.ts",
   "src/lib/trade-idempotency.test.ts",
   "src/lib/user-data-deletion.test.ts",
   "src/lib/telegram/custom-composer.test.ts",

@@ -369,6 +369,7 @@ export function TradeDetailView({ tradeId, onBack }: { tradeId?: string; onBack?
 
   const displayStatus = getTradeDisplayLifecycleAndOutcome(trade);
   const financialDisplay = getTradeFinancialDisplay(trade);
+  const accountCurrency = trade.account?.currency ?? "USD";
   const exposure = computePositionExposure(trade.executions ?? [], trade.positionSize);
 
   const pnl = formatSignedCents(trade.netPnlCents);
@@ -449,6 +450,15 @@ export function TradeDetailView({ tradeId, onBack }: { tradeId?: string; onBack?
             {isSyntheticSampleTrade(trade) && (
               <Badge variant="outline" className="bg-amber-500/10 text-amber-500 border-amber-500/30 text-[10px] font-semibold">
                 DEMO / SAMPLE RECORD
+              </Badge>
+            )}
+            {(trade.sourceType === "mt5" || trade.sourceType === "mt5_sync") && (
+              <Badge
+                variant="outline"
+                className="bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/30 text-[10px] font-semibold"
+                title={trade.externalPositionId ? `MT5 Position #${trade.externalPositionId}` : "Synced from MetaTrader 5"}
+              >
+                MT5 Synced{trade.externalPositionId ? ` · Pos #${trade.externalPositionId}` : ""}
               </Badge>
             )}
           </div>
@@ -799,6 +809,30 @@ export function TradeDetailView({ tradeId, onBack }: { tradeId?: string; onBack?
           <Trash2 className="h-4 w-4" /> Delete
         </Button>
       </div>
+
+      {/* MT5 Journal Context Prompt */}
+      {(trade.sourceType === "mt5" || trade.sourceType === "mt5_sync") && (!trade.strategyId || !trade.notes?.trim()) && (
+        <div className="p-3 rounded-lg border border-emerald-500/25 bg-emerald-500/5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+          <div className="text-foreground space-y-0.5">
+            <div className="font-semibold flex items-center gap-1.5 text-emerald-700 dark:text-emerald-300">
+              <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
+              Factual MT5 execution data synced automatically
+            </div>
+            <div className="text-muted-foreground">
+              Add your qualitative journal context (strategy, setup grade, checklist, tags, screenshots, and notes) without changing broker fill facts.
+            </div>
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => navigate("tradeNew", { id })}
+            className="h-8 text-xs shrink-0"
+          >
+            <Edit className="h-3.5 w-3.5 mr-1" /> Add Journal Context
+          </Button>
+        </div>
+      )}
 
       {/* Quick stats */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
@@ -1282,6 +1316,94 @@ export function TradeDetailView({ tradeId, onBack }: { tradeId?: string; onBack?
         </TabsContent>
 
         <TabsContent value="execution" className="space-y-4 mt-3">
+          {((trade.sourceType === "mt5" || trade.sourceType === "mt5_sync") ||
+            (Array.isArray(trade.mt5BrokerLinks) && trade.mt5BrokerLinks.length > 0) ||
+            setup?._mt5Meta) && (() => {
+            const link = Array.isArray(trade.mt5BrokerLinks) ? trade.mt5BrokerLinks[0] : null;
+            const mt5Meta = setup?._mt5Meta ?? {};
+            const discCents =
+              typeof link?.pnlDiscrepancyCents === "number"
+                ? link.pnlDiscrepancyCents
+                : null;
+            const brokerNetText =
+              typeof link?.brokerReportedNetCents === "number"
+                ? formatSignedCents(link.brokerReportedNetCents, accountCurrency).text
+                : "Pending";
+            const canonicalNetText = financialDisplay.pnlAvailable
+              ? pnl.text
+              : "Pending";
+            return (
+              <Card className="p-4 space-y-3 border-emerald-500/25 bg-emerald-500/5">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div>
+                    <h3 className="font-medium text-foreground flex items-center gap-2">
+                      <ShieldCheck className="h-4 w-4 text-emerald-500" />
+                      MT5 Broker Execution &amp; Reconciliation
+                    </h3>
+                    <p className="text-xs text-muted-foreground">
+                      {link?.connection
+                        ? `${link.connection.brokerCompany} · ${link.connection.serverName} · #${link.connection.accountLogin}`
+                        : "Synced from MetaTrader 5"}
+                      {(link?.positionId || trade.externalPositionId) &&
+                        ` · Position #${link?.positionId || trade.externalPositionId}`}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <Badge variant="outline" className="text-[10px]">
+                      {(link?.reconciliationStatus ?? "reconciled").replace(/_/g, " ")}
+                    </Badge>
+                    {link?.matchStatus && (
+                      <Badge variant="secondary" className="text-[10px]">
+                        Match: {link.matchStatus.replace(/_/g, " ")}
+                      </Badge>
+                    )}
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                  <div className="p-2.5 rounded-lg bg-background/70 border border-border/60">
+                    <div className="text-[10px] uppercase text-muted-foreground">Canonical Net P&amp;L</div>
+                    <div className="font-semibold tabular-nums mt-0.5">
+                      <PrivacyMask value={canonicalNetText} />
+                    </div>
+                  </div>
+                  <div className="p-2.5 rounded-lg bg-background/70 border border-border/60">
+                    <div className="text-[10px] uppercase text-muted-foreground">Broker Reported Net</div>
+                    <div className="font-semibold tabular-nums mt-0.5">
+                      <PrivacyMask value={brokerNetText} />
+                    </div>
+                  </div>
+                  <div className="p-2.5 rounded-lg bg-background/70 border border-border/60">
+                    <div className="text-[10px] uppercase text-muted-foreground">Reconciliation Diff</div>
+                    <div
+                      className={cn(
+                        "font-semibold tabular-nums mt-0.5",
+                        discCents != null && Math.abs(discCents) > 2
+                          ? "text-amber-600 dark:text-amber-400"
+                          : "text-emerald-600 dark:text-emerald-400",
+                      )}
+                    >
+                      {discCents == null
+                        ? "—"
+                        : Math.abs(discCents) <= 2
+                          ? "Exact (0 diff)"
+                          : formatSignedCents(discCents, accountCurrency).text}
+                    </div>
+                  </div>
+                  <div className="p-2.5 rounded-lg bg-background/70 border border-border/60">
+                    <div className="text-[10px] uppercase text-muted-foreground">Initial Stop Evidence</div>
+                    <div className="font-semibold tabular-nums mt-0.5">
+                      {mt5Meta?.initialStopEvidence
+                        ? String(mt5Meta.initialStopEvidence).replace(/_/g, " ")
+                        : trade.initialStopPrice
+                          ? formatPrice(trade.initialStopPrice, 5)
+                          : "No initial SL recorded"}
+                    </div>
+                  </div>
+                </div>
+              </Card>
+            );
+          })()}
+
           <Card className="p-4">
             <h3 className="font-medium mb-3">Execution Ledger</h3>
             <div className="rounded-md border border-border overflow-hidden">
@@ -1291,24 +1413,32 @@ export function TradeDetailView({ tradeId, onBack }: { tradeId?: string; onBack?
                     <th className="px-3 py-2 text-left">Type</th>
                     <th className="px-3 py-2 text-right">Price</th>
                     <th className="px-3 py-2 text-right">Qty</th>
+                    <th className="px-3 py-2 text-right hidden sm:table-cell">Ticket / Costs</th>
                     <th className="px-3 py-2 text-right hidden md:table-cell">Time</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {trade.executions?.map((e: any) => (
-                    <tr key={e.id} className="border-t border-border">
-                      <td className="px-3 py-2">
-                        <Badge variant="outline" className={cn(e.kind === "entry" ? "text-profit" : "text-loss")}>
-                          {e.kind}
-                        </Badge>
-                      </td>
-                      <td className="px-3 py-2 text-right tnum">{formatPrice(e.price, 5)}</td>
-                      <td className="px-3 py-2 text-right tnum">{e.quantity}</td>
-                      <td className="px-3 py-2 text-right tnum text-xs text-muted-foreground hidden md:table-cell">
-                        {formatInstantInTimezone(e.timestamp, appTimezone)}
-                      </td>
-                    </tr>
-                  ))}
+                  {trade.executions?.map((e: any) => {
+                    const fillCostCents = (e.commissionCents ?? 0) + (e.swapCents ?? 0) + (e.feeCents ?? 0);
+                    return (
+                      <tr key={e.id} className="border-t border-border">
+                        <td className="px-3 py-2">
+                          <Badge variant="outline" className={cn(e.kind === "entry" ? "text-profit" : "text-loss")}>
+                            {e.kind}
+                          </Badge>
+                        </td>
+                        <td className="px-3 py-2 text-right tnum">{formatPrice(e.price, 5)}</td>
+                        <td className="px-3 py-2 text-right tnum">{e.quantity}</td>
+                        <td className="px-3 py-2 text-right tnum text-xs text-muted-foreground hidden sm:table-cell">
+                          {e.externalTicket ? `#${e.externalTicket}` : "Manual"}
+                          {fillCostCents !== 0 ? ` · ${formatSignedCents(fillCostCents, accountCurrency).text}` : ""}
+                        </td>
+                        <td className="px-3 py-2 text-right tnum text-xs text-muted-foreground hidden md:table-cell">
+                          {formatInstantInTimezone(e.timestamp, appTimezone)}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

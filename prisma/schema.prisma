@@ -65,6 +65,16 @@ model User {
   propChallengePayouts          PropChallengePayout[]
   propComplianceAttestations    PropComplianceAttestation[]
   accountEquitySnapshots        AccountEquitySnapshot[]
+  mt5PairingCodes               Mt5PairingCode[]
+  mt5Devices                    Mt5Device[]
+  mt5TerminalConnections        Mt5TerminalConnection[]
+  mt5IngestionBatches           Mt5IngestionBatch[]
+  mt5OrderRecords               Mt5OrderRecord[]
+  mt5ExecutionDeals             Mt5ExecutionDeal[]
+  mt5OpenPositions              Mt5OpenPosition[]
+  mt5BrokerTradeLinks           Mt5BrokerTradeLink[]
+  mt5SymbolSpecs                Mt5SymbolSpec[]
+  mt5BackfillRuns               Mt5BackfillRun[]
 }
 
 // ---------------------------------------------------------------------------
@@ -94,6 +104,11 @@ model TradingAccount {
   propChallenges PropChallenge[]
   noTrades NoTradeEntry[]
   equitySnapshots AccountEquitySnapshot[]
+  mt5Connections Mt5TerminalConnection[]
+  mt5OrderRecords Mt5OrderRecord[]
+  mt5ExecutionDeals Mt5ExecutionDeal[]
+  mt5OpenPositions Mt5OpenPosition[]
+  mt5BrokerTradeLinks Mt5BrokerTradeLink[]
 
   @@index([userId])
 }
@@ -303,6 +318,11 @@ model Trade {
   archivedAt     DateTime?
   draftJson      String?  // autosaved draft payload
 
+  // Source / Broker Identity (additive, backwards-compatible)
+  sourceType           String   @default("manual") // manual | mt5 | csv | broker_sync
+  externalConnectionId String?
+  externalPositionId   String?
+
   user           User             @relation(fields: [userId], references: [id], onDelete: Cascade)
   account        TradingAccount   @relation(fields: [accountId], references: [id], onDelete: Cascade)
   instrument     Instrument?      @relation(fields: [instrumentId], references: [id], onDelete: SetNull)
@@ -317,6 +337,7 @@ model Trade {
   reviewLinks    ReviewTradeLink[]
   telegramDeliveries TelegramDelivery[]
   telegramTradePosts TelegramTradePost[]
+  mt5BrokerLinks Mt5BrokerTradeLink[]
 
   @@index([userId])
   @@index([accountId])
@@ -326,22 +347,30 @@ model Trade {
   @@index([session])
   @@index([status])
   @@index([entryTime])
+  @@index([userId, externalConnectionId, externalPositionId])
 }
 
 model TradeExecution {
-  id        String   @id @default(cuid())
-  tradeId   String
-  kind      String   // entry | exit
-  seq       Int      @default(0)
-  price     String   // decimal
-  quantity  String   // decimal
-  timestamp DateTime
-  notes     String?
-  createdAt DateTime @default(now())
+  id                  String   @id @default(cuid())
+  tradeId             String
+  kind                String   // entry | exit
+  seq                 Int      @default(0)
+  price               String   // decimal
+  quantity            String   // decimal
+  timestamp           DateTime
+  notes               String?
+  externalTicket      String?
+  externalOrderTicket String?
+  commissionCents     Int      @default(0)
+  swapCents           Int      @default(0)
+  feeCents            Int      @default(0)
+  profitCents         Int?
+  createdAt           DateTime @default(now())
 
   trade Trade @relation(fields: [tradeId], references: [id], onDelete: Cascade)
 
   @@index([tradeId])
+  @@index([tradeId, externalTicket])
 }
 
 model TradeTarget {
@@ -941,26 +970,32 @@ model PropComplianceAttestation {
 }
 
 model AccountEquitySnapshot {
-  id                 String   @id @default(cuid())
+  id                 String    @id @default(cuid())
   userId             String
   accountId          String
+  connectionId       String?
   recordedAt         DateTime
+  sourceTimestampUtc DateTime?
+  captureLagMs       Int?
   balanceCents       Int
   equityCents        Int
-  floatingPnlCents   Int      @default(0)
+  creditCents        Int       @default(0)
+  floatingPnlCents   Int       @default(0)
   openVolumeLots     Float?
   openPositionsCount Int?
   marginUsedCents    Int?
   freeMarginCents    Int?
-  source             String   @default("manual") // broker_sync | manual | close_snapshot
-  isVerified         Boolean  @default(true)
+  marginLevelPct     Float?
+  source             String    @default("manual") // mt5_sync | broker_sync | manual | close_snapshot
+  isVerified         Boolean   @default(true)
   notes              String?
-  createdAt          DateTime @default(now())
+  createdAt          DateTime  @default(now())
 
   user    User           @relation(fields: [userId], references: [id], onDelete: Cascade)
   account TradingAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
 
   @@index([userId, accountId, recordedAt])
+  @@index([connectionId, recordedAt])
 }
 
 // ---------------------------------------------------------------------------
@@ -1497,6 +1532,401 @@ model StorageCleanupJob {
   updatedAt  DateTime @updatedAt
 
   @@index([userId, status])
+}
+
+// ---------------------------------------------------------------------------
+// Native MetaTrader 5 (MT5) Read-Only Connector & Ingestion Engine
+// ---------------------------------------------------------------------------
+
+model Mt5PairingCode {
+  id             String    @id @default(cuid())
+  userId         String
+  codeHash       String    @unique
+  codePrefix     String
+  label          String?
+  attempts       Int       @default(0)
+  expiresAt      DateTime
+  usedAt         DateTime?
+  usedByDeviceId String?
+  createdAt      DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+}
+
+model Mt5Device {
+  id                 String    @id @default(cuid())
+  userId             String
+  name               String
+  machineId          String?
+  osVersion          String?
+  connectorVersion   String    @default("1.0.0")
+  schemaVersion      String    @default("2026-12-mt5-v1")
+  tokenHash          String    @unique
+  tokenPrefix        String
+  signingSecretEnc   String?   // encrypted per-device HMAC secret (optional when key present)
+  signingSecretIv    String?
+  signingSecretTag   String?
+  signingKeyHash     String
+  tokenLastRotatedAt DateTime  @default(now())
+  tokenExpiresAt     DateTime?
+  status             String    @default("online") // online | offline | degraded | revoked
+  readOnlyVerified   Boolean   @default(true)
+  lastHeartbeatAt    DateTime?
+  lastIp             String?
+  lastError          String?
+  revokedAt          DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  user        User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  connections Mt5TerminalConnection[]
+  batches     Mt5IngestionBatch[]
+
+  @@index([userId, status])
+}
+
+model Mt5TerminalConnection {
+  id                       String    @id @default(cuid())
+  userId                   String
+  deviceId                 String
+  accountId                String?
+  terminalPath             String
+  terminalHash             String
+  terminalBuild            String?
+  terminalVersion          String?
+  brokerCompany            String
+  serverName               String
+  accountLogin             String
+  accountName              String?
+  accountMode              String    @default("demo") // demo | contest | real
+  marginMode               String    @default("hedging") // netting | hedging
+  currency                 String    @default("USD")
+  leverage                 Int?
+  fifoFlag                 Boolean?
+  tradeAllowed             Boolean?
+  investorMode             Boolean?
+  expectedIdentityKey      String
+  identityStatus           String    @default("pending_mapping") // pending_mapping | confirmed | switched_paused | revoked
+  detectedMismatchJson     String?
+  connectionStatus         String    @default("connected") // pairing_required | connected | synchronizing | backfill_in_progress | up_to_date | connector_offline | mt5_disconnected | wrong_account | auth_expired | sync_paused | error | data_stale
+  syncEnabled              Boolean   @default(true)
+  syncPaused               Boolean   @default(false)
+  lastHeartbeatAt          DateTime?
+  lastAccountSyncAt        DateTime?
+  lastPositionSyncAt       DateTime?
+  lastPendingOrderSyncAt   DateTime?
+  lastOrderHistorySyncAt   DateTime?
+  lastDealSyncAt           DateTime?
+  lastBackfillAt           DateTime?
+  lastSuccessfulUploadAt   DateTime?
+  lastError                String?
+  lastErrorCode            String?
+  queuedRecordsCount       Int       @default(0)
+  retryingRecordsCount     Int       @default(0)
+  syncCoveragePct          Int?
+  earliestHistoryAt        DateTime?
+  latestHistoryAt          DateTime?
+  lastDealCursorAt         DateTime?
+  lastDealTicketCursor     String?
+  lastOrderCursorAt        DateTime?
+  lastOrderTicketCursor    String?
+  autoCreateTrades         Boolean   @default(true)
+  autoImportHistorical     Boolean   @default(true)
+  importPendingOrders      Boolean   @default(true)
+  syncLivePositions        Boolean   @default(true)
+  defaultStrategyId        String?
+  excludedSymbolsJson      String    @default("[]")
+  excludedMagicNumbersJson String    @default("[]")
+  excludedCommentsJson     String    @default("[]")
+  ownershipPolicyJson      String    @default("{\"preserveUserNotes\":true,\"preserveUserStrategy\":true,\"slUpdatesCurrentOnly\":true,\"preserveInitialRiskSnapshot\":true}")
+  positionPollSec          Int       @default(3)
+  orderPollSec             Int       @default(3)
+  accountPollSec           Int       @default(5)
+  historyPollSec           Int       @default(10)
+  snapshotIntervalSec      Int       @default(30)
+  backfillRange            String    @default("90d") // all | 30d | 90d | 180d | 365d | custom
+  lastBalanceCents         Int?
+  lastEquityCents          Int?
+  lastCreditCents          Int?
+  lastFloatingPnlCents     Int?
+  lastMarginUsedCents      Int?
+  lastFreeMarginCents      Int?
+  lastMarginLevelPct       Float?
+  lastInitialMarginCents   Int?
+  lastMaintenanceMarginCents Int?
+  createdAt                DateTime  @default(now())
+  updatedAt                DateTime  @updatedAt
+
+  user           User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  device         Mt5Device            @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  account        TradingAccount?      @relation(fields: [accountId], references: [id], onDelete: SetNull)
+  batches        Mt5IngestionBatch[]
+  orders         Mt5OrderRecord[]
+  deals          Mt5ExecutionDeal[]
+  openPositions  Mt5OpenPosition[]
+  tradeLinks     Mt5BrokerTradeLink[]
+  symbolSpecs    Mt5SymbolSpec[]
+  backfillRuns   Mt5BackfillRun[]
+
+  @@unique([deviceId, terminalHash])
+  @@index([userId, accountId])
+  @@index([userId, expectedIdentityKey])
+}
+
+model Mt5IngestionBatch {
+  id                String   @id @default(cuid())
+  userId            String
+  deviceId          String
+  connectionId      String
+  batchId           String
+  requestId         String
+  schemaVersion     String
+  payloadChecksum   String
+  recordCount       Int      @default(0)
+  acknowledgedCount Int      @default(0)
+  duplicateCount    Int      @default(0)
+  status            String   @default("processed") // processed | partial | rejected
+  resultSummaryJson String?
+  receivedAt        DateTime @default(now())
+
+  user       User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  device     Mt5Device             @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  connection Mt5TerminalConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+
+  @@unique([deviceId, requestId])
+  @@unique([connectionId, batchId])
+  @@index([userId, connectionId, receivedAt])
+}
+
+model Mt5OrderRecord {
+  id                         String    @id @default(cuid())
+  userId                     String
+  connectionId               String
+  accountId                  String?
+  orderTicket                String
+  positionId                 String?
+  symbol                     String
+  orderType                  String    // buy | sell | buy_limit | sell_limit | buy_stop | sell_stop | buy_stop_limit | sell_stop_limit | close_by
+  side                       String    // buy | sell
+  isPending                  Boolean   @default(false)
+  state                      String    // placed | started | partial | filled | canceled | expired | rejected
+  volumeInitial              String
+  volumeCurrent              String
+  volumeFilled               String    @default("0")
+  priceOpen                  String
+  priceCurrent               String?
+  priceStopLimit             String?
+  stopLoss                   String?
+  takeProfit                 String?
+  timeSetupUtc               DateTime
+  timeExpirationUtc          DateTime?
+  timeDoneUtc                DateTime?
+  brokerSourceTimestampRaw   String?
+  magicNumber                String?
+  comment                    String?
+  reason                     String?
+  linkedTradeId              String?
+  rawPayloadJson             String?
+  createdAt                  DateTime  @default(now())
+  updatedAt                  DateTime  @updatedAt
+
+  user       User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  connection Mt5TerminalConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  account    TradingAccount?       @relation(fields: [accountId], references: [id], onDelete: SetNull)
+
+  @@unique([connectionId, orderTicket])
+  @@index([userId, connectionId, isPending, state])
+  @@index([connectionId, positionId])
+}
+
+model Mt5ExecutionDeal {
+  id                       String    @id @default(cuid())
+  userId                   String
+  connectionId             String
+  accountId                String?
+  dealTicket               String
+  orderTicket              String?
+  positionId               String?
+  symbol                   String?
+  dealType                 String    // buy | sell | balance | credit | charge | correction | bonus | commission
+  entryKind                String    // in | out | inout | out_by | non_trading
+  classification           String    // trade_entry | trade_exit | trade_reversal | close_by | deposit | withdrawal | credit | fee_adjustment | balance_correction | other
+  volume                   String    @default("0")
+  price                    String    @default("0")
+  executionTimeUtc         DateTime
+  executionTimeMs          BigInt?
+  brokerSourceTimestampRaw String?
+  profitCents              Int       @default(0)
+  commissionCents          Int       @default(0)
+  swapCents                Int       @default(0)
+  feeCents                 Int       @default(0)
+  currency                 String    @default("USD")
+  magicNumber              String?
+  comment                  String?
+  reason                   String?
+  externalId               String?
+  payloadDigest            String
+  revisionCount            Int       @default(0)
+  revisionHistoryJson      String?
+  isDeletedOnBroker        Boolean   @default(false)
+  ingestionStatus          String    @default("persisted") // persisted | linked | ignored | pending_review | anomaly
+  linkedTradeId            String?
+  linkedExecutionId        String?
+  rawPayloadJson           String?
+  createdAt                DateTime  @default(now())
+  updatedAt                DateTime  @updatedAt
+
+  user       User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  connection Mt5TerminalConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  account    TradingAccount?       @relation(fields: [accountId], references: [id], onDelete: SetNull)
+
+  @@unique([connectionId, dealTicket])
+  @@index([userId, connectionId, positionId, executionTimeUtc])
+  @@index([userId, classification, executionTimeUtc])
+}
+
+model Mt5OpenPosition {
+  id                        String    @id @default(cuid())
+  userId                    String
+  connectionId              String
+  accountId                 String?
+  positionId                String
+  ticket                    String
+  symbol                    String
+  direction                 String    // long | short
+  volumeInitial             String
+  volumeCurrent             String
+  openPrice                 String
+  currentPrice              String
+  stopLoss                  String?
+  takeProfit                String?
+  initialStopLossObserved   String?
+  initialStopObservedAt     DateTime?
+  initialStopEvidence       String    @default("none") // exact_event | polling_window | final_stop_only | none | unverifiable
+  slModificationHistoryJson String    @default("[]")
+  floatingPnlCents          Int       @default(0)
+  swapCents                 Int       @default(0)
+  marginRequiredCents       Int?
+  exposureNotionalCents     Int?
+  openTimeUtc               DateTime
+  lastPollAt                DateTime  @default(now())
+  magicNumber               String?
+  comment                   String?
+  linkedTradeId             String?
+  isOpen                    Boolean   @default(true)
+  closedAt                  DateTime?
+  createdAt                 DateTime  @default(now())
+  updatedAt                 DateTime  @updatedAt
+
+  user       User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  connection Mt5TerminalConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  account    TradingAccount?       @relation(fields: [accountId], references: [id], onDelete: SetNull)
+
+  @@unique([connectionId, positionId])
+  @@index([userId, connectionId, isOpen])
+}
+
+model Mt5BrokerTradeLink {
+  id                      String   @id @default(cuid())
+  userId                  String
+  connectionId            String
+  accountId               String?
+  positionId              String
+  tradeId                 String
+  matchType               String   @default("auto_created") // auto_created | user_linked | candidate_pending | kept_separate
+  confidenceScore         Float    @default(1)
+  evidenceJson            String?
+  brokerReportedNetCents  Int      @default(0)
+  brokerReportedGrossCents Int     @default(0)
+  brokerReportedCostsCents Int     @default(0)
+  canonicalNetCents       Int      @default(0)
+  pnlDiscrepancyCents     Int      @default(0)
+  reconciliationStatus    String   @default("matched") // matched | minor_diff | discrepancy | unresolved
+  firstObservedAt         DateTime @default(now())
+  lastSyncedAt            DateTime @default(now())
+
+  user       User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  connection Mt5TerminalConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  account    TradingAccount?       @relation(fields: [accountId], references: [id], onDelete: SetNull)
+  trade      Trade                 @relation(fields: [tradeId], references: [id], onDelete: Cascade)
+
+  @@unique([connectionId, positionId, tradeId])
+  @@index([userId, matchType])
+  @@index([tradeId])
+}
+
+model Mt5SymbolSpec {
+  id                    String   @id @default(cuid())
+  userId                String
+  connectionId          String
+  brokerSymbol          String
+  canonicalSymbol       String?
+  canonicalInstrumentId String?
+  mappingConfidence     String   @default("unmapped") // exact | normalized_suffix | user_mapped | unmapped
+  mappingVerifiedByUser Boolean  @default(false)
+  description           String?
+  baseCurrency          String?
+  profitCurrency        String?
+  marginCurrency        String?
+  contractSize          String   @default("1")
+  tickSize              String   @default("0.0001")
+  tickValue             String?
+  tickValueProfit       String?
+  tickValueLoss         String?
+  point                 String?
+  digits                Int      @default(5)
+  volumeMin             String?
+  volumeMax             String?
+  volumeStep            String?
+  calcMode              String?
+  tradeMode             String?
+  marginInitial         String?
+  marginMaintenance     String?
+  rawSpecJson           String?
+  lastVerifiedAt        DateTime @default(now())
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  user       User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  connection Mt5TerminalConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+
+  @@unique([connectionId, brokerSymbol])
+  @@index([userId, mappingConfidence])
+}
+
+model Mt5BackfillRun {
+  id                     String    @id @default(cuid())
+  userId                 String
+  connectionId           String
+  rangePreset            String    @default("90d") // all | 30d | 90d | 180d | 365d | custom
+  fromDateUtc            DateTime?
+  toDateUtc              DateTime?
+  cursorAtUtc            DateTime?
+  status                 String    @default("queued") // queued | running | completed | completed_with_gaps | interrupted | failed | cancelled
+  windowsTotal           Int       @default(0)
+  windowsCompleted       Int       @default(0)
+  recordsDiscovered      Int       @default(0)
+  ordersProcessed        Int       @default(0)
+  dealsProcessed         Int       @default(0)
+  tradesReconstructed    Int       @default(0)
+  positionsReconstructed Int       @default(0)
+  recordsSkipped         Int       @default(0)
+  possibleDuplicates     Int       @default(0)
+  errorsCount            Int       @default(0)
+  earliestRecordAt       DateTime?
+  latestRecordAt         DateTime?
+  gapsJson               String    @default("[]")
+  errorSummary           String?
+  startedAt              DateTime  @default(now())
+  finishedAt             DateTime?
+  updatedAt              DateTime  @updatedAt
+
+  user       User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  connection Mt5TerminalConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+
+  @@index([userId, connectionId, startedAt])
 }
 
 

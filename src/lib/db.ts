@@ -66,7 +66,9 @@ function hasCurrentPrismaDelegates(client: PrismaClient | undefined): boolean {
     typeof anyClient.propChallengeRulebookVersion?.findFirst === "function" &&
     typeof anyClient.propRulebookTemplate?.findMany === "function" &&
     typeof anyClient.propRuleEvent?.findMany === "function" &&
-    typeof anyClient.accountEquitySnapshot?.findMany === "function"
+    typeof anyClient.accountEquitySnapshot?.findMany === "function" &&
+    typeof anyClient.mt5Device?.findMany === "function" &&
+    typeof anyClient.mt5TerminalConnection?.findMany === "function"
   );
 }
 

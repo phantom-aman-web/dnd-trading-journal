@@ -137,6 +137,78 @@ export const USER_OWNED_DATA_MANIFEST: DeletionManifestEntry[] = [
     deleteAccountAction: "delete",
   },
 
+  // Native MetaTrader 5 (MT5) Read-Only Connector & Ingestion Engine
+  {
+    model: "Mt5BrokerTradeLink",
+    category: "integrations",
+    ownershipPath: "userId",
+    clearWorkspaceAction: "delete",
+    deleteAccountAction: "delete",
+  },
+  {
+    model: "Mt5OpenPosition",
+    category: "integrations",
+    ownershipPath: "userId",
+    clearWorkspaceAction: "delete",
+    deleteAccountAction: "delete",
+  },
+  {
+    model: "Mt5ExecutionDeal",
+    category: "integrations",
+    ownershipPath: "userId",
+    clearWorkspaceAction: "delete",
+    deleteAccountAction: "delete",
+  },
+  {
+    model: "Mt5OrderRecord",
+    category: "integrations",
+    ownershipPath: "userId",
+    clearWorkspaceAction: "delete",
+    deleteAccountAction: "delete",
+  },
+  {
+    model: "Mt5SymbolSpec",
+    category: "integrations",
+    ownershipPath: "userId",
+    clearWorkspaceAction: "delete",
+    deleteAccountAction: "delete",
+  },
+  {
+    model: "Mt5BackfillRun",
+    category: "integrations",
+    ownershipPath: "userId",
+    clearWorkspaceAction: "delete",
+    deleteAccountAction: "delete",
+  },
+  {
+    model: "Mt5IngestionBatch",
+    category: "integrations",
+    ownershipPath: "userId",
+    clearWorkspaceAction: "delete",
+    deleteAccountAction: "delete",
+  },
+  {
+    model: "Mt5TerminalConnection",
+    category: "integrations",
+    ownershipPath: "userId",
+    clearWorkspaceAction: "delete",
+    deleteAccountAction: "delete",
+  },
+  {
+    model: "Mt5Device",
+    category: "integrations",
+    ownershipPath: "userId",
+    clearWorkspaceAction: "delete",
+    deleteAccountAction: "delete",
+  },
+  {
+    model: "Mt5PairingCode",
+    category: "integrations",
+    ownershipPath: "userId",
+    clearWorkspaceAction: "delete",
+    deleteAccountAction: "delete",
+  },
+
   // Economic Calendar OCR & Watchlist
   {
     model: "EconomicCalendarEvent",
@@ -732,6 +804,40 @@ async function deleteWorkspaceRecords(
   counts.TelegramDelivery = rTelegramDelivery.count;
   counts.TelegramTradePost = rTelegramTradePost.count;
 
+  // Delete MT5 children before Trade/TradingAccount/Connection parents
+  const [
+    rMt5BrokerTradeLink,
+    rMt5OpenPosition,
+    rMt5ExecutionDeal,
+    rMt5OrderRecord,
+    rMt5SymbolSpec,
+  ] = await Promise.all([
+    db.mt5BrokerTradeLink.deleteMany({ where: { userId } }),
+    db.mt5OpenPosition.deleteMany({ where: { userId } }),
+    db.mt5ExecutionDeal.deleteMany({ where: { userId } }),
+    db.mt5OrderRecord.deleteMany({ where: { userId } }),
+    db.mt5SymbolSpec.deleteMany({ where: { userId } }),
+  ]);
+  counts.Mt5BrokerTradeLink = rMt5BrokerTradeLink.count;
+  counts.Mt5OpenPosition = rMt5OpenPosition.count;
+  counts.Mt5ExecutionDeal = rMt5ExecutionDeal.count;
+  counts.Mt5OrderRecord = rMt5OrderRecord.count;
+  counts.Mt5SymbolSpec = rMt5SymbolSpec.count;
+
+  // Delete MT5 children before parent connection & device to prevent Postgres FK cascade deadlocks
+  const [rMt5BackfillRun, rMt5IngestionBatch] = await Promise.all([
+    db.mt5BackfillRun.deleteMany({ where: { userId } }),
+    db.mt5IngestionBatch.deleteMany({ where: { userId } }),
+  ]);
+  const rMt5TerminalConnection = await db.mt5TerminalConnection.deleteMany({ where: { userId } });
+  const rMt5PairingCode = await db.mt5PairingCode.deleteMany({ where: { userId } });
+  const rMt5Device = await db.mt5Device.deleteMany({ where: { userId } });
+  counts.Mt5BackfillRun = rMt5BackfillRun.count;
+  counts.Mt5IngestionBatch = rMt5IngestionBatch.count;
+  counts.Mt5TerminalConnection = rMt5TerminalConnection.count;
+  counts.Mt5Device = rMt5Device.count;
+  counts.Mt5PairingCode = rMt5PairingCode.count;
+
   const [
     rTelegramCustomTemplate,
     rTelegramPublishingSettings,
@@ -985,6 +1091,34 @@ export async function verifyUserWorkspaceCleared(
   ]);
 
   const [
+    Mt5BrokerTradeLink,
+    Mt5OpenPosition,
+    Mt5ExecutionDeal,
+    Mt5OrderRecord,
+    Mt5SymbolSpec,
+  ] = await Promise.all([
+    db.mt5BrokerTradeLink.count({ where: { userId } }),
+    db.mt5OpenPosition.count({ where: { userId } }),
+    db.mt5ExecutionDeal.count({ where: { userId } }),
+    db.mt5OrderRecord.count({ where: { userId } }),
+    db.mt5SymbolSpec.count({ where: { userId } }),
+  ]);
+
+  const [
+    Mt5BackfillRun,
+    Mt5IngestionBatch,
+    Mt5TerminalConnection,
+    Mt5Device,
+    Mt5PairingCode,
+  ] = await Promise.all([
+    db.mt5BackfillRun.count({ where: { userId } }),
+    db.mt5IngestionBatch.count({ where: { userId } }),
+    db.mt5TerminalConnection.count({ where: { userId } }),
+    db.mt5Device.count({ where: { userId } }),
+    db.mt5PairingCode.count({ where: { userId } }),
+  ]);
+
+  const [
     TelegramCustomTemplate,
     TelegramPublishingSettings,
     TelegramReminderSettings,
@@ -1118,6 +1252,16 @@ export async function verifyUserWorkspaceCleared(
   ]);
 
   const remainingCounts: Record<string, number> = {
+    Mt5BrokerTradeLink,
+    Mt5OpenPosition,
+    Mt5ExecutionDeal,
+    Mt5OrderRecord,
+    Mt5SymbolSpec,
+    Mt5BackfillRun,
+    Mt5IngestionBatch,
+    Mt5TerminalConnection,
+    Mt5Device,
+    Mt5PairingCode,
     TelegramNewsAlertDelivery,
     TelegramNewsAlertSettings,
     TelegramReminder,

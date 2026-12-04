@@ -41,6 +41,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
+import { mt5StatusBadge } from "@/components/mt5/mt5-workspace-panel";
 import { formatCents, formatSignedCents } from "@/lib/money";
 import type {
   AccountSaverRecoveryCondition,
@@ -403,6 +404,42 @@ export function PropRulesCompliancePanel({
             </ul>
           </div>
         )}
+
+        {evaluation.mt5Telemetry && (() => {
+          const tel = evaluation.mt5Telemetry;
+          const badge = mt5StatusBadge(tel.effectiveStatus);
+          return (
+            <div className="p-3 rounded-lg border border-emerald-500/25 bg-emerald-500/5 text-xs space-y-2">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div className="font-semibold text-foreground flex items-center gap-2 flex-wrap">
+                  <Activity className="h-3.5 w-3.5 text-emerald-500 shrink-0" />
+                  <span>MT5 Live Account Monitor: {tel.brokerCompany} #{tel.accountLogin}</span>
+                  <Badge variant="outline" className={cn("text-[10px]", badge.className)}>
+                    {badge.label}
+                  </Badge>
+                </div>
+                <div className="text-[11px] text-muted-foreground flex items-center gap-3 flex-wrap">
+                  <span>Telemetry: <strong className="text-foreground">{tel.completenessPct}%</strong></span>
+                  <span>Live Open: <strong className="text-foreground">{tel.openPositionsCount}</strong></span>
+                  <span>Pending Orders: <strong className="text-foreground">{tel.pendingOrdersCount}</strong></span>
+                </div>
+              </div>
+              {tel.incompleteWindows.length > 0 && (
+                <div className="p-2 rounded border border-amber-500/30 bg-amber-500/10 text-[11px] text-amber-800 dark:text-amber-200 space-y-0.5">
+                  <div className="font-semibold flex items-center gap-1.5">
+                    <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                    MT5 Telemetry Gap Detected ({tel.incompleteWindows.length} window{tel.incompleteWindows.length > 1 ? "s" : ""})
+                  </div>
+                  {tel.incompleteWindows.slice(0, 2).map((g, i) => (
+                    <div key={i}>
+                      {g.fromUtc.slice(0, 16).replace("T", " ")} → {g.toUtc.slice(0, 16).replace("T", " ")} UTC · {g.reason}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          );
+        })()}
       </div>
 
       {/* Live Drawdown, Daily Loss, Target, Profitable Days & Time Limit Compact Cards */}
@@ -450,7 +487,7 @@ export function PropRulesCompliancePanel({
         <div className="p-3.5 rounded-xl border border-border bg-card space-y-1.5">
           <div className="text-[10px] font-mono uppercase text-muted-foreground">Time & Special Mechanisms</div>
           <div className="font-bold text-sm font-mono text-foreground">
-            {tlm.hasLimit ? `${tlm.remainingDays} / ${tlm.limitDays} ${tlm.limitUnit}d left` : "Unlimited Time"}
+            {tlm.hasLimit ? `${tlm.remainingDays} / ${tlm.limitDays} ${tlm.limitUnit} ${tlm.limitDays === 1 ? "day" : "days"} left` : "Unlimited Time"}
           </div>
           <div className="text-[11px] text-muted-foreground space-y-0.5">
             {tlm.combinedGroup && <div>Combined deadline: {tlm.combinedGroup}</div>}

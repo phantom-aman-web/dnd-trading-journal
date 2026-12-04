@@ -612,4 +612,17 @@ export interface RulebookEvaluationResult {
   evaluatedRules: EvaluatedRuleResult[];
   ruleEventsToSync: RuleEventDraft[];
   evaluatedAt: string;
+  mt5Telemetry?: {
+    connected: boolean;
+    connectionId: string;
+    effectiveStatus: string;
+    accountLogin: string;
+    brokerCompany: string;
+    completenessPct: number;
+    openPositionsCount: number;
+    pendingOrdersCount: number;
+    lastSyncAt: string | null;
+    incompleteWindows: Array<{ fromUtc: string; toUtc: string; reason: string }>;
+    missingCategories: string[];
+  } | null;
 }

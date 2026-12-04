@@ -2349,6 +2349,7 @@ export function TradeFormView() {
       const manualAmountNum = parseFloat(String(form.manualPnlAmount ?? "").trim());
       const manualAmountCents = Number.isFinite(manualAmountNum) ? Math.round(manualAmountNum * 100) : null;
 
+      const isMt5SyncedEdit = Boolean(editingId && existing?.sourceType === "mt5");
       const payload: any = {
         publishToTelegram: asDraft ? false : publishToTelegram,
         ...(telegramRequestId ? { telegramRequestId } : {}),
@@ -2362,21 +2363,33 @@ export function TradeFormView() {
               },
             }
           : {}),
-        accountId: form.accountId,
-        instrumentSymbol: normalizeSymbol(form.instrumentSymbol),
-        market: selectedInstrument.market ?? "custom",
-        direction: form.direction,
-        status: asDraft ? "open" : effectiveLifecycle,
-        outcome: asDraft ? "pending" : (isPartial ? "pending" : form.outcome),
-        resultMode: isClosedResultMode(form.status, form.resultMode),
-        ...(isManualPnlMode && manualAmountCents != null
+        ...(!isMt5SyncedEdit
           ? {
-              ...(form.manualPnlKind === "gross"
-                ? { manualGrossPnlCents: manualAmountCents }
-                : { manualNetPnlCents: manualAmountCents }),
-              manualPnlCurrency: (form.manualPnlCurrency || accountCurrency).trim().toUpperCase(),
-              manualPnlKind: form.manualPnlKind,
-              manualCostsIncluded: form.manualPnlKind !== "gross",
+              accountId: form.accountId,
+              instrumentSymbol: normalizeSymbol(form.instrumentSymbol),
+              market: selectedInstrument.market ?? "custom",
+              direction: form.direction,
+              status: asDraft ? "open" : effectiveLifecycle,
+              outcome: asDraft ? "pending" : (isPartial ? "pending" : form.outcome),
+              resultMode: isClosedResultMode(form.status, form.resultMode),
+              ...(isManualPnlMode && manualAmountCents != null
+                ? {
+                    ...(form.manualPnlKind === "gross"
+                      ? { manualGrossPnlCents: manualAmountCents }
+                      : { manualNetPnlCents: manualAmountCents }),
+                    manualPnlCurrency: (form.manualPnlCurrency || accountCurrency).trim().toUpperCase(),
+                    manualPnlKind: form.manualPnlKind,
+                    manualCostsIncluded: form.manualPnlKind !== "gross",
+                  }
+                : {}),
+              positionSize: isPlanned ? form.lotSize : (form.actualLotSize || form.lotSize),
+              executions: isPlanned ? [] : executions,
+              feesCents: toOptionalCents(form.fees),
+              commissionCents: toOptionalCents(form.commission),
+              swapCents: toOptionalCents(form.swap),
+              slippageCents: toOptionalCents(form.slippage),
+              entryTime: isPlanned ? null : entryDateTime.toISOString(),
+              exitTime: exitDateTime ? exitDateTime.toISOString() : null,
             }
           : {}),
         plannedQuantity: form.lotSize || null,
@@ -2407,14 +2420,6 @@ export function TradeFormView() {
         plannedRiskPct: Number.isFinite(riskPctNum) && riskPctNum > 0
           ? (riskPctNum / 100).toFixed(8).replace(/\.?0+$/, "")
           : null,
-        positionSize: isPlanned ? form.lotSize : (form.actualLotSize || form.lotSize),
-        executions: isPlanned ? [] : executions,
-        feesCents: toOptionalCents(form.fees),
-        commissionCents: toOptionalCents(form.commission),
-        swapCents: toOptionalCents(form.swap),
-        slippageCents: toOptionalCents(form.slippage),
-        entryTime: isPlanned ? null : entryDateTime.toISOString(),
-        exitTime: exitDateTime ? exitDateTime.toISOString() : null,
         tradingTimezone: appTimezone,
         setup: {
           ...form.setup,
@@ -2466,39 +2471,57 @@ export function TradeFormView() {
       // Build rich optimistic preview object matching TradesLog/Dashboard shape
       const selectedAccObj = accounts.find((a: any) => a.id === form.accountId);
       const selectedStratObj = strategies.find((s: any) => s.id === form.strategyId);
-      const optimisticRow = {
-        ...payloadWithMedia,
-        id: tempId ?? editingId,
-        userId: meta?.user?.id || "local",
-        status: asDraft
-          ? "draft"
-          : form.status === "closed"
-            ? form.outcome
-            : form.status,
-        netPnlCents:
-          !asDraft && (form.status === "closed" || isPartial) && quickMetrics?.previewStatus === "verified" && quickRealizedCents != null
-            ? quickRealizedCents
-            : 0,
-        actualR:
-          !asDraft && (form.status === "closed" || isPartial) && quickMetrics?.previewStatus === "verified"
-            ? (quickMetrics.metrics?.actualR ?? null)
-            : null,
-        account: selectedAccObj ? { id: selectedAccObj.id, name: selectedAccObj.name } : null,
-        strategy: selectedStratObj ? { id: selectedStratObj.id, name: selectedStratObj.name } : null,
-        setupJson: JSON.stringify({
-          ...(payload.setup || {}),
-          _outcomeSelection: {
-            selectedOutcome: asDraft ? "pending" : (isPartial ? "pending" : form.outcome),
-            source: "user",
-            resultMode: isClosedResultMode(form.status, form.resultMode),
-            ...(isQualitativeMode ? { isQualitativeOnly: true } : {}),
-            ...(isEstimatedPreview ? { isEstimatedResult: true } : {}),
-          },
-        }),
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-        _isProvisional: true,
-      };
+      const optimisticRow = isMt5SyncedEdit && existing
+        ? {
+            ...existing,
+            ...payloadWithMedia,
+            setupJson: existing.setupJson,
+            netPnlCents: existing.netPnlCents,
+            grossPnlCents: existing.grossPnlCents,
+            actualR: existing.actualR,
+            status: existing.status,
+            entryTime: existing.entryTime,
+            exitTime: existing.exitTime,
+            executions: existing.executions,
+            mt5BrokerLinks: existing.mt5BrokerLinks,
+            account: selectedAccObj ? { id: selectedAccObj.id, name: selectedAccObj.name } : existing.account,
+            strategy: selectedStratObj ? { id: selectedStratObj.id, name: selectedStratObj.name } : null,
+            updatedAt: new Date().toISOString(),
+            _isProvisional: true,
+          }
+        : {
+            ...payloadWithMedia,
+            id: tempId ?? editingId,
+            userId: meta?.user?.id || "local",
+            status: asDraft
+              ? "draft"
+              : form.status === "closed"
+                ? form.outcome
+                : form.status,
+            netPnlCents:
+              !asDraft && (form.status === "closed" || isPartial) && quickMetrics?.previewStatus === "verified" && quickRealizedCents != null
+                ? quickRealizedCents
+                : 0,
+            actualR:
+              !asDraft && (form.status === "closed" || isPartial) && quickMetrics?.previewStatus === "verified"
+                ? (quickMetrics.metrics?.actualR ?? null)
+                : null,
+            account: selectedAccObj ? { id: selectedAccObj.id, name: selectedAccObj.name } : null,
+            strategy: selectedStratObj ? { id: selectedStratObj.id, name: selectedStratObj.name } : null,
+            setupJson: JSON.stringify({
+              ...(payload.setup || {}),
+              _outcomeSelection: {
+                selectedOutcome: asDraft ? "pending" : (isPartial ? "pending" : form.outcome),
+                source: "user",
+                resultMode: isClosedResultMode(form.status, form.resultMode),
+                ...(isQualitativeMode ? { isQualitativeOnly: true } : {}),
+                ...(isEstimatedPreview ? { isEstimatedResult: true } : {}),
+              },
+            }),
+            createdAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+            _isProvisional: true,
+          };
 
       if (!editingId && tempId) {
         qc.setQueriesData({ queryKey: ["trades"] }, (old: any) => optimisticInsert(old, optimisticRow));

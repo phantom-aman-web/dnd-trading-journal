@@ -72,6 +72,7 @@ import { TimezoneSelect } from "@/components/common/timezone-select";
 import { toast } from "sonner";
 import { PreferencesCenterTab } from "@/components/settings/preferences-center-tab";
 import { TelegramSettingsTab } from "@/components/settings/telegram-settings-tab";
+import { Mt5SettingsTab } from "@/components/settings/mt5-settings-tab";
 import {
   LogOut,
   Save,
@@ -89,6 +90,7 @@ import {
   ChevronRight,
   Send,
   Download,
+  Activity,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { FieldLabel } from "@/components/common/field-label";
@@ -465,6 +467,23 @@ export function SettingsView() {
                 </div>
                 <ChevronRight className="h-4 w-4 text-muted-foreground shrink-0" />
               </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileTab("mt5");
+                  setActiveTab("mt5");
+                }}
+                className="w-full flex items-center justify-between p-4 hover:bg-muted/50 active:bg-muted text-left transition-colors"
+              >
+                <div className="flex items-center gap-3">
+                  <div className="p-2 rounded-lg bg-emerald-500/10 text-emerald-500">
+                    <Activity className="h-5 w-5" />
+                  </div>
+                  <div className="text-sm font-semibold text-foreground">MetaTrader 5 (MT5)</div>
+                </div>
+                <ChevronRight className="h-4 w-4 text-muted-foreground shrink-0" />
+              </button>
             </div>
 
             <div className="pt-2">
@@ -507,6 +526,7 @@ export function SettingsView() {
               <SettingsTabTrigger value="trading" icon={Sliders}>Trading</SettingsTabTrigger>
               <SettingsTabTrigger value="preferences" icon={SlidersHorizontal}>Preferences</SettingsTabTrigger>
               <SettingsTabTrigger value="telegram" icon={Send}>Telegram</SettingsTabTrigger>
+              <SettingsTabTrigger value="mt5" icon={Activity}>MetaTrader 5</SettingsTabTrigger>
               <SettingsTabTrigger value="legal" icon={Shield}>Legal</SettingsTabTrigger>
             </TabsList>
           </div>
@@ -922,18 +942,31 @@ export function SettingsView() {
                       </Button>
                     </div>
 
-                    <div className="p-3 rounded-lg bg-muted/30 border border-border/50 flex items-center justify-between">
+                    <div className="p-3 rounded-lg bg-muted/30 border border-border/50 flex items-center justify-between gap-2">
                       <div className="font-semibold text-foreground flex items-center gap-1.5">
                         <Shield className="h-3.5 w-3.5 text-emerald-500" /> Read-Only Broker Sync
                       </div>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => navigate("accounts")}
-                        className="text-xs text-primary h-7"
-                      >
-                        Accounts
-                      </Button>
+                      <div className="flex items-center gap-1">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => {
+                            setActiveTab("mt5");
+                            setMobileTab("mt5");
+                          }}
+                          className="text-xs text-primary h-7"
+                        >
+                          Connect MT5
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => navigate("accounts")}
+                          className="text-xs text-muted-foreground h-7"
+                        >
+                          Accounts
+                        </Button>
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -1306,6 +1339,11 @@ export function SettingsView() {
           {/* TELEGRAM TAB ------------------------------------------------ */}
           <TabsContent value="telegram" className="mt-6 space-y-6 focus-visible:outline-none">
             <TelegramSettingsTab />
+          </TabsContent>
+
+          {/* METATRADER 5 TAB -------------------------------------------- */}
+          <TabsContent value="mt5" className="mt-6 space-y-6 focus-visible:outline-none">
+            <Mt5SettingsTab />
           </TabsContent>
 
           {/* LEGAL TAB -------------------------------------------------- */}

@@ -102,6 +102,9 @@ interface TradeRow {
   tagsJson?: string | null;
   notes?: string | null;
   isDemoSample?: boolean;
+  sourceType?: string | null;
+  externalPositionId?: string | null;
+  executions?: Array<{ id?: string; kind: string; price?: string | number | null; quantity?: string | number | null }>;
 }
 
 interface TradesResponse {
@@ -1259,6 +1262,19 @@ export function TradesLogView() {
                             DEMO RECORD
                           </span>
                         )}
+                        {(t.sourceType === "mt5" || t.sourceType === "mt5_sync") && (
+                          <span
+                            className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30"
+                            title={t.externalPositionId ? `MT5 Pos #${t.externalPositionId}` : "Synced from MetaTrader 5"}
+                          >
+                            MT5
+                          </span>
+                        )}
+                        {(t.executions?.length ?? 0) > 2 && (
+                          <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-medium bg-muted text-muted-foreground border border-border">
+                            {t.executions!.length} fills
+                          </span>
+                        )}
                       </div>
                       <div
                         className={cn(
@@ -1528,6 +1544,19 @@ export function TradesLogView() {
                             {isSyntheticSampleTrade(t) && (
                               <span className="inline-flex items-center px-1.5 py-0.2 rounded text-[10px] font-semibold bg-amber-500/10 text-amber-500 border border-amber-500/30">
                                 DEMO
+                              </span>
+                            )}
+                            {(t.sourceType === "mt5" || t.sourceType === "mt5_sync") && (
+                              <span
+                                className="inline-flex items-center px-1.5 py-0.2 rounded text-[10px] font-semibold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30"
+                                title={t.externalPositionId ? `MT5 Pos #${t.externalPositionId}` : "Synced from MetaTrader 5"}
+                              >
+                                MT5
+                              </span>
+                            )}
+                            {(t.executions?.length ?? 0) > 2 && (
+                              <span className="inline-flex items-center px-1.5 py-0.2 rounded text-[10px] font-medium bg-muted text-muted-foreground border border-border">
+                                {t.executions!.length} fills
                               </span>
                             )}
                           </div>
