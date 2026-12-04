@@ -1396,19 +1396,6 @@ export function TradesLogView() {
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
-                              navigate("tradeNew", { id: t.id });
-                            }}
-                            className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-border bg-background hover:bg-muted text-[10px] font-medium text-foreground"
-                            title="Edit trade details & journal"
-                          >
-                            Edit
-                          </button>
-                        )}
-                        {!t.isDraft && (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
                               setTelegramComposerTradeId(t.id);
                             }}
                             className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-border bg-background hover:bg-muted text-[10px] font-medium text-primary"
@@ -1756,19 +1743,6 @@ export function TradesLogView() {
                               >
                                 <Lock className="h-3 w-3" />
                                 {st.label === "Partially Closed" ? "Close Rem." : "Close"}
-                              </Button>
-                            )}
-                            {!t.isDraft && t.status !== "planned" && (
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                className="h-7 px-2 text-[11px] font-medium"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  navigate("tradeNew", { id: t.id });
-                                }}
-                              >
-                                Edit
                               </Button>
                             )}
                             {!t.isDraft && (

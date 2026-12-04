@@ -1499,4 +1499,390 @@ describe("AlphaPips MT5 Read-Only Connector & Sync Engine", () => {
       await deleteUserAccountData(uidMgmt, { storageDeleter: async () => {}, webhookDeleter: async () => {} });
     }
   }, 60000);
+
+  it("7. MT5 Trade Journal Edit & Re-Sync Preservation: Open, Closed, Multi-Entry, Partial-Exit, Snapshot & No-Snapshot variants", async () => {
+    const uidEdit = `test_mt5_edit_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    await db.user.create({
+      data: {
+        id: uidEdit,
+        email: `${uidEdit}@example.com`,
+        name: "MT5 Edit Matrix",
+        passwordHash: "hash_edit",
+      },
+    });
+    try {
+      const acc = await db.tradingAccount.create({
+        data: {
+          userId: uidEdit,
+          name: "Edit Matrix MT5",
+          accountType: "live",
+          currency: "USD",
+          startingBalanceCents: 1_000_000,
+          currentBalanceCents: 1_000_000,
+        },
+      });
+      const strat = await db.strategy.create({
+        data: { userId: uidEdit, name: "Matrix Strategy" },
+      });
+
+      const pair = await createMt5PairingCode(uidEdit, "Edit Matrix Host");
+      const redeemed = await redeemMt5PairingCode({
+        pairingCode: pair.pairingCode,
+        deviceName: "Edit Matrix Host",
+        connectorVersion: "1.0.0",
+        schemaVersion: MT5_SCHEMA_VERSION,
+        requestedScopes: ["mt5:read_only"],
+        terminals: [
+          {
+            terminal: { terminalPath: "C:\\EditMatrix\\terminal64.exe", connected: true },
+            account: {
+              brokerCompany: "Neomaaa Ltd",
+              serverName: "Neomaaa-Live",
+              accountLogin: "992201",
+              accountMode: "hedging",
+              marginMode: "hedging",
+              currency: "USD",
+              balanceCents: 1_000_000,
+              equityCents: 1_000_000,
+            },
+          },
+        ],
+      });
+      const connId = redeemed.connections[0].id;
+      await confirmMt5AccountMapping({
+        userId: uidEdit,
+        connectionId: connId,
+        targetAccountId: acc.id,
+        createNewAccount: false,
+      });
+
+      const now = Date.now();
+      // Batch 1 covers all 6 variants:
+      // P_OPEN (open position w/ SL + TP)
+      // P_CLOSED_SNAP (closed single-fill w/ initial SL snapshot)
+      // P_CLOSED_NOSNAP (closed single-fill without SL snapshot)
+      // P_MULTI_ENTRY (2 entry fills + 1 exit)
+      // P_PARTIAL (partial exit still open)
+      const batch1 = Mt5IngestBatchSchema.parse({
+        schemaVersion: MT5_SCHEMA_VERSION,
+        batchId: `edit-batch-1-${uidEdit}`,
+        requestId: `edit-req-1-${uidEdit}`,
+        connectionId: connId,
+        accountIdentity: {
+          brokerCompany: "Neomaaa Ltd",
+          serverName: "Neomaaa-Live",
+          accountLogin: "992201",
+          currency: "USD",
+        },
+        sentAtUtc: new Date(now).toISOString(),
+        accountSnapshot: {
+          recordedAtUtc: new Date(now).toISOString(),
+          balanceCents: 1_025_000,
+          equityCents: 1_025_000,
+          floatingPnlCents: 0,
+        },
+        openPositions: [
+          {
+            positionId: "P_OPEN",
+            ticket: "T_OPEN",
+            symbol: "EURUSD",
+            direction: "long",
+            volumeInitial: "0.20",
+            volumeCurrent: "0.20",
+            openPrice: "1.10000",
+            currentPrice: "1.10200",
+            stopLoss: "1.09500",
+            takeProfit: "1.11000",
+            initialStopLossObserved: "1.09500",
+            initialStopEvidence: "exact_event",
+            floatingPnlCents: 4000,
+            swapCents: 0,
+            openTimeUtc: new Date(now - 900_000).toISOString(),
+          },
+          {
+            positionId: "P_PARTIAL",
+            ticket: "T_PART",
+            symbol: "EURUSD",
+            direction: "long",
+            volumeInitial: "0.40",
+            volumeCurrent: "0.20",
+            openPrice: "1.10000",
+            currentPrice: "1.10300",
+            stopLoss: "1.09600",
+            takeProfit: "1.11200",
+            initialStopLossObserved: "1.09600",
+            initialStopEvidence: "polling_window",
+            floatingPnlCents: 6000,
+            swapCents: 0,
+            openTimeUtc: new Date(now - 1_800_000).toISOString(),
+          },
+        ],
+        deals: [
+          {
+            dealTicket: "D_OPEN_1",
+            orderTicket: "O_OPEN_1",
+            positionId: "P_OPEN",
+            symbol: "EURUSD",
+            dealType: "buy",
+            entryKind: "in",
+            volume: "0.20",
+            price: "1.10000",
+            executionTimeUtc: new Date(now - 900_000).toISOString(),
+            profitCents: 0,
+            commissionCents: -100,
+            swapCents: 0,
+            feeCents: 0,
+            currency: "USD",
+            brokerInitialStopLoss: "1.09500",
+            brokerInitialStopEvidence: "exact_event",
+            brokerTakeProfit: "1.11000",
+          },
+          {
+            dealTicket: "D_SNAP_1",
+            orderTicket: "O_SNAP_1",
+            positionId: "P_CLOSED_SNAP",
+            symbol: "EURUSD",
+            dealType: "buy",
+            entryKind: "in",
+            volume: "0.10",
+            price: "1.10000",
+            executionTimeUtc: new Date(now - 7_200_000).toISOString(),
+            profitCents: 0,
+            commissionCents: -50,
+            swapCents: 0,
+            feeCents: 0,
+            currency: "USD",
+            brokerInitialStopLoss: "1.09500",
+            brokerInitialStopEvidence: "exact_event",
+            brokerTakeProfit: "1.11000",
+          },
+          {
+            dealTicket: "D_SNAP_2",
+            orderTicket: "O_SNAP_2",
+            positionId: "P_CLOSED_SNAP",
+            symbol: "EURUSD",
+            dealType: "sell",
+            entryKind: "out",
+            volume: "0.10",
+            price: "1.11000",
+            executionTimeUtc: new Date(now - 6_600_000).toISOString(),
+            profitCents: 10_000,
+            commissionCents: -50,
+            swapCents: -20,
+            feeCents: 0,
+            currency: "USD",
+          },
+          {
+            dealTicket: "D_NOSNAP_1",
+            orderTicket: "O_NOSNAP_1",
+            positionId: "P_CLOSED_NOSNAP",
+            symbol: "EURUSD",
+            dealType: "sell",
+            entryKind: "in",
+            volume: "0.10",
+            price: "1.10500",
+            executionTimeUtc: new Date(now - 5_400_000).toISOString(),
+            profitCents: 0,
+            commissionCents: 0,
+            swapCents: 0,
+            feeCents: 0,
+            currency: "USD",
+          },
+          {
+            dealTicket: "D_NOSNAP_2",
+            orderTicket: "O_NOSNAP_2",
+            positionId: "P_CLOSED_NOSNAP",
+            symbol: "EURUSD",
+            dealType: "buy",
+            entryKind: "out",
+            volume: "0.10",
+            price: "1.10000",
+            executionTimeUtc: new Date(now - 4_800_000).toISOString(),
+            profitCents: 5000,
+            commissionCents: 0,
+            swapCents: 0,
+            feeCents: 0,
+            currency: "USD",
+          },
+          {
+            dealTicket: "D_ME_1",
+            orderTicket: "O_ME_1",
+            positionId: "P_MULTI_ENTRY",
+            symbol: "EURUSD",
+            dealType: "buy",
+            entryKind: "in",
+            volume: "0.10",
+            price: "1.10000",
+            executionTimeUtc: new Date(now - 3_600_000).toISOString(),
+            profitCents: 0,
+            commissionCents: -50,
+            swapCents: 0,
+            feeCents: 0,
+            currency: "USD",
+            brokerInitialStopLoss: "1.09400",
+            brokerInitialStopEvidence: "polling_window",
+          },
+          {
+            dealTicket: "D_ME_2",
+            orderTicket: "O_ME_2",
+            positionId: "P_MULTI_ENTRY",
+            symbol: "EURUSD",
+            dealType: "buy",
+            entryKind: "in",
+            volume: "0.10",
+            price: "1.10200",
+            executionTimeUtc: new Date(now - 3_300_000).toISOString(),
+            profitCents: 0,
+            commissionCents: -50,
+            swapCents: 0,
+            feeCents: 0,
+            currency: "USD",
+          },
+          {
+            dealTicket: "D_ME_3",
+            orderTicket: "O_ME_3",
+            positionId: "P_MULTI_ENTRY",
+            symbol: "EURUSD",
+            dealType: "sell",
+            entryKind: "out",
+            volume: "0.20",
+            price: "1.10600",
+            executionTimeUtc: new Date(now - 2_700_000).toISOString(),
+            profitCents: 10_000,
+            commissionCents: -100,
+            swapCents: 0,
+            feeCents: 0,
+            currency: "USD",
+          },
+          {
+            dealTicket: "D_PART_1",
+            orderTicket: "O_PART_1",
+            positionId: "P_PARTIAL",
+            symbol: "EURUSD",
+            dealType: "buy",
+            entryKind: "in",
+            volume: "0.40",
+            price: "1.10000",
+            executionTimeUtc: new Date(now - 1_800_000).toISOString(),
+            profitCents: 0,
+            commissionCents: -100,
+            swapCents: 0,
+            feeCents: 0,
+            currency: "USD",
+            brokerInitialStopLoss: "1.09600",
+            brokerInitialStopEvidence: "polling_window",
+          },
+          {
+            dealTicket: "D_PART_2",
+            orderTicket: "O_PART_2",
+            positionId: "P_PARTIAL",
+            symbol: "EURUSD",
+            dealType: "sell",
+            entryKind: "out",
+            volume: "0.20",
+            price: "1.10300",
+            executionTimeUtc: new Date(now - 1_200_000).toISOString(),
+            profitCents: 6000,
+            commissionCents: -50,
+            swapCents: 0,
+            feeCents: 0,
+            currency: "USD",
+          },
+        ],
+      });
+
+      const ing1 = await ingestMt5Batch({
+        deviceId: redeemed.deviceId,
+        userId: uidEdit,
+        batch: batch1,
+        rawBodyText: "{}",
+      });
+      expect(ing1.statusCode).toBe(200);
+      expect(ing1.ack.tradesCreated).toBe(5);
+
+      const tradesBefore = await db.trade.findMany({
+        where: { userId: uidEdit, externalConnectionId: connId },
+        include: { executions: true },
+        orderBy: { entryTime: "asc" },
+      });
+      expect(tradesBefore.length).toBe(5);
+
+      const byPos = Object.fromEntries(tradesBefore.map((t) => [t.externalPositionId, t]));
+      expect(byPos["P_OPEN"].status).toBe("open");
+      expect(byPos["P_CLOSED_SNAP"].status).toBe("win");
+      expect(parseInitialRiskSnapshot(byPos["P_CLOSED_SNAP"].setupJson)?.initialStopPrice).toBe("1.09500");
+      expect(parseInitialRiskSnapshot(byPos["P_CLOSED_NOSNAP"].setupJson)).toBeNull();
+      expect(byPos["P_MULTI_ENTRY"].executions.filter((e) => e.kind === "entry").length).toBe(2);
+      expect(byPos["P_MULTI_ENTRY"].positionSize).toBe("0.2");
+      expect(byPos["P_PARTIAL"].status).toBe("partial");
+      const metaOpen = JSON.parse(byPos["P_OPEN"].setupJson || "{}")._mt5Meta;
+      expect(metaOpen?.brokerTakeProfit).toBe("1.11000");
+
+      // Simulate user saving journal edits across all 5 trades without modifying broker facts
+      for (const tr of tradesBefore) {
+        const parsedSetup = JSON.parse(tr.setupJson || "{}");
+        await db.trade.update({
+          where: { id: tr.id },
+          data: {
+            strategyId: strat.id,
+            notes: `Journal note for ${tr.externalPositionId}`,
+            tagsJson: JSON.stringify(["mt5-edited", tr.status]),
+            setupJson: JSON.stringify({
+              ...parsedSetup,
+              timeframe: "15m",
+            }),
+          },
+        });
+      }
+
+      // Re-sync MT5 (empty incremental + full position snapshot) -> must NOT duplicate trades or drop user journal edits
+      const batch2 = Mt5IngestBatchSchema.parse({
+        schemaVersion: MT5_SCHEMA_VERSION,
+        batchId: `edit-batch-2-${uidEdit}`,
+        requestId: `edit-req-2-${uidEdit}`,
+        connectionId: connId,
+        accountIdentity: {
+          brokerCompany: "Neomaaa Ltd",
+          serverName: "Neomaaa-Live",
+          accountLogin: "992201",
+          currency: "USD",
+        },
+        sentAtUtc: new Date(now + 10_000).toISOString(),
+        accountSnapshot: {
+          recordedAtUtc: new Date(now + 10_000).toISOString(),
+          balanceCents: 1_025_000,
+          equityCents: 1_029_000,
+          floatingPnlCents: 4000,
+        },
+        openPositions: batch1.openPositions,
+        deals: batch1.deals,
+      });
+      const ing2 = await ingestMt5Batch({
+        deviceId: redeemed.deviceId,
+        userId: uidEdit,
+        batch: batch2,
+        rawBodyText: "{}",
+      });
+      expect(ing2.statusCode).toBe(200);
+      expect(ing2.ack.tradesCreated).toBe(0);
+
+      const tradesAfter = await db.trade.findMany({
+        where: { userId: uidEdit, externalConnectionId: connId },
+        include: { executions: true },
+      });
+      expect(tradesAfter.length).toBe(5);
+      for (const tr of tradesAfter) {
+        expect(tr.strategyId).toBe(strat.id);
+        expect(tr.notes).toBe(`Journal note for ${tr.externalPositionId}`);
+        expect(JSON.parse(tr.tagsJson)).toContain("mt5-edited");
+        const setupObj = JSON.parse(tr.setupJson || "{}");
+        expect(setupObj.timeframe).toBe("15m");
+        expect(setupObj._mt5Meta?.connectionId).toBe(connId);
+      }
+      const multiAfter = tradesAfter.find((t) => t.externalPositionId === "P_MULTI_ENTRY");
+      expect(multiAfter?.executions.length).toBe(3);
+    } finally {
+      await deleteUserAccountData(uidEdit, { storageDeleter: async () => {}, webhookDeleter: async () => {} });
+    }
+  }, 60000);
 });

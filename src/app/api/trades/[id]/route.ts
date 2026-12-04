@@ -87,8 +87,26 @@ export async function GET(_req: NextRequest, ctx: { params: Promise<{ id: string
   // Inline a signed `url` into each media item so the client doesn't need
   // to make N follow-up GET /api/media/[id] requests just to render
   // evidence thumbnails (Fix 3 — media N+1 query).
+  const isMt5Record = trade.sourceType === "mt5" || trade.sourceType === "mt5_sync";
+  const mt5OpenPos = isMt5Record
+    ? await db.mt5OpenPosition.findFirst({
+        where: { userId: user.id, linkedTradeId: id },
+        orderBy: { lastPollAt: "desc" },
+        select: {
+          stopLoss: true,
+          takeProfit: true,
+          initialStopLossObserved: true,
+          isOpen: true,
+          volumeInitial: true,
+          volumeCurrent: true,
+          floatingPnlCents: true,
+          swapCents: true,
+        },
+      })
+    : null;
   const tradeWithUrls = {
     ...trade,
+    mt5LivePosition: mt5OpenPos,
     media: await Promise.all(trade.media.map(async (m) => ({ ...m, url: await buildSignedUrl(m.storedPath) }))),
   };
   setCached(cacheKey, tradeWithUrls, 30_000);
@@ -105,8 +123,9 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
   const body = await parseJson(req);
   if (!body) return bad("Invalid JSON body");
 
+  const isMt5Source = trade.sourceType === "mt5" || trade.sourceType === "mt5_sync";
   const isProtectedMt5BrokerRecord =
-    trade.sourceType === "mt5" && body.allowBrokerFactOverride !== true;
+    isMt5Source && body.allowBrokerFactOverride !== true;
 
   // Mass-assignment protection: explicit allowlist (spec section 102)
   const allowed: Record<string, unknown> = {};
@@ -174,6 +193,7 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
       ...(isProtectedMt5BrokerRecord
         ? {
             ...(existingSetupParsed._economicsProvenance ? { _economicsProvenance: existingSetupParsed._economicsProvenance } : {}),
+            ...(existingSetupParsed._brokerPnlProvenance ? { _brokerPnlProvenance: existingSetupParsed._brokerPnlProvenance } : {}),
             ...(existingSetupParsed._initialRiskSnapshot ? { _initialRiskSnapshot: existingSetupParsed._initialRiskSnapshot } : {}),
             ...(existingSetupParsed._mt5Meta ? { _mt5Meta: existingSetupParsed._mt5Meta } : {}),
             ...(existingSetupParsed._outcomeSelection ? { _outcomeSelection: existingSetupParsed._outcomeSelection } : {}),
@@ -228,7 +248,7 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
     }
   }
 
-  if (trade.sourceType === "mt5" && body.allowBrokerFactOverride === true) {
+  if (isMt5Source && body.allowBrokerFactOverride === true) {
     await audit("trade.mt5_broker_override", "trade", id, {
       reason: "explicit_user_broker_fact_override",
       fields: Object.keys(body),
@@ -532,25 +552,34 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
             ? "Qualitative Only (P&L Unavailable)"
             : "Estimated Economics / Benchmark FX";
 
-    const outcomeResolution = resolveTradeStatusAndOutcome({
-      requestedStatus: reqStatusAfter,
-      requestedOutcome,
-      hasExitFill: hasExitInFills,
-      hasManualPnl,
-      resultMode: isQualitativeClosed
-        ? "qualitative_only"
-        : hasManualPnl
-          ? "manual_pnl"
-          : "executions",
-      engineStatus: engineResult.status,
-      engineOutcome: engineResult.outcome,
-      netPnlCents: recomputedNetPnlCents,
-      economicsTrusted,
-      isEstimated: isEstimatedResult,
-      provenanceLabel,
-      currencyCode: accountCurrency,
-      isDraft: body.isDraft ?? trade.isDraft,
-    });
+    const outcomeResolution = isProtectedMt5BrokerRecord
+      ? {
+          ok: true,
+          persistedStatus: trade.status,
+          selectedOutcome: existingOutcome ?? "pending",
+          isQualitativeOnly: false,
+          error: null,
+          discrepancy: null,
+        }
+      : resolveTradeStatusAndOutcome({
+          requestedStatus: reqStatusAfter,
+          requestedOutcome,
+          hasExitFill: hasExitInFills,
+          hasManualPnl,
+          resultMode: isQualitativeClosed
+            ? "qualitative_only"
+            : hasManualPnl
+              ? "manual_pnl"
+              : "executions",
+          engineStatus: engineResult.status,
+          engineOutcome: engineResult.outcome,
+          netPnlCents: recomputedNetPnlCents,
+          economicsTrusted,
+          isEstimated: isEstimatedResult,
+          provenanceLabel,
+          currencyCode: accountCurrency,
+          isDraft: body.isDraft ?? trade.isDraft,
+        });
     if (!outcomeResolution.ok) {
       return new Response(
         JSON.stringify({
@@ -613,14 +642,29 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
       allowed.setupJson = JSON.stringify({
         ...existingSetupObj,
         _economicsProvenance: preservedProv,
+        ...(existingSetupObj._brokerPnlProvenance ? { _brokerPnlProvenance: existingSetupObj._brokerPnlProvenance } : {}),
         ...(existingSetupObj._mt5Meta ? { _mt5Meta: existingSetupObj._mt5Meta } : {}),
         ...(finalInitialRiskSnapshot ? { _initialRiskSnapshot: finalInitialRiskSnapshot } : {}),
+        ...(typeof body.trailingStopPrice === "string" || typeof body.actualStopPrice === "string"
+          ? { activeStopPrice: body.trailingStopPrice || body.actualStopPrice }
+          : {}),
         ...(typeof body.plannedQuantity === "string" && body.plannedQuantity.trim() !== ""
           ? { plannedQuantity: body.plannedQuantity }
           : storedPlannedQty
             ? { plannedQuantity: storedPlannedQty }
             : {}),
       });
+      if (
+        !existingSnapshot &&
+        finalInitialRiskSnapshot &&
+        finalInitialRiskSnapshot.initialRiskAccountCents > 0 &&
+        hasExitInFills &&
+        trade.netPnlCents != null
+      ) {
+        allowed.actualR = (trade.netPnlCents / finalInitialRiskSnapshot.initialRiskAccountCents)
+          .toFixed(6)
+          .replace(/\.?0+$/, "");
+      }
       allowed.plannedRiskAmountCents = engineResult.convertedRiskAmountCents ?? engineResult.plannedRiskAmountCents;
       allowed.plannedRR = engineResult.plannedRR;
     } else {
@@ -803,10 +847,40 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
           orderBy: { evaluatedAt: "desc" },
         },
         media: { include: { annotations: true }, orderBy: { createdAt: "asc" } },
+        mt5BrokerLinks: {
+          include: {
+            connection: {
+              select: {
+                id: true,
+                brokerCompany: true,
+                serverName: true,
+                accountLogin: true,
+                marginMode: true,
+              },
+            },
+          },
+        },
       },
     });
+    const mt5LivePosition = isMt5Source
+      ? await db.mt5OpenPosition.findFirst({
+          where: { userId: user.id, linkedTradeId: id },
+          orderBy: { lastPollAt: "desc" },
+          select: {
+            stopLoss: true,
+            takeProfit: true,
+            initialStopLossObserved: true,
+            isOpen: true,
+            volumeInitial: true,
+            volumeCurrent: true,
+            floatingPnlCents: true,
+            swapCents: true,
+          },
+        })
+      : null;
     const updatedWithUrls = {
       ...updated,
+      mt5LivePosition,
       media: await Promise.all(
         updated.media.map(async (m) => ({ ...m, url: await buildSignedUrl(m.storedPath) })),
       ),

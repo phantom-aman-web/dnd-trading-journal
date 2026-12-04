@@ -936,9 +936,10 @@ export function SettingsView() {
                 <div className="pt-3 border-t border-border/50 space-y-2 text-xs">
                   <span className="font-semibold text-foreground block">Connected Integrations</span>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div className="p-3 rounded-lg bg-muted/30 border border-border/50 flex items-center justify-between">
-                      <div className="font-semibold text-foreground flex items-center gap-1.5">
-                        <Send className="h-3.5 w-3.5 text-primary" /> Telegram Bot
+                    <div className="p-3 rounded-lg bg-muted/30 border border-border/50 flex flex-wrap items-center justify-between gap-2">
+                      <div className="font-semibold text-foreground flex items-center gap-1.5 min-w-0">
+                        <Send className="h-3.5 w-3.5 text-primary shrink-0" />
+                        <span>Telegram Bot</span>
                       </div>
                       <Button
                         variant="ghost"
@@ -947,17 +948,18 @@ export function SettingsView() {
                           setActiveTab("telegram");
                           setMobileTab("telegram");
                         }}
-                        className="text-xs text-primary h-7"
+                        className="text-xs text-primary h-7 shrink-0"
                       >
                         Manage
                       </Button>
                     </div>
 
-                    <div className="p-3 rounded-lg bg-muted/30 border border-border/50 flex items-center justify-between gap-2">
-                      <div className="font-semibold text-foreground flex items-center gap-1.5">
-                        <Shield className="h-3.5 w-3.5 text-emerald-500" /> Read-Only Broker Sync
+                    <div className="p-3 rounded-lg bg-muted/30 border border-border/50 flex flex-wrap items-center justify-between gap-2">
+                      <div className="font-semibold text-foreground flex items-center gap-1.5 min-w-0">
+                        <Shield className="h-3.5 w-3.5 text-emerald-500 shrink-0" />
+                        <span>Read-Only Broker Sync</span>
                       </div>
-                      <div className="flex items-center gap-1">
+                      <div className="flex items-center gap-1 flex-wrap">
                         <Button
                           variant="ghost"
                           size="sm"

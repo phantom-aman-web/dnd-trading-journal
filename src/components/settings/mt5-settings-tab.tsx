@@ -440,12 +440,12 @@ export function Mt5SettingsTab() {
                   Read-Only · Zero Order Execution
                 </Badge>
               </div>
-              <p className="text-[11px] text-muted-foreground truncate">
+              <p className="text-[11px] text-muted-foreground break-words">
                 {activeDevicesCount} active device(s) · {connections.length} terminal account(s) · {livePositions.length} open position(s)
               </p>
             </div>
           </div>
-          <div className="flex items-center gap-2 shrink-0 flex-wrap">
+          <div className="flex items-center gap-2 flex-wrap">
             <Button variant="outline" size="sm" onClick={() => refetch()} disabled={isFetching} className="h-8 text-xs gap-1.5">
               {isFetching ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
               Refresh
@@ -502,12 +502,12 @@ export function Mt5SettingsTab() {
       {section === "overview" && (
         <div className="space-y-4">
           {wrongAccountConns.length > 0 && (
-            <div className="p-3 rounded-xl bg-loss/10 border border-loss/30 text-xs text-loss flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
+            <div className="p-3 rounded-xl bg-loss/10 border border-loss/30 text-xs text-loss flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
                 <AlertTriangle className="h-4 w-4 shrink-0" />
-                <span>{wrongAccountConns.length} MT5 terminal switched accounts and paused to protect your ledger.</span>
+                <span className="break-words">{wrongAccountConns.length} MT5 terminal switched accounts and paused to protect your ledger.</span>
               </div>
-              <Button size="sm" variant="destructive" className="h-7 text-xs" onClick={() => setSection("accounts")}>
+              <Button size="sm" variant="destructive" className="h-7 text-xs shrink-0 self-start sm:self-auto" onClick={() => setSection("accounts")}>
                 Review Accounts
               </Button>
             </div>
@@ -559,9 +559,9 @@ export function Mt5SettingsTab() {
       {/* 2. CONNECTED DEVICES */}
       {section === "devices" && (
         <Card>
-          <CardHeader className="pb-3 flex flex-row items-center justify-between gap-2">
-            <CardTitle className="text-base">Connected Workstation Devices</CardTitle>
-            <Button size="sm" onClick={handleOpenWizard} className="h-8 text-xs gap-1.5">
+          <CardHeader className="pb-3 flex flex-row flex-wrap items-center justify-between gap-2">
+            <CardTitle className="text-base min-w-0">Connected Workstation Devices</CardTitle>
+            <Button size="sm" onClick={handleOpenWizard} className="h-8 text-xs gap-1.5 shrink-0">
               <Plus className="h-3.5 w-3.5" /> Pair Device
             </Button>
           </CardHeader>
@@ -576,25 +576,25 @@ export function Mt5SettingsTab() {
                 const devConns = connections.filter((c) => c.deviceId === d.id);
                 const allPaused = devConns.length > 0 && devConns.every((c) => c.syncPaused);
                 return (
-                  <div key={d.id} className="p-3.5 rounded-xl border border-border flex flex-col md:flex-row md:items-center justify-between gap-3 text-xs">
+                  <div key={d.id} className="p-3.5 rounded-xl border border-border flex flex-col gap-3 text-xs">
                     <div className="space-y-1 min-w-0">
                       <div className="font-semibold flex items-center gap-2 flex-wrap">
-                        <span>{d.name}</span>
+                        <span className="break-words">{d.name}</span>
                         <Badge variant={isRevoked ? "destructive" : "outline"} className="text-[10px] uppercase">
                           {d.status}
                         </Badge>
                         {allPaused && !isRevoked && (
                           <Badge variant="secondary" className="text-[10px]">All Paused</Badge>
                         )}
-                        <span className="text-[11px] font-mono text-muted-foreground">{d.tokenPrefix}</span>
+                        <span className="text-[11px] font-mono text-muted-foreground break-all">{d.tokenPrefix}</span>
                       </div>
-                      <div className="text-[11px] text-muted-foreground">
+                      <div className="text-[11px] text-muted-foreground break-words">
                         Connector v{d.connectorVersion} · {d.activeConnectionsCount ?? devConns.length} terminal(s) · Last Heartbeat:{" "}
                         {d.lastHeartbeatAt ? formatInstantInTimezone(d.lastHeartbeatAt, timezone) : "Never"}
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-1.5 flex-wrap">
+                    <div className="flex items-center gap-1.5 flex-wrap pt-2 border-t border-border/50">
                       {!isRevoked && (
                         <>
                           <Button
@@ -705,14 +705,14 @@ export function Mt5SettingsTab() {
               return (
                 <Card key={c.id}>
                   <CardContent className="p-4 space-y-3">
-                    <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-3">
-                      <div className="space-y-1 min-w-0">
+                    <div className="space-y-3 min-w-0">
+                      <div className="space-y-1.5 min-w-0">
                         <div className="flex items-center gap-2 flex-wrap">
-                          <span className="font-semibold text-sm text-foreground">
+                          <span className="font-semibold text-sm text-foreground break-words">
                             {c.accountLabel || `${c.brokerCompany} · #${c.accountLogin}`}
                           </span>
                           {c.accountLabel && (
-                            <span className="text-xs text-muted-foreground font-mono">
+                            <span className="text-xs text-muted-foreground font-mono break-words">
                               ({c.brokerCompany} · #{c.accountLogin})
                             </span>
                           )}
@@ -728,18 +728,18 @@ export function Mt5SettingsTab() {
                             </Badge>
                           )}
                         </div>
-                        <div className="text-xs text-muted-foreground flex items-center gap-2 flex-wrap">
-                          <span>Server: <strong>{c.serverName}</strong></span>
+                        <div className="text-xs text-muted-foreground flex items-center gap-x-2 gap-y-1 flex-wrap min-w-0">
+                          <span className="break-words">Server: <strong>{c.serverName}</strong></span>
                           <span>·</span>
-                          <span>
+                          <span className="break-words">
                             AlphaPips Account:{" "}
                             <strong>{c.account ? c.account.name : "Unlinked"}</strong>
                           </span>
                           {linkedChallenges.length > 0 && (
                             <>
                               <span>·</span>
-                              <span className="inline-flex items-center gap-1 text-primary font-medium">
-                                <Trophy className="h-3 w-3" /> {linkedChallenges[0].name}
+                              <span className="inline-flex items-center gap-1 text-primary font-medium break-words">
+                                <Trophy className="h-3 w-3 shrink-0" /> {linkedChallenges[0].name}
                               </span>
                             </>
                           )}
@@ -748,7 +748,7 @@ export function Mt5SettingsTab() {
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-1.5 flex-wrap shrink-0">
+                      <div className="flex items-center gap-1.5 flex-wrap">
                         <Button
                           size="sm"
                           variant="outline"
@@ -910,13 +910,13 @@ export function Mt5SettingsTab() {
         <div className="space-y-4">
           <Card>
             <CardContent className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="text-xs">
+              <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-xs min-w-0">
                 <span className="font-semibold text-foreground">Synchronized Journal Trades</span>
-                <span className="text-muted-foreground ml-2">
+                <span className="text-muted-foreground">
                   {connections.reduce((s, c) => s + (c.syncedTradesCount ?? 0), 0)} reconstructed trade(s) across {connections.length} connection(s)
                 </span>
               </div>
-              <Button size="sm" variant="outline" className="h-8 text-xs gap-1" onClick={() => navigate("tradesLog")}>
+              <Button size="sm" variant="outline" className="h-8 text-xs gap-1 shrink-0 self-start sm:self-auto" onClick={() => navigate("tradesLog")}>
                 Open Trades Log <ArrowUpRight className="h-3.5 w-3.5" />
               </Button>
             </CardContent>
@@ -948,16 +948,16 @@ export function Mt5SettingsTab() {
           {connections.map((c: any) => (
             <Card key={c.id}>
               <CardHeader className="pb-2">
-                <CardTitle className="text-sm flex items-center justify-between gap-2">
-                  <span>{c.accountLabel || `${c.brokerCompany} · #${c.accountLogin}`}</span>
+                <CardTitle className="text-sm flex flex-wrap items-center justify-between gap-2 min-w-0">
+                  <span className="break-words min-w-0">{c.accountLabel || `${c.brokerCompany} · #${c.accountLogin}`}</span>
                   <span className="text-[11px] font-normal text-muted-foreground font-mono">
                     Queue: {c.queuedRecordsCount} pending · {c.retryingRecordsCount} retrying
                   </span>
                 </CardTitle>
               </CardHeader>
               <CardContent className="space-y-3 text-xs">
-                <div className="text-[11px] text-muted-foreground">
-                  Terminal: <code>{c.terminalPath}</code>
+                <div className="text-[11px] text-muted-foreground break-words">
+                  Terminal: <code className="break-all">{c.terminalPath}</code>
                 </div>
                 <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2 text-[10px] pt-1 border-t border-border/50">
                   <div>Heartbeat: <strong className="text-foreground">{c.freshness?.lastHeartbeatAt ? formatInstantInTimezone(c.freshness.lastHeartbeatAt, timezone) : "Never"}</strong></div>

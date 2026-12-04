@@ -291,7 +291,7 @@ export function AccountsView() {
           {portfolioSummary.isMultiCurrency && (
             <div className="flex flex-wrap items-center justify-between gap-2.5 p-3 rounded-lg border border-border/80 bg-muted/40 text-xs text-muted-foreground">
               <span className="font-semibold text-foreground">Currency Filter</span>
-              <div className="flex items-center gap-1.5 flex-wrap shrink-0">
+              <div className="flex items-center gap-1.5 flex-wrap min-w-0">
                 <button
                   type="button"
                   onClick={() => setCurrencyFilter("ALL")}
@@ -507,7 +507,7 @@ export function AccountsView() {
               >
                 {/* Header */}
                 <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
+                  <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2 flex-wrap mb-1">
                       <span
                         className={cn(
@@ -712,7 +712,7 @@ export function AccountsView() {
                           )}
                         </div>
                       </div>
-                      <div className="text-[11px] flex items-center justify-between gap-2 text-muted-foreground">
+                      <div className="text-[11px] flex flex-wrap items-center justify-between gap-2 text-muted-foreground">
                         <span>Last Sync</span>
                         <span className="tabular-nums text-foreground">
                           {mt5Conn.freshness?.lastSuccessfulUploadAt || mt5Conn.lastSuccessfulUploadAt
@@ -732,7 +732,7 @@ export function AccountsView() {
                         </div>
                       )}
                       {diffCents != null && (
-                        <div className="text-[11px] flex items-center justify-between gap-2">
+                        <div className="text-[11px] flex flex-wrap items-center justify-between gap-2">
                           <span className="text-muted-foreground">Ledger reconciliation</span>
                           <span
                             className={cn(

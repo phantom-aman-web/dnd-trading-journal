@@ -942,7 +942,7 @@ export function PropChallengesSection({ accounts: rawAccounts, hideHeader = fals
               >
                 {/* Header row */}
                 <div className="flex items-start justify-between gap-2">
-                  <div>
+                  <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2 flex-wrap">
                       <h3
                         onClick={() => navigate("propChallenges", { challengeId: c.id })}
@@ -998,7 +998,7 @@ export function PropChallengesSection({ accounts: rawAccounts, hideHeader = fals
                         <Badge variant="destructive" className="text-[10px] py-0 px-1.5">Unlinked Account</Badge>
                       )}
                     </div>
-                    <div className="flex items-center gap-2 text-[11px] text-muted-foreground/80 mt-1">
+                    <div className="flex items-center flex-wrap gap-2 text-[11px] text-muted-foreground/80 mt-1">
                       <Calendar className="h-3 w-3 text-primary shrink-0" />
                       <span>Tracking since {formattedStartDate}</span>
                       {c.maxTradingDays && (

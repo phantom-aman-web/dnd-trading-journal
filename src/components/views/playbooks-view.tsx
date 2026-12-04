@@ -702,8 +702,8 @@ function SetupDialog({ open, onOpenChange, strategyId, onSaved }: SetupDialogPro
 
           {/* Checklist */}
           <div className="rounded-md border border-border p-3 space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <div>
+            <div className="flex items-start sm:items-center justify-between gap-2">
+              <div className="min-w-0">
                 <div className="text-sm font-medium">Checklist Rules</div>
                 <p className="text-xs text-muted-foreground">
                   Required rules govern mandatory adherence and gate A+ grades; unchecked rules act as Additional Confluence.

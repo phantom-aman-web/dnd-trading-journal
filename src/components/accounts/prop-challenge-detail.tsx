@@ -900,7 +900,7 @@ export function PropChallengeDetail({ challengeId, onBack }: PropChallengeDetail
             <div
               key={alert.dedupKey}
               className={cn(
-                "flex items-start justify-between gap-3 p-3.5 rounded-xl border text-xs shadow-xs",
+                "flex flex-col sm:flex-row sm:items-start justify-between gap-3 p-3.5 rounded-xl border text-xs shadow-xs",
                 alert.severity === "critical"
                   ? "bg-loss/10 border-loss/30 text-loss"
                   : alert.severity === "warning"
@@ -908,7 +908,7 @@ export function PropChallengeDetail({ challengeId, onBack }: PropChallengeDetail
                     : "bg-profit/10 border-profit/30 text-profit"
               )}
             >
-              <div className="flex items-start gap-2.5">
+              <div className="flex items-start gap-2.5 min-w-0">
                 {alert.severity === "critical" ? (
                   <AlertOctagon className="h-4 w-4 shrink-0 mt-0.5" />
                 ) : alert.severity === "warning" ? (
@@ -916,15 +916,15 @@ export function PropChallengeDetail({ challengeId, onBack }: PropChallengeDetail
                 ) : (
                   <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5" />
                 )}
-                <div className="space-y-0.5">
-                  <div className="font-semibold text-foreground flex items-center gap-2">
-                    <span>{alert.title}</span>
+                <div className="space-y-0.5 min-w-0">
+                  <div className="font-semibold text-foreground flex items-center gap-2 flex-wrap">
+                    <span className="break-words">{alert.title}</span>
                     <Badge variant="outline" className="text-[10px] uppercase font-mono px-1.5 py-0">
                       {alert.category.replace("_", " ")}
                     </Badge>
                   </div>
-                  <p className="text-muted-foreground">{alert.message}</p>
-                  <p className="text-[11px] font-medium pt-0.5">
+                  <p className="text-muted-foreground break-words">{alert.message}</p>
+                  <p className="text-[11px] font-medium pt-0.5 break-words">
                     <strong>Recommended Action:</strong> {alert.recommendedAction}
                   </p>
                 </div>
@@ -933,7 +933,7 @@ export function PropChallengeDetail({ challengeId, onBack }: PropChallengeDetail
                 variant="ghost"
                 size="sm"
                 onClick={() => setDismissedAlertKeys((prev) => [...prev, alert.dedupKey])}
-                className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground shrink-0 cursor-pointer"
+                className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground shrink-0 self-start sm:self-auto cursor-pointer"
               >
                 Dismiss
               </Button>

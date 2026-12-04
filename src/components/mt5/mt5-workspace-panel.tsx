@@ -155,8 +155,8 @@ export function Mt5WorkspacePanel({
   return (
     <Card className="border-border shadow-sm overflow-hidden">
       <CardHeader className="pb-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-muted/20 border-b border-border/60">
-        <div>
-          <CardTitle className="text-base flex items-center gap-2">
+        <div className="min-w-0">
+          <CardTitle className="text-base flex items-center gap-2 flex-wrap">
             <Activity className="h-4 w-4 text-primary" />
             <span>MetaTrader 5 Live Feed &amp; Reconciliation</span>
             <Badge variant="outline" className="text-[10px] font-semibold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/30 gap-1">
@@ -201,25 +201,23 @@ export function Mt5WorkspacePanel({
       <CardContent className="pt-4">
         <Tabs value={forcedTab ?? (storedTab || defaultTab)} onValueChange={setStoredTab} className="w-full">
           {!forcedTab && (
-            <div className="overflow-x-auto pb-1">
-              <TabsList className="inline-flex h-auto p-1 gap-1">
-                <TabsTrigger value="positions" className="text-xs px-3 py-1.5">
-                  Live Positions ({livePositions.length})
-                </TabsTrigger>
-                <TabsTrigger value="pending" className="text-xs px-3 py-1.5">
-                  Pending Orders ({pendingOrders.length})
-                </TabsTrigger>
-                <TabsTrigger value="matches" className="text-xs px-3 py-1.5">
-                  Manual Match Review {matchCandidates.length > 0 ? `(${matchCandidates.length})` : ""}
-                </TabsTrigger>
-                <TabsTrigger value="symbols" className="text-xs px-3 py-1.5">
-                  Symbol Specs {unmappedSpecs.length > 0 ? `(${unmappedSpecs.length} unmapped)` : `(${symbolSpecs.length})`}
-                </TabsTrigger>
-                <TabsTrigger value="history" className="text-xs px-3 py-1.5">
-                  Sync &amp; Backfill ({backfillRuns.length})
-                </TabsTrigger>
-              </TabsList>
-            </div>
+            <TabsList className="flex flex-wrap h-auto w-full justify-start p-1 gap-1">
+              <TabsTrigger value="positions" className="text-xs px-3 py-1.5">
+                Live Positions ({livePositions.length})
+              </TabsTrigger>
+              <TabsTrigger value="pending" className="text-xs px-3 py-1.5">
+                Pending Orders ({pendingOrders.length})
+              </TabsTrigger>
+              <TabsTrigger value="matches" className="text-xs px-3 py-1.5">
+                Manual Match Review {matchCandidates.length > 0 ? `(${matchCandidates.length})` : ""}
+              </TabsTrigger>
+              <TabsTrigger value="symbols" className="text-xs px-3 py-1.5">
+                Symbol Specs {unmappedSpecs.length > 0 ? `(${unmappedSpecs.length} unmapped)` : `(${symbolSpecs.length})`}
+              </TabsTrigger>
+              <TabsTrigger value="history" className="text-xs px-3 py-1.5">
+                Sync &amp; Backfill ({backfillRuns.length})
+              </TabsTrigger>
+            </TabsList>
           )}
 
           {/* LIVE OPEN POSITIONS */}
@@ -370,16 +368,16 @@ export function Mt5WorkspacePanel({
               matchCandidates.map((m: any) => (
                 <div key={m.id} className="p-4 rounded-xl border border-amber-500/40 bg-amber-500/[0.04] space-y-3">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 flex-wrap min-w-0">
                       <AlertTriangle className="h-4 w-4 text-amber-500 shrink-0" />
-                      <span className="text-sm font-semibold">
+                      <span className="text-sm font-semibold break-words">
                         Possible Duplicate: {m.trade?.instrumentSymbol} ({m.trade?.direction}) vs MT5 Position #{m.positionId}
                       </span>
                       <Badge variant="outline" className="text-[10px]">
                         Confidence {Math.round((m.confidenceScore || 0.7) * 100)}%
                       </Badge>
                     </div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 flex-wrap">
                       <Button
                         size="sm"
                         onClick={() => actionMutation.mutate({ action: "resolve_manual_match", linkId: m.id, decision: "link" })}
@@ -400,15 +398,15 @@ export function Mt5WorkspacePanel({
                     </div>
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs bg-background/60 p-3 rounded-lg border border-border/60">
-                    <div>
+                    <div className="min-w-0">
                       <div className="font-semibold text-foreground mb-1">Existing Manual AlphaPips Trade</div>
                       <div>Entry: {m.evidence?.manualEntryPrice || "—"} · Qty: {m.evidence?.manualQty || "—"}</div>
                       <div className="text-muted-foreground truncate">Notes: {m.trade?.notes || "None"}</div>
                     </div>
-                    <div>
+                    <div className="min-w-0">
                       <div className="font-semibold text-foreground mb-1">Incoming MT5 Execution (#{m.connection?.accountLogin})</div>
                       <div>Entry: {m.evidence?.mt5EntryPrice || "—"} · Qty: {m.evidence?.mt5Qty || "—"}</div>
-                      <div className="text-muted-foreground">Time delta: {m.evidence?.timeDiffSec ?? "?"}s · Linking preserves all notes, tags, strategy &amp; media.</div>
+                      <div className="text-muted-foreground break-words">Time delta: {m.evidence?.timeDiffSec ?? "?"}s · Linking preserves all notes, tags, strategy &amp; media.</div>
                     </div>
                   </div>
                 </div>
@@ -504,22 +502,22 @@ export function Mt5WorkspacePanel({
               <div className="space-y-2">
                 {backfillRuns.map((run: any) => (
                   <div key={run.id} className="p-3 rounded-lg border border-border bg-card flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-                    <div>
-                      <div className="font-semibold flex items-center gap-2">
+                    <div className="min-w-0">
+                      <div className="font-semibold flex items-center gap-2 flex-wrap">
                         <span className="uppercase">{run.rangePreset} Backfill</span>
                         <Badge variant="outline" className="text-[10px]">{run.status.replace(/_/g, " ")}</Badge>
                       </div>
-                      <div className="text-muted-foreground mt-0.5">
+                      <div className="text-muted-foreground mt-0.5 break-words">
                         Windows {run.windowsCompleted}/{run.windowsTotal} · Discovered {run.recordsDiscovered} · Trades reconstructed {run.tradesReconstructed} · Skipped {run.recordsSkipped} · Duplicates {run.possibleDuplicates}
                       </div>
                       {Array.isArray(run.gaps) && run.gaps.length > 0 && (
-                        <div className="text-amber-600 dark:text-amber-400 mt-1 text-[11px] flex items-center gap-1">
-                          <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
-                          <span>Gap flagged: {run.gaps[0].reason} ({run.gaps[0].fromUtc.slice(0, 16)} → {run.gaps[0].toUtc.slice(0, 16)})</span>
+                        <div className="text-amber-600 dark:text-amber-400 mt-1 text-[11px] flex items-start gap-1">
+                          <ShieldAlert className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+                          <span className="break-words">Gap flagged: {run.gaps[0].reason} ({run.gaps[0].fromUtc.slice(0, 16)} → {run.gaps[0].toUtc.slice(0, 16)})</span>
                         </div>
                       )}
                     </div>
-                    <div className="text-[11px] text-muted-foreground tabular-nums">
+                    <div className="text-[11px] text-muted-foreground tabular-nums shrink-0">
                       Started {formatInstantInTimezone(run.startedAt, timezone)}
                     </div>
                   </div>

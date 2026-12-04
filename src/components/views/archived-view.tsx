@@ -174,7 +174,7 @@ export function ArchivedView() {
                   return (
                     <div
                       key={t.id}
-                      className="p-4 flex items-center justify-between gap-3 hover:bg-muted/30 transition-colors"
+                      className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-muted/30 transition-colors"
                     >
                       <div className="space-y-1 min-w-0">
                         <div className="flex items-center gap-2 flex-wrap">
@@ -196,7 +196,7 @@ export function ArchivedView() {
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-3 shrink-0">
+                      <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0">
                         <div
                           className={cn(
                             "text-sm font-bold font-mono text-right",
@@ -238,11 +238,11 @@ export function ArchivedView() {
                 {filteredAccounts.map((acc) => (
                   <div
                     key={acc.id}
-                    className="p-4 flex items-center justify-between gap-3 hover:bg-muted/30 transition-colors"
+                    className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-muted/30 transition-colors"
                   >
-                    <div className="space-y-1">
-                      <div className="flex items-center gap-2">
-                        <span className="font-bold text-sm text-foreground">{acc.name}</span>
+                    <div className="space-y-1 min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="font-bold text-sm text-foreground break-words">{acc.name}</span>
                         <Badge variant="secondary" className="text-[10px] uppercase">
                           {acc.accountType}
                         </Badge>
@@ -260,7 +260,7 @@ export function ArchivedView() {
                       size="sm"
                       disabled={restoreMutation.isPending}
                       onClick={() => restoreMutation.mutate({ entityType: "account", id: acc.id })}
-                      className="text-xs h-7 gap-1"
+                      className="text-xs h-7 gap-1 shrink-0 self-start sm:self-auto"
                     >
                       <RotateCcw className="h-3 w-3" />
                       <span>Restore Account</span>
@@ -286,11 +286,11 @@ export function ArchivedView() {
                 {filteredStrategies.map((strat) => (
                   <div
                     key={strat.id}
-                    className="p-4 flex items-center justify-between gap-3 hover:bg-muted/30 transition-colors"
+                    className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-muted/30 transition-colors"
                   >
-                    <div className="space-y-1">
-                      <div className="flex items-center gap-2">
-                        <span className="font-bold text-sm text-foreground">{strat.name}</span>
+                    <div className="space-y-1 min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="font-bold text-sm text-foreground break-words">{strat.name}</span>
                         <Badge variant="outline" className="text-[10px]">
                           {strat._count?.versions || 1} Versions
                         </Badge>
@@ -305,7 +305,7 @@ export function ArchivedView() {
                       size="sm"
                       disabled={restoreMutation.isPending}
                       onClick={() => restoreMutation.mutate({ entityType: "strategy", id: strat.id })}
-                      className="text-xs h-7 gap-1"
+                      className="text-xs h-7 gap-1 shrink-0 self-start sm:self-auto"
                     >
                       <RotateCcw className="h-3 w-3" />
                       <span>Restore Setup</span>
@@ -331,10 +331,10 @@ export function ArchivedView() {
                 {filteredNoTrades.map((obs) => (
                   <div
                     key={obs.id}
-                    className="p-4 flex items-center justify-between gap-3 hover:bg-muted/30 transition-colors"
+                    className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-muted/30 transition-colors"
                   >
-                    <div className="space-y-1">
-                      <div className="flex items-center gap-2">
+                    <div className="space-y-1 min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
                         <span className="font-bold font-mono text-sm text-foreground">
                           {obs.instrumentSymbol}
                         </span>
@@ -355,7 +355,7 @@ export function ArchivedView() {
                       size="sm"
                       disabled={restoreMutation.isPending}
                       onClick={() => restoreMutation.mutate({ entityType: "noTrade", id: obs.id })}
-                      className="text-xs h-7 gap-1"
+                      className="text-xs h-7 gap-1 shrink-0 self-start sm:self-auto"
                     >
                       <RotateCcw className="h-3 w-3" />
                       <span>Restore Observation</span>

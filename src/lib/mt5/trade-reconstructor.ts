@@ -807,6 +807,9 @@ export async function reconstructMt5PositionsForConnection(params: {
       const currentStopForDisplay = livePosApplies
         ? openPosRow?.stopLoss ?? seg.observedCurrentStopLoss ?? existingSetupParsed.activeStopPrice ?? null
         : seg.observedCurrentStopLoss ?? existingSetupParsed.activeStopPrice ?? null;
+      const takeProfitForDisplay = livePosApplies
+        ? openPosRow?.takeProfit ?? seg.observedTakeProfit ?? existingSetupParsed._mt5Meta?.brokerTakeProfit ?? null
+        : seg.observedTakeProfit ?? existingSetupParsed._mt5Meta?.brokerTakeProfit ?? null;
 
       const orderTickets = Array.from(
         new Set(seg.legs.map((l) => l.orderTicket).filter((x): x is string => Boolean(x))),
@@ -827,6 +830,8 @@ export async function reconstructMt5PositionsForConnection(params: {
         magicNumber: seg.magicNumber,
         comment: seg.comment,
         initialStopEvidence: candidateInitialStopEvidence,
+        brokerCurrentStopLoss: currentStopForDisplay,
+        brokerTakeProfit: takeProfitForDisplay,
         remainingQuantity: seg.remainingQuantity,
         brokerReportedGrossCents: seg.brokerGrossCents,
         brokerReportedNetCents: seg.brokerNetCents,
