@@ -35,6 +35,7 @@ import {
 import { formatSignedCents, formatProfitFactor } from "@/lib/money";
 import { formatDurationHuman } from "@/lib/duration-analytics";
 import { useNav } from "@/lib/nav-store";
+import { usePersistedViewState } from "@/lib/view-state";
 import { EditStrategyVersionModal } from "./edit-strategy-version-modal";
 import { StrategyVersionComparisonModal } from "./strategy-version-comparison-modal";
 import { StrategyDictionarySection } from "@/components/dictionary/strategy-dictionary-section";
@@ -58,7 +59,7 @@ const MARKET_LABELS: Record<string, string> = {
 export function StrategyDetailView({ strategyId, onBack }: StrategyDetailViewProps) {
   const qc = useQueryClient();
   const { navigate } = useNav();
-  const [activeTab, setActiveTab] = useState("overview");
+  const [activeTab, setActiveTab] = usePersistedViewState<string>(`strategy:${strategyId}:tab`, "overview");
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [isCompareModalOpen, setIsCompareModalOpen] = useState(false);
 

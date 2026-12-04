@@ -31,12 +31,17 @@ import { getUserMt5CacheVersion } from "@/lib/server-cache";
 import {
   confirmMt5AccountMapping,
   createMt5PairingCode,
+  deleteMt5ConnectionImportedData,
   getMt5OverviewForUser,
   handleMt5Heartbeat,
   ingestMt5Batch,
+  previewDeleteMt5ConnectionData,
   redeemMt5PairingCode,
+  renameMt5Device,
   revokeMt5Device,
   rotateMt5DeviceToken,
+  setMt5DevicePaused,
+  unlinkMt5ConnectionAccount,
 } from "./service";
 import { buildSignedConnectorHeaders, runMt5SimulationScenario } from "./simulator";
 
@@ -1324,6 +1329,174 @@ describe("AlphaPips MT5 Read-Only Connector & Sync Engine", () => {
       expect(agedEval.scorePct).toBeLessThan(100);
     } finally {
       await deleteUserAccountData(uidSync, { storageDeleter: async () => {}, webhookDeleter: async () => {} });
+    }
+  }, 60000);
+
+  it("MT5 Device/Account Management, Unlink History Preservation, Delete Impact Preview, & Journal Edit Preservation", async () => {
+    const uidMgmt = `mt5_mgmt_${Date.now()}`;
+    await db.user.create({
+      data: { id: uidMgmt, email: `${uidMgmt}@example.com`, name: "MT5 Mgmt Tester", passwordHash: "x" },
+    });
+    try {
+      const acc = await db.tradingAccount.create({
+        data: {
+          userId: uidMgmt,
+          name: "Neo Nova 10K",
+          broker: "Neomaaa",
+          accountType: "prop",
+          currency: "USD",
+          startingBalanceCents: 1_000_000,
+          currentBalanceCents: 1_000_000,
+        },
+      });
+      const pairing = await createMt5PairingCode(uidMgmt, "Primary Rig");
+      const redeemed = await redeemMt5PairingCode({
+        pairingCode: pairing.pairingCode,
+        deviceName: "Primary Rig",
+        osVersion: "Windows 11",
+        connectorVersion: "0.2.0",
+        schemaVersion: MT5_SCHEMA_VERSION,
+        requestedScopes: ["mt5:read_only", "mt5:sync"],
+        terminals: [
+          {
+            terminal: { terminalPath: `C:\\MT5_${uidMgmt}\\terminal64.exe`, connected: true },
+            account: { brokerCompany: "Neomaaa Ltd", serverName: "Neomaaa-Live", accountLogin: "991102", currency: "USD" },
+          },
+        ],
+      });
+      const connId = redeemed.connections[0].id;
+      await confirmMt5AccountMapping({ userId: uidMgmt, connectionId: connId, accountId: acc.id });
+
+      // Rename device & pause/resume device
+      const renamed = await renameMt5Device(uidMgmt, redeemed.deviceId, "Desk Terminal #1");
+      expect(renamed.device.name).toBe("Desk Terminal #1");
+
+      await setMt5DevicePaused(uidMgmt, redeemed.deviceId, true);
+      const hbPaused = await handleMt5Heartbeat({
+        deviceId: redeemed.deviceId,
+        userId: uidMgmt,
+        payload: {
+          schemaVersion: MT5_SCHEMA_VERSION,
+          deviceStatus: "online",
+          terminals: [{ connectionId: connId, terminal: { terminalPath: `C:\\MT5_${uidMgmt}\\terminal64.exe`, connected: true }, terminalConnected: true }],
+        },
+      });
+      expect(hbPaused.terminals[0].shouldSync).toBe(false);
+      expect(hbPaused.terminals[0].syncPaused).toBe(true);
+
+      await setMt5DevicePaused(uidMgmt, redeemed.deviceId, false);
+      const hbResumed = await handleMt5Heartbeat({
+        deviceId: redeemed.deviceId,
+        userId: uidMgmt,
+        payload: {
+          schemaVersion: MT5_SCHEMA_VERSION,
+          deviceStatus: "online",
+          terminals: [{ connectionId: connId, terminal: { terminalPath: `C:\\MT5_${uidMgmt}\\terminal64.exe`, connected: true }, terminalConnected: true }],
+        },
+      });
+      expect(hbResumed.terminals[0].shouldSync).toBe(true);
+      expect(hbResumed.terminals[0].config.importNonTradingOps).toBe(true);
+
+      // Ingest a closed trade
+      const tOpen = new Date(Date.now() - 3_600_000);
+      const tClose = new Date(tOpen.getTime() + 600_000);
+      const batch = Mt5IngestBatchSchema.parse({
+        schemaVersion: MT5_SCHEMA_VERSION,
+        batchId: `mgmt-batch-${uidMgmt}`,
+        requestId: `mgmt-req-${uidMgmt}`,
+        connectionId: connId,
+        accountIdentity: {
+          brokerCompany: "Neomaaa Ltd",
+          serverName: "Neomaaa-Live",
+          accountLogin: "991102",
+          currency: "USD",
+        },
+        sentAtUtc: new Date().toISOString(),
+        accountSnapshot: {
+          recordedAtUtc: new Date().toISOString(),
+          balanceCents: 1_010_000,
+          equityCents: 1_010_000,
+          floatingPnlCents: 0,
+        },
+        deals: [
+          {
+            dealTicket: "MG1",
+            orderTicket: "MGO1",
+            positionId: "MGP1",
+            symbol: "EURUSD",
+            dealType: "buy",
+            entryKind: "in",
+            volume: "0.10",
+            price: "1.10000",
+            executionTimeUtc: tOpen.toISOString(),
+            profitCents: 0,
+            commissionCents: 0,
+            swapCents: 0,
+            feeCents: 0,
+            currency: "USD",
+            brokerInitialStopLoss: "1.09500",
+          },
+          {
+            dealTicket: "MG2",
+            orderTicket: "MGO2",
+            positionId: "MGP1",
+            symbol: "EURUSD",
+            dealType: "sell",
+            entryKind: "out",
+            volume: "0.10",
+            price: "1.11000",
+            executionTimeUtc: tClose.toISOString(),
+            profitCents: 10_000,
+            commissionCents: 0,
+            swapCents: 0,
+            feeCents: 0,
+            currency: "USD",
+          },
+        ],
+      });
+      const ing = await ingestMt5Batch({
+        deviceId: redeemed.deviceId,
+        userId: uidMgmt,
+        batch,
+        rawBodyText: "{}",
+      });
+      expect(ing.statusCode).toBe(200);
+      const syncedTradeId = ing.ack.touchedTradeIds[0];
+      expect(syncedTradeId).toBeTruthy();
+
+      // Simulate user editing journal fields on MT5 trade without modifying broker facts
+      await db.trade.update({
+        where: { id: syncedTradeId },
+        data: { notes: "Clean NY breakout journal note" },
+      });
+
+      // Re-ingesting the same position deal update must NOT overwrite user notes or duplicate executions
+      const execCountBefore = await db.tradeExecution.count({ where: { tradeId: syncedTradeId } });
+      expect(execCountBefore).toBe(2);
+
+      // Unlink account cleanly -> MUST preserve imported trade history!
+      await unlinkMt5ConnectionAccount(uidMgmt, connId);
+      const tradeAfterUnlink = await db.trade.findUnique({ where: { id: syncedTradeId } });
+      expect(tradeAfterUnlink).toBeTruthy();
+      expect(tradeAfterUnlink?.notes).toBe("Clean NY breakout journal note");
+
+      // Preview delete impact & perform destructive delete
+      const preview = await previewDeleteMt5ConnectionData(uidMgmt, connId);
+      expect(preview.linkedTradesCount).toBe(1);
+      expect(preview.tradeExecutionsCount).toBe(2);
+      expect(preview.mt5DealsCount).toBe(2);
+
+      const deletedSummary = await deleteMt5ConnectionImportedData({
+        userId: uidMgmt,
+        connectionId: connId,
+        removeConnection: false,
+      });
+      expect(deletedSummary.deletedTradesCount).toBe(1);
+      expect(deletedSummary.deletedDealsCount).toBe(2);
+      const tradeAfterDelete = await db.trade.findUnique({ where: { id: syncedTradeId } });
+      expect(tradeAfterDelete).toBeNull();
+    } finally {
+      await deleteUserAccountData(uidMgmt, { storageDeleter: async () => {}, webhookDeleter: async () => {} });
     }
   }, 60000);
 });

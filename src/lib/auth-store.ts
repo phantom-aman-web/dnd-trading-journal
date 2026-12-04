@@ -67,6 +67,10 @@ export const useAuth = create<AuthState>((set) => ({
           localStorage.setItem("dnd-nav", JSON.stringify(nav));
         }
         localStorage.removeItem("dnd-trade-draft");
+        import("./view-state").then(({ clearScopedSessionState, setActiveViewUserScope }) => {
+          clearScopedSessionState();
+          setActiveViewUserScope(null);
+        }).catch(() => {});
         // Set a sessionStorage flag so page.tsx knows to skip the
         // optimistic AppShell render on this navigation. This prevents
         // the dashboard flash during the brief window before the auth

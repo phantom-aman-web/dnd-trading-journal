@@ -62,6 +62,7 @@ import {
 import { useConsent } from "@/lib/consent-store";
 import { useAuth } from "@/lib/auth-store";
 import { useNav } from "@/lib/nav-store";
+import { usePersistedViewState } from "@/lib/view-state";
 import { useFavorites } from "@/lib/favorites-store";
 import { useDashboardLayout } from "@/lib/dashboard-layout-store";
 import { useFloatingWidgetsStore } from "@/lib/floating-widgets-store";
@@ -148,27 +149,37 @@ async function fetchMeta() {
 
 export function SettingsView() {
   const qc = useQueryClient();
-  const { params, navigate } = useNav();
-  const initialTab =
-    params.tab === "appearance" || params.tab === "preferences" || !params.tab
-      ? "preferences"
-      : params.tab;
-  const [activeTab, setActiveTab] = useState<string>(initialTab);
-  const [mobileTab, setMobileTab] = useState<string | null>(params.tab ?? null);
+  const { params, navigate, setParams } = useNav();
+  const resolveSettingsTab = (raw?: string) =>
+    raw === "appearance" || raw === "preferences" || !raw ? "preferences" : raw;
+  const [activeTab, setActiveTabState] = usePersistedViewState<string>(
+    "settings:activeTab",
+    resolveSettingsTab(params.tab),
+    { overrideValue: params.tab ? resolveSettingsTab(params.tab) : undefined },
+  );
+  const [mobileTab, setMobileTabState] = usePersistedViewState<string | null>(
+    "settings:mobileTab",
+    params.tab ? resolveSettingsTab(params.tab) : null,
+    { overrideValue: params.tab ? resolveSettingsTab(params.tab) : undefined },
+  );
+
+  const setActiveTab = (tab: string) => {
+    const resolved = resolveSettingsTab(tab);
+    setActiveTabState(resolved);
+    setParams({ tab: resolved });
+  };
+  const setMobileTab = (tab: string | null) => {
+    setMobileTabState(tab);
+    setParams({ tab: tab ? resolveSettingsTab(tab) : "" });
+  };
 
   useEffect(() => {
     if (params.tab) {
-      const resolved =
-        params.tab === "appearance" || params.tab === "preferences"
-          ? "preferences"
-          : params.tab;
-      setActiveTab(resolved);
-      setMobileTab(resolved);
-    } else {
-      setActiveTab("preferences");
-      setMobileTab(null);
+      const resolved = resolveSettingsTab(params.tab);
+      setActiveTabState(resolved);
+      setMobileTabState(resolved);
     }
-  }, [params.tab]);
+  }, [params.tab, setActiveTabState, setMobileTabState]);
 
   const { data, isLoading } = useQuery({
     queryKey: ["settings"],

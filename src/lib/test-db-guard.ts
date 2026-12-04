@@ -34,6 +34,7 @@ export const DB_DEPENDENT_TEST_FILES = [
   "src/lib/telegram/news-alert-scheduler.test.ts",
   "src/lib/telegram/realworld-multi-image.test.ts",
   "src/lib/telegram/webhook.test.ts",
+  "src/lib/telegram/worker-auth.test.ts",
 ] as const;
 
 export interface ParsedDbTarget {

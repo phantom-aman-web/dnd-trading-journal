@@ -55,6 +55,7 @@ const OFFLINE_TEST_FILES = [
   "src/lib/trades-filtering.test.ts",
   "src/lib/trades-log-tabs.test.ts",
   "src/lib/trades-pagination-search.test.ts",
+  "src/lib/view-state.test.ts",
   "src/lib/watchlist-outcomes.test.ts",
   "src/lib/xlsx-importer.test.ts",
   "src/lib/telegram/advanced-templates.test.ts",
@@ -62,7 +63,6 @@ const OFFLINE_TEST_FILES = [
   "src/lib/telegram/formatter.test.ts",
   "src/lib/telegram/multi-image-publishing.test.ts",
   "src/lib/telegram/telegram-integration.test.ts",
-  "src/lib/telegram/worker-auth.test.ts",
 ] as const;
 
 type SuiteStatus = "PASS" | "FAIL" | "BLOCKED";

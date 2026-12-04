@@ -2,6 +2,12 @@
 
 import { useEffect, useState, useRef } from "react";
 import { useNav, type ViewKey } from "@/lib/nav-store";
+import {
+  buildScrollRouteKey,
+  getViewUserScope,
+  readScopedScrollPosition,
+  writeScopedScrollPosition,
+} from "@/lib/view-state";
 import { useAuth } from "@/lib/auth-store";
 import { Sidebar } from "@/components/sidebar";
 import { MobileNav } from "@/components/mobile-nav";
@@ -39,13 +45,17 @@ const FloatingWidgetsLayer = dynamic(
 );
 
 export function AppShell() {
-  const { view, getScroll, saveScroll, noTradeFormOpen, setNoTradeFormOpen } = useNav();
+  const { view, params, selectedAccountId, noTradeFormOpen, setNoTradeFormOpen } = useNav();
   const { user } = useAuth();
+  const userScope = getViewUserScope(user?.id ?? null);
+  const scrollKey = buildScrollRouteKey(view, params, selectedAccountId);
   const { shortcutsOpen, setShortcutsOpen } = useGlobalKeyboardShortcuts();
   const isWorkspaceActive = useWorkspaceStore((s) => s.isActive);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const mainRef = useRef<HTMLElement>(null);
   const restoreRef = useRef<string | null>(null);
+  const restoredKeyRef = useRef<string | null>(null);
+  const userScrolledRef = useRef(false);
 
   // Keep-Alive view cache
   const [visitedViews, setVisitedViews] = useState<Set<ViewKey>>(() => new Set([view]));
@@ -74,80 +84,114 @@ export function AppShell() {
   useEffect(() => {
     const main = mainRef.current;
     if (!main) return;
-    return () => {
-      saveScroll(view, main.scrollTop);
-    };
-  }, [view, saveScroll]);
-
-  useEffect(() => {
-    const main = mainRef.current;
-    if (!main) return;
-    const savedScroll = getScroll(view);
+    const savedScroll = readScopedScrollPosition(scrollKey, userScope) ?? 0;
 
     let restoreTimer: ReturnType<typeof setTimeout> | null = null;
     let raf1: number | null = null;
     let raf2: number | null = null;
+    let observer: ResizeObserver | null = null;
+    userScrolledRef.current = false;
 
     const cancelRestore = () => {
       restoreRef.current = null;
+      restoredKeyRef.current = scrollKey;
+      userScrolledRef.current = true;
       if (restoreTimer) clearTimeout(restoreTimer);
       if (raf1) cancelAnimationFrame(raf1);
       if (raf2) cancelAnimationFrame(raf2);
+      if (observer) {
+        observer.disconnect();
+        observer = null;
+      }
     };
 
-    // If user starts scrolling, touching, or wheeling during restore, cancel immediately to eliminate drag/fighting
     main.addEventListener("wheel", cancelRestore, { passive: true, once: true });
     main.addEventListener("touchstart", cancelRestore, { passive: true, once: true });
     main.addEventListener("pointerdown", cancelRestore, { passive: true, once: true });
 
     if (savedScroll > 0) {
-      restoreRef.current = view;
+      restoreRef.current = scrollKey;
+      restoredKeyRef.current = null;
       let attempts = 0;
       const tryRestore = () => {
-        if (!restoreRef.current) return;
+        if (restoreRef.current !== scrollKey) return;
         attempts++;
-        if (main.scrollHeight >= savedScroll + main.clientHeight * 0.5 || attempts > 10) {
-          main.scrollTop = savedScroll;
+        main.scrollTop = savedScroll;
+        const canReach = main.scrollHeight >= savedScroll + Math.min(main.clientHeight * 0.4, 200);
+        if ((canReach && Math.abs(main.scrollTop - savedScroll) <= 4) || attempts >= 25) {
           restoreRef.current = null;
+          restoredKeyRef.current = scrollKey;
+          if (observer) {
+            observer.disconnect();
+            observer = null;
+          }
         } else {
           restoreTimer = setTimeout(tryRestore, 100);
         }
       };
+
+      if (typeof ResizeObserver !== "undefined") {
+        observer = new ResizeObserver(() => {
+          if (restoreRef.current === scrollKey) {
+            main.scrollTop = savedScroll;
+          }
+        });
+        observer.observe(main);
+        Array.from(main.children).forEach((ch) => observer?.observe(ch));
+      }
+
       restoreTimer = setTimeout(() => {
         raf1 = requestAnimationFrame(() => {
           raf2 = requestAnimationFrame(tryRestore);
         });
-      }, 50);
+      }, 20);
     } else {
+      restoreRef.current = null;
+      restoredKeyRef.current = scrollKey;
       main.scrollTop = 0;
     }
 
     return () => {
-      cancelRestore();
+      if (restoreTimer) clearTimeout(restoreTimer);
+      if (raf1) cancelAnimationFrame(raf1);
+      if (raf2) cancelAnimationFrame(raf2);
+      if (observer) {
+        observer.disconnect();
+        observer = null;
+      }
+      restoreRef.current = null;
       main.removeEventListener("wheel", cancelRestore);
       main.removeEventListener("touchstart", cancelRestore);
       main.removeEventListener("pointerdown", cancelRestore);
     };
-  }, [view, getScroll]);
+  }, [scrollKey, userScope]);
 
   useEffect(() => {
     const main = mainRef.current;
     if (!main) return;
     let timeout: ReturnType<typeof setTimeout>;
+    const persistNow = () => {
+      if (restoreRef.current === scrollKey || restoredKeyRef.current !== scrollKey) return;
+      if (main.scrollTop === 0 && !userScrolledRef.current) return;
+      writeScopedScrollPosition(scrollKey, main.scrollTop, userScope);
+    };
     const onScroll = () => {
-      if (restoreRef.current) return;
+      if (restoreRef.current === scrollKey || restoredKeyRef.current !== scrollKey) return;
+      userScrolledRef.current = true;
       clearTimeout(timeout);
-      timeout = setTimeout(() => {
-        saveScroll(view, main.scrollTop);
-      }, 300);
+      timeout = setTimeout(persistNow, 100);
     };
     main.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("pagehide", persistNow);
+    window.addEventListener("beforeunload", persistNow);
     return () => {
       main.removeEventListener("scroll", onScroll);
+      window.removeEventListener("pagehide", persistNow);
+      window.removeEventListener("beforeunload", persistNow);
       clearTimeout(timeout);
-      saveScroll(view, main.scrollTop);
+      persistNow();
     };
-  }, [view, saveScroll]);
+  }, [scrollKey, userScope]);
 
   return (
     <div className="h-[100dvh] max-h-[100dvh] flex bg-background overflow-hidden">

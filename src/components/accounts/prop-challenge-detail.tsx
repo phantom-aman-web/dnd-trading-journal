@@ -39,6 +39,7 @@ import {
 import { FundedPhaseDetailModal } from "./funded-phase-detail-modal";
 import { PropRulesCompliancePanel } from "./prop-rules-compliance-panel";
 import { useNav } from "@/lib/nav-store";
+import { usePersistedViewState } from "@/lib/view-state";
 import { usePrivacyStore, maskAccountName } from "@/lib/privacy-store";
 import { Button } from "@/components/ui/button";
 import { useConfirm } from "@/components/ui/confirm-dialog";
@@ -407,13 +408,17 @@ function RuleSimulatorWidget({
 export function PropChallengeDetail({ challengeId, onBack }: PropChallengeDetailProps) {
   const queryClient = useQueryClient();
   const confirm = useConfirm();
-  const { params, navigate } = useNav();
+  const { params, navigate, setParams } = useNav();
   const { isPrivate } = usePrivacyStore();
 
-  const [activeTab, setActiveTabState] = useState(params.tab || "overview");
+  const [activeTab, setActiveTabState] = usePersistedViewState<string>(
+    `propDetail:${challengeId}:tab`,
+    params.tab || "overview",
+    { overrideValue: params.tab || undefined },
+  );
   const setActiveTab = (tab: string) => {
     setActiveTabState(tab);
-    navigate("propChallenges", { challengeId, tab });
+    setParams({ challengeId, tab });
   };
 
   // Dialog states
@@ -437,12 +442,21 @@ export function PropChallengeDetail({ challengeId, onBack }: PropChallengeDetail
   const [payoutNotes, setPayoutNotes] = useState("");
 
   // Rule filter
-  const [ruleCategoryFilter, setRuleCategoryFilter] = useState<string>("all");
+  const [ruleCategoryFilter, setRuleCategoryFilter] = usePersistedViewState<string>(
+    `propDetail:${challengeId}:ruleCategory`,
+    "all",
+  );
 
   // Trade History filter
-  const [tradeFilter, setTradeFilter] = useState<"all" | "win" | "loss">("all");
+  const [tradeFilter, setTradeFilter] = usePersistedViewState<"all" | "win" | "loss">(
+    `propDetail:${challengeId}:tradeFilter`,
+    "all",
+  );
   // D-019: Trade History & Performance scope: "active" (default) or "all"
-  const [tradeScope, setTradeScope] = useState<"active" | "all">("active");
+  const [tradeScope, setTradeScope] = usePersistedViewState<"active" | "all">(
+    `propDetail:${challengeId}:tradeScope`,
+    "active",
+  );
   const [dismissedAlertKeys, setDismissedAlertKeys] = useState<string[]>([]);
 
   // Fetch challenge details

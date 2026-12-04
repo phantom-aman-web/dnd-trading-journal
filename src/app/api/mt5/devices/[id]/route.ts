@@ -4,10 +4,17 @@ import { requireUser } from "@/lib/auth";
 import { ok, bad, notFound, toApiError, parseJson } from "@/lib/api";
 import { invalidateCache } from "@/lib/server-cache";
 import { audit } from "@/lib/audit";
+import { reconcilePropChallengesForAccount } from "@/lib/prop-reconciliation";
 import {
   confirmMt5AccountMapping,
+  deleteMt5ConnectionImportedData,
+  mergeOwnershipWithSyncMeta,
+  previewDeleteMt5ConnectionData,
+  renameMt5Device,
   revokeMt5Device,
   rotateMt5DeviceToken,
+  setMt5DevicePaused,
+  unlinkMt5ConnectionAccount,
 } from "@/lib/mt5/service";
 
 export async function PATCH(
@@ -36,6 +43,64 @@ export async function PATCH(
       return ok(res);
     }
 
+    if (body.action === "rename_device") {
+      if (!body.name || typeof body.name !== "string") return bad("Device name is required.");
+      const res = await renameMt5Device(user.id, id, body.name);
+      return ok(res);
+    }
+
+    if (body.action === "pause_device" || body.action === "resume_device") {
+      const res = await setMt5DevicePaused(user.id, id, body.action === "pause_device");
+      return ok(res);
+    }
+
+    if (body.action === "unlink_account") {
+      const res = await unlinkMt5ConnectionAccount(user.id, id);
+      return ok(res);
+    }
+
+    if (body.action === "preview_delete_imported") {
+      const preview = await previewDeleteMt5ConnectionData(user.id, id);
+      return ok({ preview });
+    }
+
+    if (body.action === "delete_imported_data") {
+      if (String(body.confirmPhrase || "").trim() !== "DELETE MT5 DATA") {
+        return bad('Confirmation phrase "DELETE MT5 DATA" is required.');
+      }
+      const res = await deleteMt5ConnectionImportedData({
+        userId: user.id,
+        connectionId: id,
+        removeConnection: Boolean(body.removeConnection),
+      });
+      return ok({ deleted: true, summary: res });
+    }
+
+    if (body.action === "assign_prop_challenge") {
+      const conn = await db.mt5TerminalConnection.findFirst({
+        where: { id, userId: user.id },
+      });
+      if (!conn) return notFound("MT5 terminal connection not found.");
+      if (!conn.accountId) return bad("Link this MT5 connection to an AlphaPips trading account first.");
+
+      const challengeId = body.propChallengeId ? String(body.propChallengeId) : null;
+      if (challengeId) {
+        const challenge = await db.propChallenge.findFirst({
+          where: { id: challengeId, userId: user.id },
+        });
+        if (!challenge) return notFound("Prop challenge not found.");
+        await db.propChallenge.update({
+          where: { id: challenge.id },
+          data: { accountId: conn.accountId },
+        });
+        await reconcilePropChallengesForAccount(user.id, conn.accountId).catch(() => []);
+      }
+      invalidateCache(`prop-challenges:${user.id}`);
+      invalidateCache(`accounts:${user.id}`);
+      await audit("mt5.prop_challenge_assigned", "mt5TerminalConnection", conn.id, { challengeId });
+      return ok({ assigned: true, challengeId });
+    }
+
     if (body.action === "confirm_mapping") {
       if (!body.accountId) return bad("accountId is required.");
       const updated = await confirmMt5AccountMapping({
@@ -44,6 +109,18 @@ export async function PATCH(
         accountId: String(body.accountId),
         confirmAccountSwitch: Boolean(body.confirmAccountSwitch),
       });
+      if (body.propChallengeId) {
+        const challenge = await db.propChallenge.findFirst({
+          where: { id: String(body.propChallengeId), userId: user.id },
+        });
+        if (challenge) {
+          await db.propChallenge.update({
+            where: { id: challenge.id },
+            data: { accountId: String(body.accountId) },
+          });
+          await reconcilePropChallengesForAccount(user.id, String(body.accountId)).catch(() => []);
+        }
+      }
       return ok({ connection: updated });
     }
 
@@ -90,8 +167,30 @@ export async function PATCH(
           body.excludedComments.map((s: any) => String(s).trim()).filter(Boolean),
         );
       }
-      if (body.ownershipPolicy && typeof body.ownershipPolicy === "object") {
-        data.ownershipPolicyJson = JSON.stringify(body.ownershipPolicy);
+      if (
+        (body.ownershipPolicy && typeof body.ownershipPolicy === "object") ||
+        "accountLabel" in body ||
+        typeof body.importNonTradingOps === "boolean" ||
+        (body.notifications && typeof body.notifications === "object")
+      ) {
+        data.ownershipPolicyJson = mergeOwnershipWithSyncMeta(
+          conn.ownershipPolicyJson,
+          {
+            ...("accountLabel" in body
+              ? { accountLabel: body.accountLabel ? String(body.accountLabel).trim().slice(0, 80) : null }
+              : {}),
+            ...(typeof body.importNonTradingOps === "boolean"
+              ? { importNonTradingOps: body.importNonTradingOps }
+              : {}),
+            ...(body.notifications && typeof body.notifications === "object"
+              ? { notifications: body.notifications }
+              : {}),
+          },
+          body.ownershipPolicy && typeof body.ownershipPolicy === "object" ? body.ownershipPolicy : undefined,
+        );
+      }
+      if ("accountLabel" in body) {
+        data.accountName = body.accountLabel ? String(body.accountLabel).trim().slice(0, 80) : conn.accountName;
       }
       if (typeof body.positionPollSec === "number") {
         data.positionPollSec = Math.max(2, Math.min(60, Math.round(body.positionPollSec)));
@@ -106,7 +205,7 @@ export async function PATCH(
         data.historyPollSec = Math.max(5, Math.min(300, Math.round(body.historyPollSec)));
       }
       if (typeof body.snapshotIntervalSec === "number") {
-        data.snapshotIntervalSec = Math.max(5, Math.min(900, Math.round(body.snapshotIntervalSec)));
+        data.snapshotIntervalSec = Math.max(15, Math.min(600, Math.round(body.snapshotIntervalSec)));
       }
       if (typeof body.backfillRange === "string") {
         data.backfillRange = body.backfillRange;

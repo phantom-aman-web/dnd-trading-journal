@@ -49,6 +49,7 @@ import {
 } from "@/lib/instrument-bridge";
 import { CURRENCY_SYMBOLS, formatSignedCents } from "@/lib/money";
 import { useNav } from "@/lib/nav-store";
+import { usePersistedViewState } from "@/lib/view-state";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { simulateChallengeScenario, createDefaultPropMetrics } from "@/lib/prop-simulator-engine";
@@ -98,25 +99,47 @@ export function RiskCalculatorView() {
     return Array.isArray(nested) ? nested : [];
   }, [propChallengesData]);
 
-  // State
-  const [selectedAccountId, setSelectedAccountId] = useState<string>("");
-  const [customBalance, setCustomBalance] = useState<string>("10000");
-  const [currency, setCurrency] = useState<string>("USD");
-
-  const [symbol, setSymbol] = useState<string>("EURUSD");
-  const [direction, setDirection] = useState<"long" | "short">("long");
-
-  const [entryPrice, setEntryPrice] = useState<string>("1.08500");
-  const [stopPrice, setStopPrice] = useState<string>("1.08200");
-  const [takeProfitPrice, setTakeProfitPrice] = useState<string>("1.09400");
-
-  const [riskMode, setRiskMode] = useState<"pct" | "cash">("pct");
-  const [riskPct, setRiskPct] = useState<string>("1.0");
-  const [riskCash, setRiskCash] = useState<string>("100");
-
-  // Optional execution assumptions
-  const [spreadPoints, setSpreadPoints] = useState<string>("0");
-  const [commissionPerUnit, setCommissionPerUnit] = useState<string>("0");
+  const [calcState, setCalcState] = usePersistedViewState("riskCalc:state", {
+    selectedAccountId: "",
+    customBalance: "10000",
+    currency: "USD",
+    symbol: "EURUSD",
+    direction: "long" as "long" | "short",
+    entryPrice: "1.08500",
+    stopPrice: "1.08200",
+    takeProfitPrice: "1.09400",
+    riskMode: "pct" as "pct" | "cash",
+    riskPct: "1.0",
+    riskCash: "100",
+    spreadPoints: "0",
+    commissionPerUnit: "0",
+  });
+  const selectedAccountId = calcState.selectedAccountId;
+  const customBalance = calcState.customBalance;
+  const currency = calcState.currency;
+  const symbol = calcState.symbol;
+  const direction = calcState.direction;
+  const entryPrice = calcState.entryPrice;
+  const stopPrice = calcState.stopPrice;
+  const takeProfitPrice = calcState.takeProfitPrice;
+  const riskMode = calcState.riskMode;
+  const riskPct = calcState.riskPct;
+  const riskCash = calcState.riskCash;
+  const spreadPoints = calcState.spreadPoints;
+  const commissionPerUnit = calcState.commissionPerUnit;
+  const setSelectedAccountId = (v: string) => setCalcState((p) => ({ ...p, selectedAccountId: v }));
+  const setCustomBalance = (v: string) => setCalcState((p) => ({ ...p, customBalance: v }));
+  const setCurrency = (v: string) => setCalcState((p) => ({ ...p, currency: v }));
+  const setSymbol = (v: string) => setCalcState((p) => ({ ...p, symbol: v }));
+  const setDirection = (v: "long" | "short") => setCalcState((p) => ({ ...p, direction: v }));
+  const setEntryPrice = (v: string) => setCalcState((p) => ({ ...p, entryPrice: v }));
+  const setStopPrice = (v: string) => setCalcState((p) => ({ ...p, stopPrice: v }));
+  const setTakeProfitPrice = (v: string) => setCalcState((p) => ({ ...p, takeProfitPrice: v }));
+  const setRiskMode = (v: "pct" | "cash") => setCalcState((p) => ({ ...p, riskMode: v }));
+  const setRiskPct = (v: string) => setCalcState((p) => ({ ...p, riskPct: v }));
+  const setRiskCash = (v: string) => setCalcState((p) => ({ ...p, riskCash: v }));
+  const setSpreadPoints = (v: string) => setCalcState((p) => ({ ...p, spreadPoints: v }));
+  const setCommissionPerUnit = (v: string) => setCalcState((p) => ({ ...p, commissionPerUnit: v }));
 
   // Saved Scenarios (spec §6.3 — user-controlled lightweight scenario persistence)
   const [savedScenarios, setSavedScenarios] = useState<Array<{

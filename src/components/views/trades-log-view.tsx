@@ -1,8 +1,9 @@
 "use client";
 
 import { useQuery, keepPreviousData } from "@tanstack/react-query";
-import { useMemo, useState, useEffect } from "react";
+import { useMemo, useState, useEffect, useRef } from "react";
 import { useNav } from "@/lib/nav-store";
+import { usePersistedViewState } from "@/lib/view-state";
 import { useAuth } from "@/lib/auth-store";
 import { useFavorites } from "@/lib/favorites-store";
 import { Button } from "@/components/ui/button";
@@ -281,19 +282,58 @@ export function TradesLogView() {
   }, [params.accountId, selectedAccountId, setSelectedAccountId]);
   const { isFavorite, toggleFavorite, favoriteCount } = useFavorites();
   const isPrivate = usePrivacyStore((s) => s.isPrivate);
-  const [entryTab, setEntryTab] = useState<TradesLogTab>(() => resolveTradesLogTab(params));
   const [selectedObservation, setSelectedObservation] = useState<any | null>(null);
   const [observationModalOpen, setObservationModalOpen] = useState(false);
-  const [setupFilter, setSetupFilter] = useState<string>(params.strategyId || "all");
-  const [directionFilter, setDirectionFilter] = useState<string>(params.direction || "all");
-  const [outcomeFilter, setOutcomeFilter] = useState<string>(params.outcome || "all");
-  const [search, setSearch] = useState(params.search || params.symbol || "");
+
+  const [logPersist, setLogPersist] = usePersistedViewState<{
+    entryTab: TradesLogTab;
+    setupFilter: string;
+    directionFilter: string;
+    outcomeFilter: string;
+    search: string;
+    page: number;
+    pageSize: number;
+    sortBy: string;
+    sortDir: "asc" | "desc";
+  }>("tradesLog:state", () => ({
+    entryTab: resolveTradesLogTab(params),
+    setupFilter: params.strategyId || "all",
+    directionFilter: params.direction || "all",
+    outcomeFilter: params.outcome || "all",
+    search: params.search || params.symbol || "",
+    page: params.page ? Math.max(1, Number(params.page) || 1) : 1,
+    pageSize: 10,
+    sortBy: "entryTime",
+    sortDir: "desc",
+  }));
+
+  const entryTab = logPersist.entryTab;
+  const setupFilter = logPersist.setupFilter;
+  const directionFilter = logPersist.directionFilter;
+  const outcomeFilter = logPersist.outcomeFilter;
+  const search = logPersist.search;
+  const page = logPersist.page;
+  const pageSize = logPersist.pageSize;
+  const sortBy = logPersist.sortBy;
+  const sortDir = logPersist.sortDir;
+
+  const setEntryTab = (v: TradesLogTab) => {
+    setLogPersist((p) => ({ ...p, entryTab: v, page: 1 }));
+    setParams({ tab: v });
+  };
+  const setSetupFilter = (v: string) => setLogPersist((p) => ({ ...p, setupFilter: v, page: 1 }));
+  const setDirectionFilter = (v: string) => setLogPersist((p) => ({ ...p, directionFilter: v, page: 1 }));
+  const setOutcomeFilter = (v: string) => setLogPersist((p) => ({ ...p, outcomeFilter: v, page: 1 }));
+  const setSearch = (v: string) => setLogPersist((p) => ({ ...p, search: v }));
+  const setPage = (v: number | ((prev: number) => number)) =>
+    setLogPersist((p) => ({ ...p, page: typeof v === "function" ? v(p.page) : v }));
+  const setPageSize = (v: number) => setLogPersist((p) => ({ ...p, pageSize: v, page: 1 }));
+  const setSortBy = (v: string) => setLogPersist((p) => ({ ...p, sortBy: v }));
+  const setSortDir = (v: "asc" | "desc" | ((prev: "asc" | "desc") => "asc" | "desc")) =>
+    setLogPersist((p) => ({ ...p, sortDir: typeof v === "function" ? v(p.sortDir) : v }));
+
   const [debouncedSearch, setDebouncedSearch] = useState<string>(search);
-  const [page, setPage] = useState<number>(1);
-  const [pageSize, setPageSize] = useState<number>(10);
   const [jumpPageInput, setJumpPageInput] = useState<string>("");
-  const [sortBy, setSortBy] = useState<string>("entryTime");
-  const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
   const [closeTradeId, setCloseTradeId] = useState<string | null>(null);
   const [executeTradeId, setExecuteTradeId] = useState<string | null>(null);
   const [riskCorrectionTrade, setRiskCorrectionTrade] = useState<TradeRow | null>(null);
@@ -310,11 +350,15 @@ export function TradesLogView() {
     setPage(1);
   }
 
-  // Debounce search input by 300ms
+  // Debounce search input by 300ms without resetting restored page on mount
+  const prevSearchRef = useRef<string>(search);
   useEffect(() => {
     const timer = setTimeout(() => {
       setDebouncedSearch(search);
-      setPage(1);
+      if (prevSearchRef.current !== search) {
+        prevSearchRef.current = search;
+        setPage(1);
+      }
     }, 300);
     return () => clearTimeout(timer);
   }, [search]);
@@ -620,9 +664,9 @@ export function TradesLogView() {
   const endTradeIndex = Math.min(page * pageSize, effectiveTotal);
 
   return (
-    <div className="p-4 md:p-6 space-y-4 max-w-7xl">
+    <div className="p-4 md:p-6 space-y-4 max-w-7xl w-full min-w-0 overflow-x-hidden">
       {/* Heading */}
-      <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+      <div className="flex flex-col sm:flex-row sm:items-center gap-3 min-w-0">
         <h1 className="text-2xl font-bold text-foreground">Trades Log</h1>
         <div className="hidden sm:flex sm:ml-auto items-center gap-2">
           <DropdownMenu>
@@ -665,7 +709,7 @@ export function TradesLogView() {
       </div>
 
       {/* Segment Tabs: Executed Trades (default), Observations, Favorites */}
-      <div className="flex items-center gap-1.5 sm:gap-2 border-b border-border pb-2 overflow-x-auto no-scrollbar">
+      <div className="flex items-center gap-1.5 sm:gap-2 border-b border-border pb-2 overflow-x-auto no-scrollbar w-full min-w-0">
         <button
           type="button"
           onClick={() => {
@@ -738,17 +782,17 @@ export function TradesLogView() {
       </div>
 
       {/* Filter bar */}
-      <div className="bg-card rounded-xl border border-border shadow-sm p-3 md:p-4 space-y-3">
+      <div className="bg-card rounded-xl border border-border shadow-sm p-3 md:p-4 space-y-3 min-w-0 w-full">
         {/* Mobile Filter UI */}
-        <div className="md:hidden space-y-2.5">
-          <div className="flex items-center gap-2">
-            <div className="relative flex-1">
+        <div className="md:hidden space-y-2.5 min-w-0">
+          <div className="flex items-center gap-2 min-w-0">
+            <div className="relative flex-1 min-w-0">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground/70 z-10" />
               <Input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search symbol, notes, strategy..."
-                className="h-9 pl-9 pr-14 border-input rounded-lg bg-card text-xs sm:text-sm"
+                className="h-9 w-full min-w-0 pl-9 pr-10 border-input rounded-lg bg-card text-xs sm:text-sm"
               />
               <div className="absolute right-2.5 top-1/2 -translate-y-1/2 flex items-center gap-1.5">
                 {tradesFetching && (
@@ -1126,9 +1170,9 @@ export function TradesLogView() {
         )
       ) : (
         <div className="space-y-4">
-          <div className="bg-card rounded-xl border border-border shadow-sm overflow-hidden min-w-0 w-full">
+          <div className="bg-card rounded-xl border border-border shadow-sm overflow-hidden min-w-0 w-full max-w-full">
             {/* Mobile Card List */}
-            <div className="sm:hidden divide-y divide-border">
+            <div className="sm:hidden divide-y divide-border min-w-0 w-full">
               {allEntries.map((entry) => {
                 if (entry.kind === "observation") {
                   const o = entry.data;
@@ -1224,8 +1268,8 @@ export function TradesLogView() {
                     }}
                     className="p-3.5 hover:bg-muted/50 active:bg-muted/70 cursor-pointer transition-colors space-y-2"
                   >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="flex items-center gap-1.5 flex-wrap min-w-0">
+                    <div className="flex items-start justify-between gap-2 min-w-0">
+                      <div className="flex items-center gap-1.5 flex-wrap min-w-0 flex-1">
                         <button
                           type="button"
                           onClick={(e) => {
@@ -1286,7 +1330,7 @@ export function TradesLogView() {
                       </div>
                     </div>
 
-                    <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
                       <div className="flex items-center gap-1.5 truncate min-w-0">
                         <span>{dateStr}</span>
                         {t.session && (
@@ -1302,7 +1346,7 @@ export function TradesLogView() {
                           </>
                         )}
                       </div>
-                      <div className="flex items-center gap-2 shrink-0">
+                      <div className="flex flex-wrap items-center gap-1.5 min-w-0">
                         {finDisplay.actualRAvailable ? (
                           <span
                             className={cn(
@@ -1346,6 +1390,19 @@ export function TradesLogView() {
                           >
                             R Unavailable
                           </span>
+                        )}
+                        {!t.isDraft && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              navigate("tradeNew", { id: t.id });
+                            }}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-border bg-background hover:bg-muted text-[10px] font-medium text-foreground"
+                            title="Edit trade details & journal"
+                          >
+                            Edit
+                          </button>
                         )}
                         {!t.isDraft && (
                           <button
@@ -1699,6 +1756,19 @@ export function TradesLogView() {
                               >
                                 <Lock className="h-3 w-3" />
                                 {st.label === "Partially Closed" ? "Close Rem." : "Close"}
+                              </Button>
+                            )}
+                            {!t.isDraft && t.status !== "planned" && (
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                className="h-7 px-2 text-[11px] font-medium"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  navigate("tradeNew", { id: t.id });
+                                }}
+                              >
+                                Edit
                               </Button>
                             )}
                             {!t.isDraft && (

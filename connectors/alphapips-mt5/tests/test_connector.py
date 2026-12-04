@@ -689,6 +689,68 @@ class ConnectorUnitAndSimulatedTests(unittest.TestCase):
             finally:
                 w.shutdown_terminal()
 
+    def test_20_server_sync_preferences_directives_and_revocation_vault_cleanup(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            now_dt = datetime.now(timezone.utc)
+            deal_ts = (now_dt - timedelta(minutes=20)).isoformat().replace("+00:00", "Z")
+            adapter = SimulatedMt5Adapter(
+                {
+                    "terminal": {"path": r"C:\Maven\terminal64.exe", "connected": True, "build": "4620"},
+                    "account": {"login": "804", "company": "Maven Markets Ltd", "server": "Maven-Live01", "currency": "USD", "balance_cents": 500000, "equity_cents": 500000, "credit_cents": 0, "floating_pnl_cents": 0},
+                    "positions": [
+                        {"positionId": "P1", "ticket": "T1", "symbol": "BTCUSD", "direction": "long", "volumeInitial": "0.1", "volumeCurrent": "0.1", "openPrice": "95000", "currentPrice": "95100", "openTimeUtc": deal_ts, "floatingPnlCents": 1000, "swapCents": 0},
+                        {"positionId": "P2", "ticket": "T2", "symbol": "EURUSD", "direction": "long", "volumeInitial": "0.1", "volumeCurrent": "0.1", "openPrice": "1.1000", "currentPrice": "1.1010", "openTimeUtc": deal_ts, "floatingPnlCents": 1000, "swapCents": 0, "magicNumber": "999"},
+                        {"positionId": "P3", "ticket": "T3", "symbol": "XAUUSD", "direction": "long", "volumeInitial": "0.1", "volumeCurrent": "0.1", "openPrice": "2650", "currentPrice": "2655", "openTimeUtc": deal_ts, "floatingPnlCents": 5000, "swapCents": 0, "magicNumber": "100"},
+                    ],
+                    "pending_orders": [
+                        {"orderTicket": "O1", "symbol": "XAUUSD", "orderType": "buy_limit", "side": "buy", "isPending": True, "state": "placed", "volumeInitial": "0.1", "volumeCurrent": "0.1", "priceOpen": "2640", "timeSetupUtc": deal_ts}
+                    ],
+                    "deals": [
+                        {"dealTicket": "D1", "positionId": "P3", "symbol": "XAUUSD", "dealType": "buy", "entryType": "in", "executionTimeUtc": deal_ts, "volumeLots": "0.1", "price": "2650", "profitCents": 0},
+                    ],
+                    "historical_orders": [],
+                }
+            )
+            api = FakeApiClient()
+            api.config_override = {  # type: ignore[attr-defined]
+                "syncLivePositions": True,
+                "importPendingOrders": False,
+                "autoImportHistorical": False,
+                "excludedSymbols": ["BTCUSD"],
+                "excludedMagicNumbers": ["999"],
+            }
+            orig_hb = api.send_heartbeat
+
+            def custom_hb(did, dtok, sec, body):
+                res = orig_hb(did, dtok, sec, body)
+                res["terminals"][0]["config"].update(api.config_override)
+                return res
+
+            api.send_heartbeat = custom_hb  # type: ignore[method-assign]
+            revoked_flag = {"cleared": False}
+            q, w = _make_worker(Path(tmp), adapter, api)
+            w.on_revoked = lambda: revoked_flag.__setitem__("cleared", True)
+            self.assertTrue(w.initialize_terminal())
+            try:
+                res = w.poll_once(now_ts=now_dt.timestamp(), force_all=True)
+                self.assertEqual(res["status"], "ok")
+                self.assertEqual(len(api.ingested_batches), 1)
+                batch = api.ingested_batches[0]
+                # Excluded symbol BTCUSD and magic 999 filtered out cleanly; only XAUUSD remains
+                self.assertEqual([p["symbol"] for p in batch.get("openPositions", [])], ["XAUUSD"])
+                # importPendingOrders=False & autoImportHistorical=False must skip pending/deals keys
+                self.assertNotIn("pendingOrders", batch)
+                self.assertNotIn("deals", batch)
+
+                # Simulate server revocation (HTTP 403 heartbeat) -> must halt & invoke vault clear hook
+                api.should_fail_heartbeat_status = 403
+                res_rev = w.poll_once(now_ts=now_dt.timestamp() + 30, force_all=True)
+                self.assertEqual(res_rev["status"], "auth_revoked")
+                self.assertTrue(w.revoked)
+                self.assertTrue(revoked_flag["cleared"])
+            finally:
+                w.shutdown_terminal()
+
 
 class RealMt5TerminalLocalIntegrationTest(unittest.TestCase):
     """

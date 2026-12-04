@@ -10,6 +10,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { formatSignedCents } from "@/lib/money";
 import { useNav } from "@/lib/nav-store";
+import { usePersistedViewState } from "@/lib/view-state";
 import {
   Archive,
   RotateCcw,
@@ -30,7 +31,7 @@ import { cn } from "@/lib/utils";
 export function ArchivedView() {
   const queryClient = useQueryClient();
   const { navigate } = useNav();
-  const [activeTab, setActiveTab] = useState("trades");
+  const [activeTab, setActiveTab] = usePersistedViewState<string>("archived:tab", "trades");
 
   const { data, isLoading } = useQuery({
     queryKey: ["archived-records"],
@@ -68,7 +69,7 @@ export function ArchivedView() {
   const noTrades: any[] = data?.noTrades || [];
   const totalArchived = data?.totalArchived || 0;
 
-  const [searchQuery, setSearchQuery] = useState("");
+  const [searchQuery, setSearchQuery] = usePersistedViewState<string>("archived:search", "");
 
   const filteredTrades = useMemo(() => {
     if (!searchQuery.trim()) return trades;

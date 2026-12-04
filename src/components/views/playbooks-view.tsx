@@ -28,6 +28,7 @@ import { toast } from "sonner";
 import { FieldLabel } from "@/components/common/field-label";
 import { cn } from "@/lib/utils";
 import { useNav } from "@/lib/nav-store";
+import { usePersistedViewState } from "@/lib/view-state";
 import { StrategyVersionComparisonModal } from "@/components/strategies/strategy-version-comparison-modal";
 import { StrategyDetailView } from "@/components/strategies/strategy-detail-view";
 import { useConfirm } from "@/components/ui/confirm-dialog";
@@ -127,7 +128,11 @@ async function fetchStrategies() {
 export function PlaybooksView() {
   const qc = useQueryClient();
   const { params, setParams } = useNav();
-  const [selectedStrategyId, setSelectedStrategyId] = useState<string | null>(params.strategyId || null);
+  const [selectedStrategyId, setSelectedStrategyId] = usePersistedViewState<string | null>(
+    "playbooks:selectedStrategyId",
+    params.strategyId || null,
+    { overrideValue: params.strategyId || undefined },
+  );
   const { data, isLoading } = useQuery({ queryKey: ["strategies"], queryFn: fetchStrategies });
   const [editing, setEditing] = useState<{ id?: string; open: boolean }>({ open: false });
   const [comparing, setComparing] = useState<{

@@ -41,6 +41,7 @@ import { CustomizeDashboardDialog } from "@/components/dashboard/customize-dashb
 import { FavoriteTradesWidget } from "@/components/dashboard/favorite-trades-widget";
 import { HistoricalRiskModal } from "@/components/trade/historical-risk-modal";
 import { useNav } from "@/lib/nav-store";
+import { usePersistedViewState } from "@/lib/view-state";
 import { formatSignedCents, formatR, formatPct, formatProfitFactor } from "@/lib/money";
 import { getTradeDisplayLifecycleAndOutcome, getTradeFinancialDisplay } from "@/lib/trade-outcome";
 import { PrivacyMask } from "@/components/common/privacy-mask";
@@ -224,7 +225,7 @@ function formatDate(iso: string | null, timeZone = "UTC"): string {
 // ---------------------------------------------------------------------------
 
 export function DashboardView() {
-  const [preset, setPreset] = useState<string>("thisMonth");
+  const [preset, setPreset] = usePersistedViewState<string>("dashboard:preset", "thisMonth");
   const [customizeOpen, setCustomizeOpen] = useState(false);
   const [riskCorrectionTrade, setRiskCorrectionTrade] = useState<TradeRow | null>(null);
   const { navigate, params, selectedAccountId } = useNav();

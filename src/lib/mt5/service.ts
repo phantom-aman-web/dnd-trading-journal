@@ -70,22 +70,33 @@ function parseJsonObj(raw: string | null | undefined): Record<string, any> {
   }
 }
 
+export interface Mt5NotificationPrefs {
+  accountSwitch?: boolean;
+  gapRecovery?: boolean;
+  dealRevision?: boolean;
+  unmappedSymbol?: boolean;
+}
+
 export interface Mt5SyncMeta {
   lastTerminalPollAt?: string | null;
   lastUploadAttemptAt?: string | null;
   lastUploadError?: string | null;
   lastPropReconcileAt?: string | null;
+  accountLabel?: string | null;
+  importNonTradingOps?: boolean;
+  notifications?: Mt5NotificationPrefs;
 }
 
-function readSyncMeta(ownershipPolicyJson: string | null | undefined): Mt5SyncMeta {
+export function readSyncMeta(ownershipPolicyJson: string | null | undefined): Mt5SyncMeta {
   const obj = parseJsonObj(ownershipPolicyJson);
   const raw = obj?._syncMeta;
   return raw && typeof raw === "object" ? raw : {};
 }
 
-function mergeOwnershipWithSyncMeta(
+export function mergeOwnershipWithSyncMeta(
   ownershipPolicyJson: string | null | undefined,
   patch: Partial<Mt5SyncMeta>,
+  ownershipPatch?: Record<string, any>,
 ): string {
   const obj = parseJsonObj(ownershipPolicyJson);
   const prevMeta = obj?._syncMeta && typeof obj._syncMeta === "object" ? obj._syncMeta : {};
@@ -97,6 +108,7 @@ function mergeOwnershipWithSyncMeta(
   }
   return JSON.stringify({
     ...obj,
+    ...(ownershipPatch || {}),
     _syncMeta: nextMeta,
   });
 }
@@ -414,7 +426,257 @@ export async function revokeMt5Device(userId: string, deviceId: string) {
   });
 
   await audit("mt5.device_revoked", "mt5Device", deviceId, {});
+  invalidateCache(`accounts:${userId}`);
+  invalidateCache(`trades:${userId}`);
   return { revoked: true };
+}
+
+export async function renameMt5Device(userId: string, deviceId: string, name: string) {
+  const trimmed = name.trim().slice(0, 80);
+  if (!trimmed) throw new Error("Device name cannot be empty.");
+  const existing = await db.mt5Device.findFirst({
+    where: { id: deviceId, userId },
+  });
+  if (!existing) throw new Error("MT5 device not found.");
+
+  const updated = await db.mt5Device.update({
+    where: { id: existing.id },
+    data: { name: trimmed },
+    select: {
+      id: true,
+      name: true,
+      status: true,
+      connectorVersion: true,
+      tokenPrefix: true,
+      lastHeartbeatAt: true,
+    },
+  });
+  await audit("mt5.device_renamed", "mt5Device", existing.id, { name: trimmed });
+  return { device: updated };
+}
+
+export async function setMt5DevicePaused(userId: string, deviceId: string, paused: boolean) {
+  const existing = await db.mt5Device.findFirst({
+    where: { id: deviceId, userId },
+  });
+  if (!existing || existing.status === "revoked") {
+    throw new Error("MT5 device not found or revoked.");
+  }
+
+  await db.$transaction(async (tx) => {
+    const conns = await tx.mt5TerminalConnection.findMany({
+      where: { deviceId: existing.id, userId, identityStatus: { not: "revoked" } },
+      select: { id: true, identityStatus: true },
+    });
+    for (const c of conns) {
+      await tx.mt5TerminalConnection.update({
+        where: { id: c.id },
+        data: {
+          syncPaused: paused,
+          connectionStatus: paused
+            ? "sync_paused"
+            : c.identityStatus === "confirmed"
+              ? "connected"
+              : "pairing_required",
+        },
+      });
+    }
+  });
+  await audit("mt5.device_pause_toggled", "mt5Device", existing.id, { paused });
+  invalidateCache(`accounts:${userId}`);
+  return { deviceId: existing.id, paused };
+}
+
+export async function unlinkMt5ConnectionAccount(userId: string, connectionId: string) {
+  const conn = await db.mt5TerminalConnection.findFirst({
+    where: { id: connectionId, userId },
+  });
+  if (!conn) throw new Error("MT5 terminal connection not found.");
+
+  const updated = await db.mt5TerminalConnection.update({
+    where: { id: conn.id },
+    data: {
+      accountId: null,
+      syncEnabled: false,
+      syncPaused: true,
+      identityStatus: "pending_mapping",
+      connectionStatus: "pairing_required",
+      detectedMismatchJson: null,
+    },
+  });
+
+  await audit("mt5.connection_unlinked", "mt5TerminalConnection", conn.id, {
+    previousAccountId: conn.accountId,
+    preservedHistory: true,
+  });
+  invalidateCache(`accounts:${userId}`);
+  invalidateCache(`trades:${userId}`);
+  invalidateCache(`prop-challenges:${userId}`);
+  return { connection: updated, preservedHistory: true };
+}
+
+export async function previewDeleteMt5ConnectionData(userId: string, connectionId: string) {
+  const conn = await db.mt5TerminalConnection.findFirst({
+    where: { id: connectionId, userId },
+    include: {
+      account: { select: { id: true, name: true } },
+    },
+  });
+  if (!conn) throw new Error("MT5 terminal connection not found.");
+
+  const [
+    linkedTradesCount,
+    tradeExecutionsCount,
+    mt5DealsCount,
+    mt5OrdersCount,
+    openPositionsCount,
+    equitySnapshotsCount,
+    affectedPropChallengesCount,
+  ] = await Promise.all([
+    db.trade.count({ where: { userId, externalConnectionId: conn.id } }),
+    db.tradeExecution.count({
+      where: { trade: { userId, externalConnectionId: conn.id } },
+    }),
+    db.mt5ExecutionDeal.count({ where: { userId, connectionId: conn.id } }),
+    db.mt5OrderRecord.count({ where: { userId, connectionId: conn.id } }),
+    db.mt5OpenPosition.count({ where: { userId, connectionId: conn.id } }),
+    db.accountEquitySnapshot.count({ where: { userId, connectionId: conn.id } }),
+    conn.accountId
+      ? db.propChallenge.count({ where: { userId, accountId: conn.accountId } })
+      : Promise.resolve(0),
+  ]);
+
+  return {
+    connectionId: conn.id,
+    brokerCompany: conn.brokerCompany,
+    accountLogin: conn.accountLogin,
+    accountName: conn.account?.name ?? null,
+    linkedTradesCount,
+    tradeExecutionsCount,
+    mt5DealsCount,
+    mt5OrdersCount,
+    openPositionsCount,
+    equitySnapshotsCount,
+    affectedPropChallengesCount,
+  };
+}
+
+export async function deleteMt5ConnectionImportedData(params: {
+  userId: string;
+  connectionId: string;
+  removeConnection?: boolean;
+}) {
+  const conn = await db.mt5TerminalConnection.findFirst({
+    where: { id: params.connectionId, userId: params.userId },
+  });
+  if (!conn) throw new Error("MT5 terminal connection not found.");
+
+  const affectedAccountId = conn.accountId;
+
+  const summary = await db.$transaction(async (tx) => {
+    const importedTrades = await tx.trade.findMany({
+      where: { userId: params.userId, externalConnectionId: conn.id },
+      select: { id: true },
+    });
+    const importedTradeIds = importedTrades.map((t) => t.id);
+
+    const deletedLinks = await tx.mt5BrokerTradeLink.deleteMany({
+      where: { userId: params.userId, connectionId: conn.id },
+    });
+    const deletedDeals = await tx.mt5ExecutionDeal.deleteMany({
+      where: { userId: params.userId, connectionId: conn.id },
+    });
+    const deletedOrders = await tx.mt5OrderRecord.deleteMany({
+      where: { userId: params.userId, connectionId: conn.id },
+    });
+    const deletedOpenPos = await tx.mt5OpenPosition.deleteMany({
+      where: { userId: params.userId, connectionId: conn.id },
+    });
+    const deletedSnapshots = await tx.accountEquitySnapshot.deleteMany({
+      where: { userId: params.userId, connectionId: conn.id },
+    });
+    await tx.mt5SymbolSpec.deleteMany({
+      where: { userId: params.userId, connectionId: conn.id },
+    });
+    await tx.mt5IngestionBatch.deleteMany({
+      where: { userId: params.userId, connectionId: conn.id },
+    });
+    await tx.mt5BackfillRun.deleteMany({
+      where: { userId: params.userId, connectionId: conn.id },
+    });
+
+    let deletedTradesCount = 0;
+    if (importedTradeIds.length > 0) {
+      await tx.tradeExecution.deleteMany({
+        where: { tradeId: { in: importedTradeIds } },
+      });
+      const delT = await tx.trade.deleteMany({
+        where: { userId: params.userId, id: { in: importedTradeIds } },
+      });
+      deletedTradesCount = delT.count;
+    }
+
+    if (params.removeConnection) {
+      await tx.mt5TerminalConnection.delete({ where: { id: conn.id } });
+    } else {
+      await tx.mt5TerminalConnection.update({
+        where: { id: conn.id },
+        data: {
+          accountId: null,
+          syncEnabled: false,
+          syncPaused: true,
+          identityStatus: "pending_mapping",
+          connectionStatus: "pairing_required",
+          lastAccountSyncAt: null,
+          lastPositionSyncAt: null,
+          lastPendingOrderSyncAt: null,
+          lastOrderHistorySyncAt: null,
+          lastDealSyncAt: null,
+          lastBackfillAt: null,
+          lastSuccessfulUploadAt: null,
+          lastDealCursorAt: null,
+          lastDealTicketCursor: null,
+          lastOrderCursorAt: null,
+          lastOrderTicketCursor: null,
+          earliestHistoryAt: null,
+          latestHistoryAt: null,
+          lastBalanceCents: null,
+          lastEquityCents: null,
+          lastCreditCents: null,
+          lastFloatingPnlCents: null,
+          lastMarginUsedCents: null,
+          lastFreeMarginCents: null,
+          lastMarginLevelPct: null,
+          lastInitialMarginCents: null,
+          lastMaintenanceMarginCents: null,
+        },
+      });
+    }
+
+    return {
+      deletedTradesCount,
+      deletedLinksCount: deletedLinks.count,
+      deletedDealsCount: deletedDeals.count,
+      deletedOrdersCount: deletedOrders.count,
+      deletedOpenPositionsCount: deletedOpenPos.count,
+      deletedSnapshotsCount: deletedSnapshots.count,
+      connectionRemoved: Boolean(params.removeConnection),
+    };
+  });
+
+  if (affectedAccountId) {
+    await reconcilePropChallengesForAccount(params.userId, affectedAccountId).catch(() => []);
+  }
+
+  await audit("mt5.connection_data_deleted", "mt5TerminalConnection", conn.id, summary);
+  invalidateCache(`dashboard:${params.userId}`);
+  invalidateCache(`analytics:${params.userId}`);
+  invalidateCache(`trades:${params.userId}`);
+  invalidateCache(`accounts:${params.userId}`);
+  invalidateCache(`prop-challenges:${params.userId}`);
+  invalidateCache(`calendar:${params.userId}`);
+  invalidateCache(`me:${params.userId}`);
+  return summary;
 }
 
 export async function confirmMt5AccountMapping(params: {
@@ -537,9 +799,14 @@ export async function handleMt5Heartbeat(params: {
       historyPollSec: number;
       snapshotIntervalSec: number;
       backfillRange: string;
+      autoCreateTrades: boolean;
       autoImportHistorical: boolean;
       importPendingOrders: boolean;
       syncLivePositions: boolean;
+      importNonTradingOps: boolean;
+      excludedSymbols: string[];
+      excludedMagicNumbers: string[];
+      excludedComments: string[];
       lastDealCursorAt: string | null;
       lastOrderCursorAt: string | null;
     };
@@ -642,9 +909,9 @@ export async function handleMt5Heartbeat(params: {
         });
       } else if (conn.identityStatus === "confirmed") {
         const staleMs = Math.max(45_000, (conn.accountPollSec || 5) * 6_000);
-        const hasRecentUpload =
-          Boolean(conn.lastSuccessfulUploadAt) &&
-          now.getTime() - new Date(conn.lastSuccessfulUploadAt).getTime() <= staleMs;
+        const hasRecentUpload = conn.lastSuccessfulUploadAt
+          ? now.getTime() - new Date(conn.lastSuccessfulUploadAt).getTime() <= staleMs
+          : false;
         const hasRetryFailure = (t.retryingRecordsCount ?? 0) > 0 || Boolean(payload.lastError);
         nextConnStatus = conn.syncPaused
           ? "sync_paused"
@@ -703,6 +970,7 @@ export async function handleMt5Heartbeat(params: {
         })
       : [];
 
+    const hbSyncMeta = readSyncMeta(updatedConn.ownershipPolicyJson);
     terminalDirectives.push({
       connectionId: updatedConn.id,
       accountId: updatedConn.accountId,
@@ -731,9 +999,14 @@ export async function handleMt5Heartbeat(params: {
         historyPollSec: updatedConn.historyPollSec,
         snapshotIntervalSec: updatedConn.snapshotIntervalSec,
         backfillRange: updatedConn.backfillRange,
+        autoCreateTrades: updatedConn.autoCreateTrades,
         autoImportHistorical: updatedConn.autoImportHistorical,
         importPendingOrders: updatedConn.importPendingOrders,
         syncLivePositions: updatedConn.syncLivePositions,
+        importNonTradingOps: hbSyncMeta.importNonTradingOps !== false,
+        excludedSymbols: parseJsonArray<string>(updatedConn.excludedSymbolsJson),
+        excludedMagicNumbers: parseJsonArray<string>(updatedConn.excludedMagicNumbersJson),
+        excludedComments: parseJsonArray<string>(updatedConn.excludedCommentsJson),
         lastDealCursorAt: updatedConn.lastDealCursorAt?.toISOString() ?? null,
         lastOrderCursorAt: updatedConn.lastOrderCursorAt?.toISOString() ?? null,
       },
@@ -1213,6 +1486,7 @@ export async function ingestMt5Batch(params: {
 
       // 6. Deals ingestion with digest-based revision detection & classification
       if (batch.deals !== undefined) {
+        const importNonTradingOps = readSyncMeta(conn.ownershipPolicyJson).importNonTradingOps !== false;
         connUpdates.lastDealSyncAt = now;
         let earliestDeal: Date | null = conn.earliestHistoryAt;
         let latestDeal: Date | null = conn.latestHistoryAt;
@@ -1223,6 +1497,10 @@ export async function ingestMt5Batch(params: {
           if (!latestDeal || execTime > latestDeal) latestDeal = execTime;
 
           const { isTradingDeal } = classifyMt5Deal(d.dealType, d.entryKind);
+          if (!isTradingDeal && !importNonTradingOps) {
+            acknowledgedCount++;
+            continue;
+          }
           const classification = isTradingDeal
             ? classifyMt5Deal(d.dealType, d.entryKind).classification
             : classifyBalanceDirection(d.dealType, d.profitCents);
@@ -1515,7 +1793,8 @@ export async function ingestMt5Batch(params: {
     triggerChallengeRuleAlertsForAccount(userId, conn.accountId).catch(() => {});
   }
 
-  // Notifications (deduplicated)
+  // Notifications (deduplicated & honoring user notification preferences)
+  const notifPrefs = syncMetaBefore.notifications ?? {};
   if (reconstructionSummary.candidateDuplicates > 0) {
     await emitMt5NotificationOnce({
       userId,
@@ -1525,7 +1804,7 @@ export async function ingestMt5Batch(params: {
       dedupHours: 2,
     });
   }
-  if (unmappedSymbols.length > 0) {
+  if (unmappedSymbols.length > 0 && notifPrefs.unmappedSymbol !== false) {
     await emitMt5NotificationOnce({
       userId,
       category: "system",
@@ -1534,7 +1813,7 @@ export async function ingestMt5Batch(params: {
       dedupHours: 12,
     });
   }
-  if (revisedDealsCount > 0) {
+  if (revisedDealsCount > 0 && notifPrefs.dealRevision !== false) {
     await emitMt5NotificationOnce({
       userId,
       category: "system",
@@ -1543,7 +1822,7 @@ export async function ingestMt5Batch(params: {
       dedupHours: 6,
     });
   }
-  if (batch.recoveredGapWindow) {
+  if (batch.recoveredGapWindow && notifPrefs.gapRecovery !== false) {
     await emitMt5NotificationOnce({
       userId,
       category: "system",
@@ -1592,7 +1871,7 @@ export async function ingestMt5Batch(params: {
 }
 
 export async function getMt5OverviewForUser(userId: string) {
-  const [devices, connections, livePositions, pendingOrders, matchCandidates, symbolSpecs, backfillRuns, accounts, latestSnapshots] =
+  const [devices, connections, livePositions, pendingOrders, matchCandidates, symbolSpecs, backfillRuns, accounts, latestSnapshots, propChallenges] =
     await Promise.all([
       db.mt5Device.findMany({
         where: { userId },
@@ -1698,6 +1977,11 @@ export async function getMt5OverviewForUser(userId: string) {
         take: 200,
         select: { id: true, accountId: true, connectionId: true, balanceCents: true, equityCents: true, recordedAt: true },
       }),
+      db.propChallenge.findMany({
+        where: { userId, status: { not: "expired" } },
+        select: { id: true, name: true, propFirm: true, stage: true, status: true, accountId: true, startingBalanceCents: true },
+        orderBy: { createdAt: "desc" },
+      }),
     ]);
 
   // Enrich each connection with completeness + non-trading balance operations + ledger reconciliation diff
@@ -1798,6 +2082,15 @@ export async function getMt5OverviewForUser(userId: string) {
         lastUploadAttemptAt: syncMeta.lastUploadAttemptAt ?? null,
         lastUploadError: syncMeta.lastUploadError ?? null,
         lastPropReconcileAt: syncMeta.lastPropReconcileAt ?? null,
+        accountLabel: syncMeta.accountLabel ?? c.accountName ?? null,
+        importNonTradingOps: syncMeta.importNonTradingOps !== false,
+        syncedTradesCount: syncedTrades.length,
+        notifications: {
+          accountSwitch: syncMeta.notifications?.accountSwitch !== false,
+          gapRecovery: syncMeta.notifications?.gapRecovery !== false,
+          dealRevision: syncMeta.notifications?.dealRevision !== false,
+          unmappedSymbol: syncMeta.notifications?.unmappedSymbol !== false,
+        },
         freshness: {
           lastHeartbeatAt: c.lastHeartbeatAt ? new Date(c.lastHeartbeatAt).toISOString() : null,
           lastTerminalPollAt: syncMeta.lastTerminalPollAt ?? null,
@@ -1837,6 +2130,10 @@ export async function getMt5OverviewForUser(userId: string) {
     devices: devices.map((d) => ({
       ...d,
       tokenPrefix: maskSecretPrefix(d.tokenPrefix),
+      connectionsCount: enrichedConnections.filter((c) => c.deviceId === d.id).length,
+      activeConnectionsCount: enrichedConnections.filter(
+        (c) => c.deviceId === d.id && c.identityStatus !== "revoked",
+      ).length,
     })),
     connections: enrichedConnections,
     livePositions,
@@ -1851,5 +2148,6 @@ export async function getMt5OverviewForUser(userId: string) {
       gaps: parseJsonArray<any>(b.gapsJson),
     })),
     accounts,
+    propChallenges,
   };
 }

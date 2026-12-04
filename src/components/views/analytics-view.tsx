@@ -42,6 +42,7 @@ import { dToNumber } from "@/lib/decimal";
 import { formatPct, formatR, formatSignedCents, formatProfitFactor } from "@/lib/money";
 import { cn } from "@/lib/utils";
 import { useNav } from "@/lib/nav-store";
+import { usePersistedViewState } from "@/lib/view-state";
 import {
   BarChart3,
   TrendingUp,
@@ -210,19 +211,42 @@ async function fetchStrategiesList() {
 
 export function AnalyticsView() {
   const { user } = useAuth();
-  const [tab, setTab] = useState<TabKey>("overall");
-  const [isDefinitionsModalOpen, setIsDefinitionsModalOpen] = useState(false);
   const { params, setParams, navigate, selectedAccountId, setSelectedAccountId } = useNav();
-  
-  const [filters, setFilters] = useState<AnalyticsFilterState>({
-    accountId: selectedAccountId || params.accountId || "all",
-    datePreset: "all",
-    customFrom: "",
-    customTo: "",
-    instrumentId: "all",
-    strategyId: "all",
-    direction: "all",
+  const [tab, setTabState] = usePersistedViewState<TabKey>("analytics:tab", "overall", {
+    overrideValue: (params.tab as TabKey) || undefined,
   });
+  const setTab = (next: TabKey) => {
+    setTabState(next);
+    setParams({ tab: next });
+  };
+  const [isDefinitionsModalOpen, setIsDefinitionsModalOpen] = useState(false);
+
+  const [storedFilters, setStoredFilters] = usePersistedViewState<AnalyticsFilterState>(
+    "analytics:filters",
+    {
+      accountId: selectedAccountId || params.accountId || "all",
+      datePreset: "all",
+      customFrom: "",
+      customTo: "",
+      instrumentId: "all",
+      strategyId: "all",
+      direction: "all",
+    },
+  );
+  const filters: AnalyticsFilterState = useMemo(
+    () => ({
+      ...storedFilters,
+      accountId: selectedAccountId || params.accountId || storedFilters.accountId || "all",
+    }),
+    [storedFilters, selectedAccountId, params.accountId],
+  );
+  const setFilters = (
+    next: AnalyticsFilterState | ((prev: AnalyticsFilterState) => AnalyticsFilterState),
+  ) => {
+    setStoredFilters((prev) =>
+      typeof next === "function" ? next({ ...prev, accountId: selectedAccountId || prev.accountId || "all" }) : next,
+    );
+  };
 
   const { data: accountsData } = useQuery({
     queryKey: ["accounts", user?.id],

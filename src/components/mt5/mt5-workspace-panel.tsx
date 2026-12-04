@@ -27,6 +27,7 @@ import { formatSignedCents, formatPrice } from "@/lib/money";
 import { formatInstantInTimezone } from "@/lib/trading-session";
 import { useAppTimezone } from "@/lib/use-app-timezone";
 import { useNav } from "@/lib/nav-store";
+import { usePersistedViewState } from "@/lib/view-state";
 
 export function mt5StatusBadge(status: string): {
   label: string;
@@ -73,14 +74,17 @@ export async function fetchMt5Overview() {
 export function Mt5WorkspacePanel({
   compact = false,
   onOpenWizard,
+  forcedTab,
 }: {
   compact?: boolean;
   onOpenWizard?: () => void;
+  forcedTab?: "positions" | "pending" | "matches" | "symbols" | "history";
 }) {
   const qc = useQueryClient();
   const { timezone } = useAppTimezone();
   const { navigate } = useNav();
   const [symbolMappings, setSymbolMappings] = useState<Record<string, string>>({});
+  const [storedTab, setStoredTab] = usePersistedViewState<string>("mt5:workspaceTab", "positions");
 
   const { data, isLoading, refetch, isFetching } = useQuery({
     queryKey: ["mt5-overview"],
@@ -195,26 +199,28 @@ export function Mt5WorkspacePanel({
       </CardHeader>
 
       <CardContent className="pt-4">
-        <Tabs defaultValue={defaultTab} className="w-full">
-          <div className="overflow-x-auto pb-1">
-            <TabsList className="inline-flex h-auto p-1 gap-1">
-              <TabsTrigger value="positions" className="text-xs px-3 py-1.5">
-                Live Positions ({livePositions.length})
-              </TabsTrigger>
-              <TabsTrigger value="pending" className="text-xs px-3 py-1.5">
-                Pending Orders ({pendingOrders.length})
-              </TabsTrigger>
-              <TabsTrigger value="matches" className="text-xs px-3 py-1.5">
-                Manual Match Review {matchCandidates.length > 0 ? `(${matchCandidates.length})` : ""}
-              </TabsTrigger>
-              <TabsTrigger value="symbols" className="text-xs px-3 py-1.5">
-                Symbol Specs {unmappedSpecs.length > 0 ? `(${unmappedSpecs.length} unmapped)` : `(${symbolSpecs.length})`}
-              </TabsTrigger>
-              <TabsTrigger value="history" className="text-xs px-3 py-1.5">
-                Sync &amp; Backfill ({backfillRuns.length})
-              </TabsTrigger>
-            </TabsList>
-          </div>
+        <Tabs value={forcedTab ?? (storedTab || defaultTab)} onValueChange={setStoredTab} className="w-full">
+          {!forcedTab && (
+            <div className="overflow-x-auto pb-1">
+              <TabsList className="inline-flex h-auto p-1 gap-1">
+                <TabsTrigger value="positions" className="text-xs px-3 py-1.5">
+                  Live Positions ({livePositions.length})
+                </TabsTrigger>
+                <TabsTrigger value="pending" className="text-xs px-3 py-1.5">
+                  Pending Orders ({pendingOrders.length})
+                </TabsTrigger>
+                <TabsTrigger value="matches" className="text-xs px-3 py-1.5">
+                  Manual Match Review {matchCandidates.length > 0 ? `(${matchCandidates.length})` : ""}
+                </TabsTrigger>
+                <TabsTrigger value="symbols" className="text-xs px-3 py-1.5">
+                  Symbol Specs {unmappedSpecs.length > 0 ? `(${unmappedSpecs.length} unmapped)` : `(${symbolSpecs.length})`}
+                </TabsTrigger>
+                <TabsTrigger value="history" className="text-xs px-3 py-1.5">
+                  Sync &amp; Backfill ({backfillRuns.length})
+                </TabsTrigger>
+              </TabsList>
+            </div>
+          )}
 
           {/* LIVE OPEN POSITIONS */}
           <TabsContent value="positions" className="mt-4">

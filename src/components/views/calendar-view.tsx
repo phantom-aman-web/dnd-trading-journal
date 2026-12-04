@@ -37,6 +37,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useNav } from "@/lib/nav-store";
+import { usePersistedViewState } from "@/lib/view-state";
 import { formatSignedCents, formatR } from "@/lib/money";
 import { PrivacyMask } from "@/components/common/privacy-mask";
 import { cn } from "@/lib/utils";
@@ -116,18 +117,39 @@ async function fetchCalendar(year: number, month: number, accountId?: string): P
 
 export function CalendarView() {
   const now = useMemo(() => new Date(), []);
-  const [year, setYear] = useState(now.getFullYear());
-  const [month, setMonth] = useState(now.getMonth() + 1); // 1..12
-  const [viewMode, setViewMode] = useState<"month" | "week" | "list">("month");
+  const { navigate, params, selectedAccountId, setParams } = useNav();
+  const [calPersist, setCalPersist] = usePersistedViewState<{
+    year: number;
+    month: number;
+    viewMode: "month" | "week" | "list";
+    calendarTab: "calendar" | "watchlist" | "economic";
+  }>("calendar:state", () => ({
+    year: now.getFullYear(),
+    month: now.getMonth() + 1,
+    viewMode: typeof window !== "undefined" && window.innerWidth < 768 ? "list" : "month",
+    calendarTab: "calendar",
+  }), {
+    overrideValue: params.tab === "watchlist" || params.tab === "economic"
+      ? {
+          year: now.getFullYear(),
+          month: now.getMonth() + 1,
+          viewMode: typeof window !== "undefined" && window.innerWidth < 768 ? "list" : "month",
+          calendarTab: params.tab as "watchlist" | "economic",
+        }
+      : undefined,
+  });
+  const year = calPersist.year;
+  const month = calPersist.month;
+  const viewMode = calPersist.viewMode;
+  const calendarTab = calPersist.calendarTab;
+  const setYear = (y: number) => setCalPersist((p) => ({ ...p, year: y }));
+  const setMonth = (m: number) => setCalPersist((p) => ({ ...p, month: m }));
+  const setViewMode = (v: "month" | "week" | "list") => setCalPersist((p) => ({ ...p, viewMode: v }));
+  const setCalendarTab = (t: "calendar" | "watchlist" | "economic") => {
+    setCalPersist((p) => ({ ...p, calendarTab: t }));
+    setParams({ tab: t });
+  };
   const [selectedDay, setSelectedDay] = useState<CalendarDay | null>(null);
-  const [calendarTab, setCalendarTab] = useState<"calendar" | "watchlist" | "economic">("calendar");
-
-  useEffect(() => {
-    if (typeof window !== "undefined" && window.innerWidth < 768) {
-      setViewMode("list");
-    }
-  }, []);
-  const { navigate, params, selectedAccountId } = useNav();
   const accountId = selectedAccountId || params.accountId || undefined;
 
   const { data, isLoading } = useQuery({

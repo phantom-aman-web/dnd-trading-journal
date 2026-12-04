@@ -1,23 +1,29 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Activity,
   AlertTriangle,
+  ArrowUpRight,
   CheckCircle2,
   Copy,
+  Eye,
   KeyRound,
   Link2,
   Loader2,
   Pause,
+  Pencil,
   Play,
   Plus,
   RefreshCw,
   Shield,
   ShieldCheck,
+  SlidersHorizontal,
   Terminal,
   Trash2,
+  Trophy,
+  Unlink2,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -45,17 +51,55 @@ import { cn } from "@/lib/utils";
 import { formatSignedCents } from "@/lib/money";
 import { formatInstantInTimezone } from "@/lib/trading-session";
 import { useAppTimezone } from "@/lib/use-app-timezone";
+import { useNav } from "@/lib/nav-store";
+import { usePersistedViewState } from "@/lib/view-state";
 import {
   fetchMt5Overview,
   mt5StatusBadge,
   Mt5WorkspacePanel,
 } from "@/components/mt5/mt5-workspace-panel";
+import { Mt5SyncPreferencesPanel } from "@/components/mt5/mt5-sync-preferences-panel";
+
+export type Mt5SectionKey =
+  | "overview"
+  | "devices"
+  | "accounts"
+  | "positions"
+  | "pending"
+  | "trades"
+  | "preferences"
+  | "symbols"
+  | "diagnostics";
+
+const MT5_SECTIONS: Array<{ key: Mt5SectionKey; label: string }> = [
+  { key: "overview", label: "Overview" },
+  { key: "devices", label: "Connected Devices" },
+  { key: "accounts", label: "Trading Accounts" },
+  { key: "positions", label: "Live Positions" },
+  { key: "pending", label: "Pending Orders" },
+  { key: "trades", label: "Trade Sync" },
+  { key: "preferences", label: "Sync Preferences" },
+  { key: "symbols", label: "Symbol Specs" },
+  { key: "diagnostics", label: "Activity & Diagnostics" },
+];
 
 export function Mt5SettingsTab() {
   const qc = useQueryClient();
   const { timezone } = useAppTimezone();
+  const { params, setParams, navigate } = useNav();
 
-  const { data, isLoading, refetch } = useQuery({
+  const [section, setSectionState] = usePersistedViewState<Mt5SectionKey>(
+    "settings:mt5:section",
+    (params.mt5Section as Mt5SectionKey) || "overview",
+    { overrideValue: (params.mt5Section as Mt5SectionKey) || undefined },
+  );
+  const setSection = (next: Mt5SectionKey) => {
+    setSectionState(next);
+    setParams({ mt5Section: next });
+  };
+  const [prefsConnId, setPrefsConnId] = usePersistedViewState<string>("settings:mt5:prefsConnId", "");
+
+  const { data, isLoading, refetch, isFetching } = useQuery({
     queryKey: ["mt5-overview"],
     queryFn: fetchMt5Overview,
     refetchInterval: (q) => {
@@ -98,14 +142,34 @@ export function Mt5SettingsTab() {
   const [wizardDefaultStrategyId, setWizardDefaultStrategyId] = useState<string>("__none");
   const [wizardBackfillResult, setWizardBackfillResult] = useState<any>(null);
 
-  // Per-connection mapping / switch resolution modal
+  // Mapping / Switch / Label / Challenge / Inspect Modals
   const [mappingModal, setMappingModal] = useState<{
     connectionId: string;
     confirmAccountSwitch: boolean;
     accountId: string;
   } | null>(null);
-
-  // Rotated token reveal modal (shown once)
+  const [challengeModal, setChallengeModal] = useState<{
+    connectionId: string;
+    challengeId: string;
+  } | null>(null);
+  const [renameDeviceModal, setRenameDeviceModal] = useState<{
+    deviceId: string;
+    name: string;
+  } | null>(null);
+  const [renameAccountModal, setRenameAccountModal] = useState<{
+    connectionId: string;
+    label: string;
+  } | null>(null);
+  const [inspectDeviceModal, setInspectDeviceModal] = useState<any | null>(null);
+  const [revokeDeviceModal, setRevokeDeviceModal] = useState<any | null>(null);
+  const [unlinkModal, setUnlinkModal] = useState<any | null>(null);
+  const [deleteDataModal, setDeleteDataModal] = useState<{
+    conn: any;
+    preview: any | null;
+    loading: boolean;
+    confirmPhrase: string;
+    removeConnection: boolean;
+  } | null>(null);
   const [rotatedTokenModal, setRotatedTokenModal] = useState<{
     deviceId: string;
     deviceToken: string;
@@ -115,8 +179,20 @@ export function Mt5SettingsTab() {
   const devices: any[] = data?.devices ?? [];
   const connections: any[] = data?.connections ?? [];
   const accounts: any[] = data?.accounts ?? [];
+  const propChallenges: any[] = data?.propChallenges ?? [];
+  const livePositions: any[] = data?.livePositions ?? [];
+  const pendingOrders: any[] = data?.pendingOrders ?? [];
+  const matchCandidates: any[] = data?.matchCandidates ?? [];
+  const symbolSpecs: any[] = data?.symbolSpecs ?? [];
   const strategies: any[] = Array.isArray(strategiesData) ? strategiesData : [];
   const simulationAllowed = Boolean(data?.simulationAllowed);
+
+  useEffect(() => {
+    if (!prefsConnId && connections.length > 0) {
+      setPrefsConnId(connections[0].id);
+    }
+  }, [prefsConnId, connections, setPrefsConnId]);
+
   const isSimulatedConn = (conn: any) => {
     if (!conn) return false;
     const dev = devices.find((d: any) => d.id === conn.deviceId);
@@ -149,7 +225,7 @@ export function Mt5SettingsTab() {
     },
     onSuccess: (res) => {
       setGeneratedCode({ pairingCode: res.pairingCode, expiresAt: res.expiresAt });
-      toast.success("Single-use pairing code generated (expires in 10 minutes).");
+      toast.success("Pairing code generated (expires in 10 minutes).");
     },
     onError: (e: any) => toast.error(e.message),
   });
@@ -175,13 +251,43 @@ export function Mt5SettingsTab() {
         });
         toast.success("Device token rotated.");
       } else if (vars.body.action === "revoke") {
-        toast.success("Device token revoked immediately.");
+        setRevokeDeviceModal(null);
+        toast.success("Device revoked. Imported trade history was preserved.");
+      } else if (vars.body.action === "rename_device") {
+        setRenameDeviceModal(null);
+        toast.success("Device renamed.");
+      } else if (vars.body.action === "pause_device" || vars.body.action === "resume_device") {
+        toast.success(vars.body.action === "pause_device" ? "Device sync paused." : "Device sync resumed.");
+      } else if (vars.body.action === "unlink_account") {
+        setUnlinkModal(null);
+        toast.success("MT5 account unlinked cleanly (imported history preserved).");
+      } else if (vars.body.action === "delete_imported_data") {
+        setDeleteDataModal(null);
+        toast.success("Imported MT5 data deleted cleanly.");
+      } else if (vars.body.action === "assign_prop_challenge") {
+        setChallengeModal(null);
+        toast.success("Prop Challenge assigned and reconciled.");
       } else if (vars.body.action === "confirm_mapping") {
         setMappingModal(null);
         toast.success("MT5 account binding confirmed.");
       } else {
-        toast.success("MT5 synchronization settings updated.");
+        setRenameAccountModal(null);
+        toast.success("MT5 settings updated.");
       }
+    },
+    onError: (e: any) => toast.error(e.message),
+  });
+
+  const deleteDeviceEntryMutation = useMutation({
+    mutationFn: async (id: string) => {
+      const res = await fetch(`/api/mt5/devices/${id}`, { method: "DELETE" });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json?.error || "Failed deleting entry");
+      return json;
+    },
+    onSuccess: () => {
+      invalidateAll();
+      toast.success("Revoked entry removed.");
     },
     onError: (e: any) => toast.error(e.message),
   });
@@ -200,6 +306,31 @@ export function Mt5SettingsTab() {
     onSuccess: () => invalidateAll(),
     onError: (e: any) => toast.error(e.message),
   });
+
+  const openDeletePreviewModal = async (conn: any) => {
+    setDeleteDataModal({
+      conn,
+      preview: null,
+      loading: true,
+      confirmPhrase: "",
+      removeConnection: false,
+    });
+    try {
+      const res = await fetch(`/api/mt5/devices/${conn.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "preview_delete_imported" }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json?.error || "Failed loading preview");
+      setDeleteDataModal((prev) =>
+        prev ? { ...prev, preview: json.preview, loading: false } : prev,
+      );
+    } catch (e: any) {
+      toast.error(e?.message || "Failed loading deletion impact preview");
+      setDeleteDataModal(null);
+    }
+  };
 
   const handleOpenWizard = () => {
     setWizardStep(1);
@@ -221,15 +352,16 @@ export function Mt5SettingsTab() {
     });
     if (res.connectionId) {
       setWizardConnId(res.connectionId);
-      toast.success(`Simulated MT5 terminal #${simLogin} connected cleanly.`);
+      toast.success(`Simulated MT5 terminal #${simLogin} connected.`);
       setWizardStep(4);
     }
   };
 
   const handleWizardConfirmMapping = async () => {
-    const targetConnId = wizardConnId || connections.find((c) => c.identityStatus === "pending_mapping")?.id || connections[0]?.id;
+    const targetConnId =
+      wizardConnId || connections.find((c) => c.identityStatus === "pending_mapping")?.id || connections[0]?.id;
     if (!targetConnId || !wizardAccountId) {
-      toast.error("Select both a detected MT5 terminal and an AlphaPips trading account.");
+      toast.error("Select both a detected MT5 terminal and an AlphaPips account.");
       return;
     }
     await deviceMutation.mutateAsync({
@@ -275,63 +407,279 @@ export function Mt5SettingsTab() {
     setWizardStep(6);
   };
 
+  const activeDevicesCount = useMemo(
+    () => devices.filter((d) => d.status !== "revoked").length,
+    [devices],
+  );
+  const unmappedSpecsCount = useMemo(
+    () => symbolSpecs.filter((s) => s.mappingConfidence === "unmapped").length,
+    [symbolSpecs],
+  );
+  const wrongAccountConns = useMemo(
+    () => connections.filter((c) => c.effectiveStatus === "wrong_account"),
+    [connections],
+  );
+
   if (isLoading) {
-    return <div className="p-8 text-center text-xs text-muted-foreground">Loading MetaTrader 5 integration status...</div>;
+    return <div className="p-8 text-center text-xs text-muted-foreground">Loading MetaTrader 5 status...</div>;
   }
 
   return (
-    <div className="space-y-6">
-      {/* Strictly Read-Only Boundary Banner */}
+    <div className="space-y-5">
+      {/* Compact Read-Only Header Strip */}
       <Card className="border-emerald-500/30 bg-emerald-500/[0.04]">
-        <CardContent className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-start gap-3">
+        <CardContent className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
             <div className="p-2 rounded-lg bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 shrink-0">
               <ShieldCheck className="h-5 w-5" />
             </div>
-            <div>
+            <div className="min-w-0">
               <div className="text-sm font-semibold text-foreground flex items-center gap-2 flex-wrap">
-                <span>MetaTrader 5 Native Integration — Strictly Read-Only</span>
+                <span>MetaTrader 5 Integration</span>
                 <Badge variant="outline" className="text-[10px] border-emerald-500/30 text-emerald-600 dark:text-emerald-400">
-                  Zero Order Execution
+                  Read-Only · Zero Order Execution
                 </Badge>
               </div>
-              <p className="text-xs text-muted-foreground mt-1">
-                Attaches directly to your already logged-in Windows MT5 terminals via MetaQuotes&apos; official Python library.
-                AlphaPips never asks for your broker master password, never sends <code>order_send()</code> trading commands, and keeps your personal notes, strategy tags, and screenshots untouched.
+              <p className="text-[11px] text-muted-foreground truncate">
+                {activeDevicesCount} active device(s) · {connections.length} terminal account(s) · {livePositions.length} open position(s)
               </p>
             </div>
           </div>
-          <Button onClick={handleOpenWizard} size="sm" className="shrink-0 gap-1.5 h-9">
-            <Plus className="h-4 w-4" /> Connect New Terminal
-          </Button>
+          <div className="flex items-center gap-2 shrink-0 flex-wrap">
+            <Button variant="outline" size="sm" onClick={() => refetch()} disabled={isFetching} className="h-8 text-xs gap-1.5">
+              {isFetching ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
+              Refresh
+            </Button>
+            <Button onClick={handleOpenWizard} size="sm" className="h-8 text-xs gap-1.5">
+              <Plus className="h-3.5 w-3.5" /> Connect Terminal
+            </Button>
+          </div>
         </CardContent>
       </Card>
 
-      {/* Connected Terminal Workers & Health */}
-      <Card>
-        <CardHeader className="pb-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-          <div>
-            <CardTitle className="text-base">Connected MT5 Accounts &amp; Terminal Health</CardTitle>
-            <CardDescription className="text-xs">
-              Each MT5 terminal runs as an isolated worker verified against compound broker + server + login identity.
-            </CardDescription>
-          </div>
-          <Button variant="outline" size="sm" onClick={() => refetch()} className="h-8 text-xs gap-1.5 self-start">
-            <RefreshCw className="h-3.5 w-3.5" /> Refresh Status
-          </Button>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          {connections.length === 0 ? (
-            <div className="p-6 rounded-xl border border-dashed border-border text-center space-y-3">
-              <Terminal className="h-8 w-8 mx-auto text-muted-foreground/60" />
-              <div className="text-sm font-semibold">No MetaTrader 5 terminals paired yet</div>
-              <p className="text-xs text-muted-foreground max-w-md mx-auto">
-                Click <strong>Connect New Terminal</strong> to pair the free Windows AlphaPips MT5 Connector with one or more prop firm or live MT5 terminals.
-              </p>
-              <Button onClick={handleOpenWizard} size="sm" className="gap-1.5">
-                <Plus className="h-3.5 w-3.5" /> Launch Connection Wizard
+      {/* Mobile Section Picker */}
+      <div className="block sm:hidden">
+        <Select value={section} onValueChange={(v) => setSection(v as Mt5SectionKey)}>
+          <SelectTrigger className="w-full h-9 text-xs font-medium">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {MT5_SECTIONS.map((s) => (
+              <SelectItem key={s.key} value={s.key} className="text-xs">
+                {s.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+
+      {/* Desktop 9-Section Navigation */}
+      <div className="hidden sm:flex flex-wrap items-center gap-1.5 pb-2 border-b border-border">
+        {MT5_SECTIONS.map((s) => (
+          <button
+            key={s.key}
+            type="button"
+            onClick={() => setSection(s.key)}
+            className={cn(
+              "px-3 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap cursor-pointer",
+              section === s.key
+                ? "bg-primary text-primary-foreground font-semibold shadow-xs"
+                : "bg-muted/40 hover:bg-muted text-muted-foreground hover:text-foreground",
+            )}
+          >
+            {s.label}
+            {s.key === "devices" && ` (${devices.length})`}
+            {s.key === "accounts" && ` (${connections.length})`}
+            {s.key === "positions" && livePositions.length > 0 && ` (${livePositions.length})`}
+            {s.key === "pending" && pendingOrders.length > 0 && ` (${pendingOrders.length})`}
+            {s.key === "trades" && matchCandidates.length > 0 && ` (${matchCandidates.length})`}
+            {s.key === "symbols" && unmappedSpecsCount > 0 && ` (${unmappedSpecsCount}!)`}
+          </button>
+        ))}
+      </div>
+
+      {/* 1. OVERVIEW */}
+      {section === "overview" && (
+        <div className="space-y-4">
+          {wrongAccountConns.length > 0 && (
+            <div className="p-3 rounded-xl bg-loss/10 border border-loss/30 text-xs text-loss flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <AlertTriangle className="h-4 w-4 shrink-0" />
+                <span>{wrongAccountConns.length} MT5 terminal switched accounts and paused to protect your ledger.</span>
+              </div>
+              <Button size="sm" variant="destructive" className="h-7 text-xs" onClick={() => setSection("accounts")}>
+                Review Accounts
               </Button>
             </div>
+          )}
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <Card className="cursor-pointer hover:border-primary/40 transition-colors" onClick={() => setSection("devices")}>
+              <CardContent className="p-4">
+                <div className="text-[11px] text-muted-foreground">Active Devices</div>
+                <div className="text-xl font-bold tabular-nums mt-1">{activeDevicesCount}</div>
+              </CardContent>
+            </Card>
+            <Card className="cursor-pointer hover:border-primary/40 transition-colors" onClick={() => setSection("accounts")}>
+              <CardContent className="p-4">
+                <div className="text-[11px] text-muted-foreground">Trading Accounts</div>
+                <div className="text-xl font-bold tabular-nums mt-1">{connections.length}</div>
+              </CardContent>
+            </Card>
+            <Card className="cursor-pointer hover:border-primary/40 transition-colors" onClick={() => setSection("positions")}>
+              <CardContent className="p-4">
+                <div className="text-[11px] text-muted-foreground">Live Positions</div>
+                <div className="text-xl font-bold tabular-nums mt-1">{livePositions.length}</div>
+              </CardContent>
+            </Card>
+            <Card className="cursor-pointer hover:border-primary/40 transition-colors" onClick={() => setSection("pending")}>
+              <CardContent className="p-4">
+                <div className="text-[11px] text-muted-foreground">Pending Orders</div>
+                <div className="text-xl font-bold tabular-nums mt-1">{pendingOrders.length}</div>
+              </CardContent>
+            </Card>
+          </div>
+
+          {connections.length === 0 ? (
+            <Card>
+              <CardContent className="p-6 text-center space-y-3">
+                <Terminal className="h-8 w-8 mx-auto text-muted-foreground/60" />
+                <div className="text-sm font-semibold">No MetaTrader 5 accounts connected yet</div>
+                <Button onClick={handleOpenWizard} size="sm" className="gap-1.5">
+                  <Plus className="h-3.5 w-3.5" /> Pair MT5 Terminal
+                </Button>
+              </CardContent>
+            </Card>
+          ) : (
+            <Mt5WorkspacePanel onOpenWizard={handleOpenWizard} />
+          )}
+        </div>
+      )}
+
+      {/* 2. CONNECTED DEVICES */}
+      {section === "devices" && (
+        <Card>
+          <CardHeader className="pb-3 flex flex-row items-center justify-between gap-2">
+            <CardTitle className="text-base">Connected Workstation Devices</CardTitle>
+            <Button size="sm" onClick={handleOpenWizard} className="h-8 text-xs gap-1.5">
+              <Plus className="h-3.5 w-3.5" /> Pair Device
+            </Button>
+          </CardHeader>
+          <CardContent className="space-y-2.5">
+            {devices.length === 0 ? (
+              <div className="p-6 text-center text-xs text-muted-foreground border border-dashed border-border rounded-xl">
+                No paired MT5 devices yet.
+              </div>
+            ) : (
+              devices.map((d: any) => {
+                const isRevoked = d.status === "revoked";
+                const devConns = connections.filter((c) => c.deviceId === d.id);
+                const allPaused = devConns.length > 0 && devConns.every((c) => c.syncPaused);
+                return (
+                  <div key={d.id} className="p-3.5 rounded-xl border border-border flex flex-col md:flex-row md:items-center justify-between gap-3 text-xs">
+                    <div className="space-y-1 min-w-0">
+                      <div className="font-semibold flex items-center gap-2 flex-wrap">
+                        <span>{d.name}</span>
+                        <Badge variant={isRevoked ? "destructive" : "outline"} className="text-[10px] uppercase">
+                          {d.status}
+                        </Badge>
+                        {allPaused && !isRevoked && (
+                          <Badge variant="secondary" className="text-[10px]">All Paused</Badge>
+                        )}
+                        <span className="text-[11px] font-mono text-muted-foreground">{d.tokenPrefix}</span>
+                      </div>
+                      <div className="text-[11px] text-muted-foreground">
+                        Connector v{d.connectorVersion} · {d.activeConnectionsCount ?? devConns.length} terminal(s) · Last Heartbeat:{" "}
+                        {d.lastHeartbeatAt ? formatInstantInTimezone(d.lastHeartbeatAt, timezone) : "Never"}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      {!isRevoked && (
+                        <>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => setRenameDeviceModal({ deviceId: d.id, name: d.name })}
+                            className="h-7 text-xs gap-1"
+                          >
+                            <Pencil className="h-3 w-3" /> Rename
+                          </Button>
+                          {devConns.length > 0 && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              disabled={deviceMutation.isPending}
+                              onClick={() =>
+                                deviceMutation.mutate({
+                                  id: d.id,
+                                  body: { action: allPaused ? "resume_device" : "pause_device" },
+                                })
+                              }
+                              className="h-7 text-xs gap-1"
+                            >
+                              {allPaused ? <Play className="h-3 w-3" /> : <Pause className="h-3 w-3" />}
+                              {allPaused ? "Resume All" : "Pause All"}
+                            </Button>
+                          )}
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={deviceMutation.isPending}
+                            onClick={() => deviceMutation.mutate({ id: d.id, body: { action: "rotate_token" } })}
+                            className="h-7 text-xs gap-1"
+                          >
+                            <KeyRound className="h-3 w-3" /> Rotate Token
+                          </Button>
+                        </>
+                      )}
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => setInspectDeviceModal(d)}
+                        className="h-7 text-xs gap-1"
+                      >
+                        <Eye className="h-3 w-3" /> Details
+                      </Button>
+                      {!isRevoked ? (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={deviceMutation.isPending}
+                          onClick={() => setRevokeDeviceModal(d)}
+                          className="h-7 text-xs text-loss hover:text-loss gap-1"
+                        >
+                          <Unlink2 className="h-3 w-3" /> Revoke
+                        </Button>
+                      ) : (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          disabled={deleteDeviceEntryMutation.isPending}
+                          onClick={() => deleteDeviceEntryMutation.mutate(d.id)}
+                          className="h-7 text-xs text-loss hover:text-loss gap-1"
+                        >
+                          <Trash2 className="h-3 w-3" /> Remove Entry
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </CardContent>
+        </Card>
+      )}
+
+      {/* 3. CONNECTED TRADING ACCOUNTS */}
+      {section === "accounts" && (
+        <div className="space-y-4">
+          {connections.length === 0 ? (
+            <Card>
+              <CardContent className="p-6 text-center text-xs text-muted-foreground">
+                No MT5 trading accounts connected yet.
+              </CardContent>
+            </Card>
           ) : (
             connections.map((c: any) => {
               const badge = mt5StatusBadge(c.effectiveStatus);
@@ -344,67 +692,80 @@ export function Mt5SettingsTab() {
                 rec.brokerEquityCents != null
                   ? formatSignedCents(rec.brokerEquityCents, c.currency)
                   : { text: "—" };
-              const ledgerFmt = formatSignedCents(rec.derivedLedgerBalanceCents ?? 0, c.currency);
+              const marginFmt =
+                c.lastFreeMarginCents != null
+                  ? formatSignedCents(c.lastFreeMarginCents, c.currency)
+                  : { text: "—" };
               const diffFmt =
                 rec.reconciliationDiffCents != null
                   ? formatSignedCents(rec.reconciliationDiffCents, c.currency)
                   : null;
+              const linkedChallenges = c.account?.propChallenges ?? [];
 
               return (
-                <div key={c.id} className="p-4 rounded-xl border border-border bg-card space-y-3">
-                  <div className="flex flex-col md:flex-row md:items-start justify-between gap-3">
-                    <div className="space-y-1">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="font-semibold text-sm text-foreground">
-                          {c.brokerCompany} · #{c.accountLogin}
-                        </span>
-                        <Badge variant="outline" className={cn("text-[10px] font-semibold", badge.className)}>
-                          {badge.label}
-                        </Badge>
-                        <Badge variant="outline" className="text-[10px] uppercase">
-                          {c.marginMode} · {c.currency} {c.leverage ? `· 1:${c.leverage}` : ""}
-                        </Badge>
-                        {c.completeness && (
-                          <Badge variant="secondary" className="text-[10px]">
-                            Completeness: {c.completeness.scorePct}%
+                <Card key={c.id}>
+                  <CardContent className="p-4 space-y-3">
+                    <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-3">
+                      <div className="space-y-1 min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="font-semibold text-sm text-foreground">
+                            {c.accountLabel || `${c.brokerCompany} · #${c.accountLogin}`}
+                          </span>
+                          {c.accountLabel && (
+                            <span className="text-xs text-muted-foreground font-mono">
+                              ({c.brokerCompany} · #{c.accountLogin})
+                            </span>
+                          )}
+                          <Badge variant="outline" className={cn("text-[10px] font-semibold", badge.className)}>
+                            {badge.label}
                           </Badge>
-                        )}
-                      </div>
-                      <div className="text-xs text-muted-foreground">
-                        Server: <strong>{c.serverName}</strong> · Linked Account:{" "}
-                        <strong>{c.account ? c.account.name : "Unmapped — Select AlphaPips Account"}</strong>
-                        {c.account?.propChallenges?.length > 0 && (
-                          <span> · Challenge: <strong>{c.account.propChallenges[0].name}</strong></span>
-                        )}
-                      </div>
-                      <div className="text-[11px] text-muted-foreground space-y-1.5">
-                        <div>
-                          Terminal: <code>{c.terminalPath}</code> · Queue: {c.queuedRecordsCount} pending ({c.retryingRecordsCount} retrying)
+                          <Badge variant="outline" className="text-[10px] uppercase">
+                            {c.marginMode} · {c.currency} {c.leverage ? `· 1:${c.leverage}` : ""}
+                          </Badge>
+                          {c.completeness && (
+                            <Badge variant="secondary" className="text-[10px]">
+                              {c.completeness.scorePct}% Complete
+                            </Badge>
+                          )}
                         </div>
-                        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-x-3 gap-y-1 text-[10px] pt-1 border-t border-border/50">
-                          <div>Heartbeat: <strong className="text-foreground">{c.freshness?.lastHeartbeatAt ? formatInstantInTimezone(c.freshness.lastHeartbeatAt, timezone) : "Never"}</strong></div>
-                          <div>Terminal Poll: <strong className="text-foreground">{c.freshness?.lastTerminalPollAt ? formatInstantInTimezone(c.freshness.lastTerminalPollAt, timezone) : "Never"}</strong></div>
-                          <div>Account Snap: <strong className="text-foreground">{c.freshness?.lastAccountSyncAt ? formatInstantInTimezone(c.freshness.lastAccountSyncAt, timezone) : "Never"}</strong></div>
-                          <div>Positions: <strong className="text-foreground">{c.freshness?.lastPositionSyncAt ? formatInstantInTimezone(c.freshness.lastPositionSyncAt, timezone) : "Never"}</strong></div>
-                          <div>Pending Orders: <strong className="text-foreground">{c.freshness?.lastPendingOrderSyncAt ? formatInstantInTimezone(c.freshness.lastPendingOrderSyncAt, timezone) : "Never"}</strong></div>
-                          <div>Order History: <strong className="text-foreground">{c.freshness?.lastOrderHistorySyncAt ? formatInstantInTimezone(c.freshness.lastOrderHistorySyncAt, timezone) : "Never"}</strong></div>
-                          <div>Deals: <strong className="text-foreground">{c.freshness?.lastDealSyncAt ? formatInstantInTimezone(c.freshness.lastDealSyncAt, timezone) : "Never"}</strong></div>
-                          <div>Ingestion ACK: <strong className="text-foreground">{c.freshness?.lastSuccessfulUploadAt ? formatInstantInTimezone(c.freshness.lastSuccessfulUploadAt, timezone) : "Awaiting first upload"}</strong></div>
-                          <div>Prop Recalc: <strong className="text-foreground">{c.freshness?.lastPropReconcileAt ? formatInstantInTimezone(c.freshness.lastPropReconcileAt, timezone) : "Pending"}</strong></div>
+                        <div className="text-xs text-muted-foreground flex items-center gap-2 flex-wrap">
+                          <span>Server: <strong>{c.serverName}</strong></span>
+                          <span>·</span>
+                          <span>
+                            AlphaPips Account:{" "}
+                            <strong>{c.account ? c.account.name : "Unlinked"}</strong>
+                          </span>
+                          {linkedChallenges.length > 0 && (
+                            <>
+                              <span>·</span>
+                              <span className="inline-flex items-center gap-1 text-primary font-medium">
+                                <Trophy className="h-3 w-3" /> {linkedChallenges[0].name}
+                              </span>
+                            </>
+                          )}
+                          <span>·</span>
+                          <span>{c.syncedTradesCount ?? 0} synced trade(s)</span>
                         </div>
-                        {c.lastUploadError && (
-                          <div className="p-1.5 rounded bg-loss/10 border border-loss/25 text-loss text-[10px]">
-                            Last Upload Error: {c.lastUploadError}
-                          </div>
-                        )}
                       </div>
-                    </div>
 
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      {!c.accountId || c.effectiveStatus === "wrong_account" ? (
+                      <div className="flex items-center gap-1.5 flex-wrap shrink-0">
                         <Button
                           size="sm"
-                          variant={c.effectiveStatus === "wrong_account" ? "destructive" : "default"}
+                          variant="outline"
+                          onClick={() =>
+                            setRenameAccountModal({
+                              connectionId: c.id,
+                              label: c.accountLabel || c.accountName || "",
+                            })
+                          }
+                          className="h-7 text-xs gap-1"
+                        >
+                          <Pencil className="h-3 w-3" /> Label
+                        </Button>
+
+                        <Button
+                          size="sm"
+                          variant={c.effectiveStatus === "wrong_account" || !c.accountId ? "default" : "outline"}
                           onClick={() =>
                             setMappingModal({
                               connectionId: c.id,
@@ -415,209 +776,523 @@ export function Mt5SettingsTab() {
                           className="h-7 text-xs gap-1"
                         >
                           <Link2 className="h-3 w-3" />
-                          {c.effectiveStatus === "wrong_account" ? "Confirm Switched Account" : "Map Account"}
+                          {c.effectiveStatus === "wrong_account" ? "Confirm Switch" : c.accountId ? "Change Account" : "Link Account"}
                         </Button>
-                      ) : null}
 
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() =>
-                          deviceMutation.mutate({
-                            id: c.id,
-                            body: { action: "update_connection", syncPaused: !c.syncPaused },
-                          })
-                        }
-                        className="h-7 text-xs gap-1"
-                      >
-                        {c.syncPaused ? <Play className="h-3 w-3" /> : <Pause className="h-3 w-3" />}
-                        {c.syncPaused ? "Resume" : "Pause"}
-                      </Button>
+                        {c.accountId && propChallenges.length > 0 && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() =>
+                              setChallengeModal({
+                                connectionId: c.id,
+                                challengeId: linkedChallenges[0]?.id || propChallenges[0]?.id || "",
+                              })
+                            }
+                            className="h-7 text-xs gap-1"
+                          >
+                            <Trophy className="h-3 w-3" /> Prop Challenge
+                          </Button>
+                        )}
 
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() =>
-                          overviewActionMutation.mutate({
-                            action: "trigger_backfill",
-                            connectionId: c.id,
-                            rangePreset: c.backfillRange || "90d",
-                          })
-                        }
-                        className="h-7 text-xs gap-1"
-                      >
-                        <RefreshCw className="h-3 w-3" /> Backfill ({c.backfillRange})
-                      </Button>
-
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() =>
-                          deviceMutation.mutate({
-                            id: c.id,
-                            body: { action: "disconnect_terminal" },
-                          })
-                        }
-                        className="h-7 text-xs text-loss hover:text-loss"
-                      >
-                        Disconnect
-                      </Button>
-                    </div>
-                  </div>
-
-                  {/* Account Switch Warning */}
-                  {c.effectiveStatus === "wrong_account" && (
-                    <div className="p-3 rounded-lg bg-loss/10 border border-loss/30 text-xs text-loss flex items-start gap-2">
-                      <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
-                      <div>
-                        <strong>Account Identity Changed:</strong> MT5 reported account{" "}
-                        <code>#{c.detectedMismatch?.incomingIdentity?.accountLogin}</code> instead of bound account{" "}
-                        <code>#{c.accountLogin}</code>. Synchronization is paused automatically to protect your ledger.
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Stale / Error Banner */}
-                  {c.completeness?.staleReasons?.length > 0 && c.effectiveStatus !== "wrong_account" && (
-                    <div className="p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-[11px] text-amber-700 dark:text-amber-300">
-                      {c.completeness.staleReasons.join(" · ")}
-                    </div>
-                  )}
-
-                  {/* Broker vs Ledger Financial Reconciliation Row */}
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2 border-t border-border/60 text-xs">
-                    <div>
-                      <div className="text-[10px] uppercase text-muted-foreground">Broker Balance</div>
-                      <div className="font-semibold tabular-nums">{balFmt.text}</div>
-                    </div>
-                    <div>
-                      <div className="text-[10px] uppercase text-muted-foreground">Broker Equity</div>
-                      <div className="font-semibold tabular-nums">{eqFmt.text}</div>
-                    </div>
-                    <div>
-                      <div className="text-[10px] uppercase text-muted-foreground">AlphaPips Ledger Bal</div>
-                      <div className="font-semibold tabular-nums">{ledgerFmt.text}</div>
-                    </div>
-                    <div>
-                      <div className="text-[10px] uppercase text-muted-foreground">Reconciliation Diff</div>
-                      <div className={cn("font-semibold tabular-nums", diffFmt && rec.reconciliationDiffCents !== 0 ? "text-amber-600" : "text-profit")}>
-                        {diffFmt ? (rec.reconciliationDiffCents === 0 ? "Reconciled ($0.00)" : diffFmt.text) : "Pending Snapshot"}
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Data Completeness Breakdown */}
-                  {Array.isArray(c.completeness?.breakdown) && (
-                    <div className="grid grid-cols-2 md:grid-cols-3 gap-2 pt-2 border-t border-border/50 text-[11px]">
-                      {c.completeness.breakdown.map((b: any) => (
-                        <div key={b.key} className="p-2 rounded bg-muted/30 border border-border/40">
-                          <div className="flex items-center justify-between font-medium">
-                            <span>{b.label}</span>
-                            <span className={cn(b.status === "complete" ? "text-profit" : b.status === "partial" ? "text-amber-600" : "text-muted-foreground")}>
-                              {b.earnedPct}/{b.weightPct}%
-                            </span>
-                          </div>
-                          <div className="text-[10px] text-muted-foreground truncate mt-0.5" title={b.detail}>
-                            {b.detail}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-
-                  {/* Local Test DB / Chrome QA Simulation Controls (only for simulated fixture devices) */}
-                  {simulationAllowed && c.accountId && isSimulatedConn(c) && (
-                    <div className="pt-2 border-t border-dashed border-border/60 flex flex-wrap items-center gap-1.5">
-                      <span className="text-[10px] font-mono uppercase text-muted-foreground mr-1">
-                        Sim Lab (Test DB Only):
-                      </span>
-                      {[
-                        { label: "Live + Partial Close", scenario: "pending_to_open_partial_close" },
-                        { label: "Full Close + SL", scenario: "full_close_with_sl_history" },
-                        { label: "Downtime Gap", scenario: "simulate_downtime_and_recover" },
-                        { label: "Manual Match Conflict", scenario: "simulate_manual_conflict" },
-                        { label: "Account Switch Alert", scenario: "simulate_account_switch" },
-                      ].map((item) => (
                         <Button
-                          key={item.scenario}
-                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={deviceMutation.isPending}
+                          onClick={() =>
+                            deviceMutation.mutate({
+                              id: c.id,
+                              body: { action: "update_connection", syncPaused: !c.syncPaused },
+                            })
+                          }
+                          className="h-7 text-xs gap-1"
+                        >
+                          {c.syncPaused ? <Play className="h-3 w-3" /> : <Pause className="h-3 w-3" />}
+                          {c.syncPaused ? "Resume" : "Pause"}
+                        </Button>
+
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => {
+                            setPrefsConnId(c.id);
+                            setSection("preferences");
+                          }}
+                          className="h-7 text-xs gap-1"
+                        >
+                          <SlidersHorizontal className="h-3 w-3" /> Sync Prefs
+                        </Button>
+
+                        <Button
                           size="sm"
                           variant="outline"
                           disabled={overviewActionMutation.isPending}
-                          onClick={async () => {
-                            await overviewActionMutation.mutateAsync({
-                              action: "run_simulation",
-                              scenario: item.scenario,
+                          onClick={() =>
+                            overviewActionMutation.mutate({
+                              action: "trigger_backfill",
                               connectionId: c.id,
-                              startingBalanceCents: c.account?.startingBalanceCents ?? 500000,
-                            });
-                            toast.success(`Simulated: ${item.label}`);
-                          }}
-                          className="h-6 px-2 text-[10px]"
+                              rangePreset: c.backfillRange || "90d",
+                            })
+                          }
+                          className="h-7 text-xs gap-1"
                         >
-                          {item.label}
+                          <RefreshCw className="h-3 w-3" /> Backfill
                         </Button>
-                      ))}
+
+                        {c.accountId && (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => setUnlinkModal(c)}
+                            className="h-7 text-xs gap-1"
+                          >
+                            <Unlink2 className="h-3 w-3" /> Unlink
+                          </Button>
+                        )}
+
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => openDeletePreviewModal(c)}
+                          className="h-7 text-xs text-loss hover:text-loss gap-1"
+                        >
+                          <Trash2 className="h-3 w-3" /> Delete Data
+                        </Button>
+                      </div>
                     </div>
-                  )}
-                </div>
+
+                    {c.effectiveStatus === "wrong_account" && (
+                      <div className="p-2.5 rounded-lg bg-loss/10 border border-loss/30 text-xs text-loss flex items-start gap-2">
+                        <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
+                        <span>
+                          Account changed to <code>#{c.detectedMismatch?.incomingIdentity?.accountLogin}</code> (bound:{" "}
+                          <code>#{c.accountLogin}</code>). Sync paused to protect your ledger.
+                        </span>
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2 border-t border-border/60 text-xs">
+                      <div>
+                        <div className="text-[10px] uppercase text-muted-foreground">Broker Balance</div>
+                        <div className="font-semibold tabular-nums">{balFmt.text}</div>
+                      </div>
+                      <div>
+                        <div className="text-[10px] uppercase text-muted-foreground">Broker Equity</div>
+                        <div className="font-semibold tabular-nums">{eqFmt.text}</div>
+                      </div>
+                      <div>
+                        <div className="text-[10px] uppercase text-muted-foreground">Free Margin</div>
+                        <div className="font-semibold tabular-nums">{marginFmt.text}</div>
+                      </div>
+                      <div>
+                        <div className="text-[10px] uppercase text-muted-foreground">Reconciliation Diff</div>
+                        <div className={cn("font-semibold tabular-nums", diffFmt && rec.reconciliationDiffCents !== 0 ? "text-amber-600" : "text-profit")}>
+                          {diffFmt ? (rec.reconciliationDiffCents === 0 ? "Reconciled ($0.00)" : diffFmt.text) : "Pending"}
+                        </div>
+                      </div>
+                    </div>
+                  </CardContent>
+                </Card>
               );
             })
           )}
-        </CardContent>
-      </Card>
-
-      {/* Registered Connector Devices & Token Lifecycle */}
-      {devices.length > 0 && (
-        <Card>
-          <CardHeader className="pb-3">
-            <CardTitle className="text-base">Connector Devices &amp; Scoped Credentials</CardTitle>
-            <CardDescription className="text-xs">
-              Restricted read-only tokens sealed via Windows DPAPI on your workstation.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-2">
-            {devices.map((d: any) => (
-              <div key={d.id} className="p-3 rounded-lg border border-border flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-                <div>
-                  <div className="font-semibold flex items-center gap-2">
-                    <span>{d.name}</span>
-                    <Badge variant="outline" className="text-[10px] uppercase">{d.status}</Badge>
-                    <span className="text-[11px] font-mono text-muted-foreground">{d.tokenPrefix}</span>
-                  </div>
-                  <div className="text-[11px] text-muted-foreground mt-0.5">
-                    Connector v{d.connectorVersion} · Last Heartbeat:{" "}
-                    {d.lastHeartbeatAt ? formatInstantInTimezone(d.lastHeartbeatAt, timezone) : "Never"}
-                  </div>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={d.status === "revoked" || deviceMutation.isPending}
-                    onClick={() => deviceMutation.mutate({ id: d.id, body: { action: "rotate_token" } })}
-                    className="h-7 text-xs gap-1"
-                  >
-                    <KeyRound className="h-3 w-3" /> Rotate Token
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={d.status === "revoked" || deviceMutation.isPending}
-                    onClick={() => deviceMutation.mutate({ id: d.id, body: { action: "revoke" } })}
-                    className="h-7 text-xs text-loss hover:text-loss gap-1"
-                  >
-                    <Trash2 className="h-3 w-3" /> Revoke
-                  </Button>
-                </div>
-              </div>
-            ))}
-          </CardContent>
-        </Card>
+        </div>
       )}
 
-      {/* Shared Live Workspace Tabs (Positions, Pending Orders, Manual Matches, Symbol Mapping, Backfills) */}
-      <Mt5WorkspacePanel onOpenWizard={handleOpenWizard} />
+      {/* 4. LIVE POSITIONS */}
+      {section === "positions" && <Mt5WorkspacePanel forcedTab="positions" onOpenWizard={handleOpenWizard} />}
+
+      {/* 5. PENDING ORDERS */}
+      {section === "pending" && <Mt5WorkspacePanel forcedTab="pending" onOpenWizard={handleOpenWizard} />}
+
+      {/* 6. TRADE SYNCHRONIZATION */}
+      {section === "trades" && (
+        <div className="space-y-4">
+          <Card>
+            <CardContent className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="text-xs">
+                <span className="font-semibold text-foreground">Synchronized Journal Trades</span>
+                <span className="text-muted-foreground ml-2">
+                  {connections.reduce((s, c) => s + (c.syncedTradesCount ?? 0), 0)} reconstructed trade(s) across {connections.length} connection(s)
+                </span>
+              </div>
+              <Button size="sm" variant="outline" className="h-8 text-xs gap-1" onClick={() => navigate("tradesLog")}>
+                Open Trades Log <ArrowUpRight className="h-3.5 w-3.5" />
+              </Button>
+            </CardContent>
+          </Card>
+          <Mt5WorkspacePanel forcedTab="matches" onOpenWizard={handleOpenWizard} />
+        </div>
+      )}
+
+      {/* 7. SYNC PREFERENCES */}
+      {section === "preferences" && (
+        <Mt5SyncPreferencesPanel
+          connections={connections}
+          strategies={strategies}
+          selectedConnId={prefsConnId}
+          onSelectConnId={setPrefsConnId}
+          onSavePreferences={(connectionId, body) =>
+            deviceMutation.mutateAsync({ id: connectionId, body })
+          }
+          isSaving={deviceMutation.isPending}
+        />
+      )}
+
+      {/* 8. SYMBOL SPECIFICATIONS */}
+      {section === "symbols" && <Mt5WorkspacePanel forcedTab="symbols" onOpenWizard={handleOpenWizard} />}
+
+      {/* 9. ACTIVITY & DIAGNOSTICS */}
+      {section === "diagnostics" && (
+        <div className="space-y-4">
+          {connections.map((c: any) => (
+            <Card key={c.id}>
+              <CardHeader className="pb-2">
+                <CardTitle className="text-sm flex items-center justify-between gap-2">
+                  <span>{c.accountLabel || `${c.brokerCompany} · #${c.accountLogin}`}</span>
+                  <span className="text-[11px] font-normal text-muted-foreground font-mono">
+                    Queue: {c.queuedRecordsCount} pending · {c.retryingRecordsCount} retrying
+                  </span>
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-3 text-xs">
+                <div className="text-[11px] text-muted-foreground">
+                  Terminal: <code>{c.terminalPath}</code>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2 text-[10px] pt-1 border-t border-border/50">
+                  <div>Heartbeat: <strong className="text-foreground">{c.freshness?.lastHeartbeatAt ? formatInstantInTimezone(c.freshness.lastHeartbeatAt, timezone) : "Never"}</strong></div>
+                  <div>Terminal Poll: <strong className="text-foreground">{c.freshness?.lastTerminalPollAt ? formatInstantInTimezone(c.freshness.lastTerminalPollAt, timezone) : "Never"}</strong></div>
+                  <div>Account Snap: <strong className="text-foreground">{c.freshness?.lastAccountSyncAt ? formatInstantInTimezone(c.freshness.lastAccountSyncAt, timezone) : "Never"}</strong></div>
+                  <div>Positions: <strong className="text-foreground">{c.freshness?.lastPositionSyncAt ? formatInstantInTimezone(c.freshness.lastPositionSyncAt, timezone) : "Never"}</strong></div>
+                  <div>Pending Orders: <strong className="text-foreground">{c.freshness?.lastPendingOrderSyncAt ? formatInstantInTimezone(c.freshness.lastPendingOrderSyncAt, timezone) : "Never"}</strong></div>
+                  <div>Order History: <strong className="text-foreground">{c.freshness?.lastOrderHistorySyncAt ? formatInstantInTimezone(c.freshness.lastOrderHistorySyncAt, timezone) : "Never"}</strong></div>
+                  <div>Deals: <strong className="text-foreground">{c.freshness?.lastDealSyncAt ? formatInstantInTimezone(c.freshness.lastDealSyncAt, timezone) : "Never"}</strong></div>
+                  <div>Ingestion ACK: <strong className="text-foreground">{c.freshness?.lastSuccessfulUploadAt ? formatInstantInTimezone(c.freshness.lastSuccessfulUploadAt, timezone) : "Pending"}</strong></div>
+                  <div>Prop Recalc: <strong className="text-foreground">{c.freshness?.lastPropReconcileAt ? formatInstantInTimezone(c.freshness.lastPropReconcileAt, timezone) : "Pending"}</strong></div>
+                </div>
+                {c.lastUploadError && (
+                  <div className="p-2 rounded bg-loss/10 border border-loss/25 text-loss text-[11px]">
+                    Last Error: {c.lastUploadError}
+                  </div>
+                )}
+                {simulationAllowed && c.accountId && isSimulatedConn(c) && (
+                  <div className="pt-2 border-t border-dashed border-border/60 flex flex-wrap items-center gap-1.5">
+                    <span className="text-[10px] font-mono uppercase text-muted-foreground mr-1">
+                      Sim Lab (Test DB):
+                    </span>
+                    {[
+                      { label: "Live + Partial Close", scenario: "pending_to_open_partial_close" },
+                      { label: "Full Close + SL", scenario: "full_close_with_sl_history" },
+                      { label: "Downtime Gap", scenario: "simulate_downtime_and_recover" },
+                      { label: "Manual Match Conflict", scenario: "simulate_manual_conflict" },
+                      { label: "Account Switch Alert", scenario: "simulate_account_switch" },
+                    ].map((item) => (
+                      <Button
+                        key={item.scenario}
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={overviewActionMutation.isPending}
+                        onClick={async () => {
+                          await overviewActionMutation.mutateAsync({
+                            action: "run_simulation",
+                            scenario: item.scenario,
+                            connectionId: c.id,
+                            startingBalanceCents: c.account?.startingBalanceCents ?? 500000,
+                          });
+                          toast.success(`Simulated: ${item.label}`);
+                        }}
+                        className="h-6 px-2 text-[10px]"
+                      >
+                        {item.label}
+                      </Button>
+                    ))}
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          ))}
+          <Mt5WorkspacePanel forcedTab="history" onOpenWizard={handleOpenWizard} />
+        </div>
+      )}
+
+      {/* Rename Device Dialog */}
+      <Dialog open={Boolean(renameDeviceModal)} onOpenChange={(o) => !o && setRenameDeviceModal(null)}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle className="text-sm">Rename Connected Device</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-2 text-xs">
+            <Label className="text-xs">Device Name</Label>
+            <Input
+              value={renameDeviceModal?.name || ""}
+              onChange={(e) =>
+                setRenameDeviceModal((p) => (p ? { ...p, name: e.target.value } : p))
+              }
+              className="h-8 text-xs"
+            />
+          </div>
+          <DialogFooter>
+            <Button variant="outline" size="sm" onClick={() => setRenameDeviceModal(null)}>Cancel</Button>
+            <Button
+              size="sm"
+              disabled={!renameDeviceModal?.name?.trim() || deviceMutation.isPending}
+              onClick={() => {
+                if (!renameDeviceModal) return;
+                deviceMutation.mutate({
+                  id: renameDeviceModal.deviceId,
+                  body: { action: "rename_device", name: renameDeviceModal.name.trim() },
+                });
+              }}
+            >
+              Save Name
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Rename Account Label Dialog */}
+      <Dialog open={Boolean(renameAccountModal)} onOpenChange={(o) => !o && setRenameAccountModal(null)}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle className="text-sm">Edit MT5 Account Label</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-2 text-xs">
+            <Label className="text-xs">Display Label</Label>
+            <Input
+              value={renameAccountModal?.label || ""}
+              onChange={(e) =>
+                setRenameAccountModal((p) => (p ? { ...p, label: e.target.value } : p))
+              }
+              placeholder="e.g. Maven 5K Main"
+              className="h-8 text-xs"
+            />
+          </div>
+          <DialogFooter>
+            <Button variant="outline" size="sm" onClick={() => setRenameAccountModal(null)}>Cancel</Button>
+            <Button
+              size="sm"
+              disabled={deviceMutation.isPending}
+              onClick={() => {
+                if (!renameAccountModal) return;
+                deviceMutation.mutate({
+                  id: renameAccountModal.connectionId,
+                  body: { action: "update_connection", accountLabel: renameAccountModal.label.trim() || null },
+                });
+              }}
+            >
+              Save Label
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Device Details Dialog */}
+      <Dialog open={Boolean(inspectDeviceModal)} onOpenChange={(o) => !o && setInspectDeviceModal(null)}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="text-sm">{inspectDeviceModal?.name}</DialogTitle>
+            <DialogDescription className="text-xs">Device security &amp; diagnostics</DialogDescription>
+          </DialogHeader>
+          {inspectDeviceModal && (
+            <div className="space-y-2 text-xs">
+              <div>Status: <strong className="uppercase">{inspectDeviceModal.status}</strong></div>
+              <div>Machine ID: <code>{inspectDeviceModal.machineId || "—"}</code></div>
+              <div>OS: {inspectDeviceModal.osVersion || "—"}</div>
+              <div>Connector v{inspectDeviceModal.connectorVersion} (Schema {inspectDeviceModal.schemaVersion})</div>
+              <div>Token Prefix: <code>{inspectDeviceModal.tokenPrefix}</code></div>
+              <div>Last Heartbeat: {inspectDeviceModal.lastHeartbeatAt ? formatInstantInTimezone(inspectDeviceModal.lastHeartbeatAt, timezone) : "Never"}</div>
+              {inspectDeviceModal.lastError && (
+                <div className="p-2 rounded bg-loss/10 text-loss text-[11px]">{inspectDeviceModal.lastError}</div>
+              )}
+            </div>
+          )}
+          <DialogFooter>
+            <Button size="sm" onClick={() => setInspectDeviceModal(null)}>Close</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Revoke & Disconnect Device Confirmation */}
+      <Dialog open={Boolean(revokeDeviceModal)} onOpenChange={(o) => !o && setRevokeDeviceModal(null)}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="text-sm text-loss">Revoke &amp; Disconnect Device?</DialogTitle>
+            <DialogDescription className="text-xs">
+              Revoking <strong>{revokeDeviceModal?.name}</strong> invalidates its read-only token immediately and halts sync on that workstation. Previously imported trades, executions, and snapshots are preserved.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" size="sm" onClick={() => setRevokeDeviceModal(null)}>Cancel</Button>
+            <Button
+              size="sm"
+              variant="destructive"
+              disabled={deviceMutation.isPending}
+              onClick={() =>
+                revokeDeviceModal &&
+                deviceMutation.mutate({ id: revokeDeviceModal.id, body: { action: "revoke" } })
+              }
+            >
+              Confirm Revoke
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Unlink MT5 Account Confirmation */}
+      <Dialog open={Boolean(unlinkModal)} onOpenChange={(o) => !o && setUnlinkModal(null)}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="text-sm">Unlink MT5 Account?</DialogTitle>
+            <DialogDescription className="text-xs">
+              Unlinks <strong>{unlinkModal?.brokerCompany} #{unlinkModal?.accountLogin}</strong> from{" "}
+              <strong>{unlinkModal?.account?.name}</strong> and pauses sync. All already-imported trades, executions, and journal notes remain untouched.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" size="sm" onClick={() => setUnlinkModal(null)}>Cancel</Button>
+            <Button
+              size="sm"
+              disabled={deviceMutation.isPending}
+              onClick={() =>
+                unlinkModal &&
+                deviceMutation.mutate({ id: unlinkModal.id, body: { action: "unlink_account" } })
+              }
+            >
+              Unlink Account
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Explicit Destructive Delete Imported MT5 Data Dialog with Impact Preview */}
+      <Dialog open={Boolean(deleteDataModal)} onOpenChange={(o) => !o && setDeleteDataModal(null)}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="text-sm text-loss flex items-center gap-1.5">
+              <AlertTriangle className="h-4 w-4" />
+              Delete Imported MT5 Data
+            </DialogTitle>
+            <DialogDescription className="text-xs">
+              Permanently deletes synced trades, broker deals, pending orders, and snapshots imported from{" "}
+              <strong>#{deleteDataModal?.conn?.accountLogin}</strong>. Manual trades are preserved.
+            </DialogDescription>
+          </DialogHeader>
+
+          {deleteDataModal?.loading ? (
+            <div className="py-4 text-center text-xs text-muted-foreground">Calculating impact...</div>
+          ) : deleteDataModal?.preview ? (
+            <div className="space-y-3 text-xs">
+              <div className="p-3 rounded-lg border border-loss/30 bg-loss/5 grid grid-cols-2 gap-1.5">
+                <div>Synced Trades: <strong>{deleteDataModal.preview.linkedTradesCount}</strong></div>
+                <div>Executions: <strong>{deleteDataModal.preview.tradeExecutionsCount}</strong></div>
+                <div>MT5 Deals: <strong>{deleteDataModal.preview.mt5DealsCount}</strong></div>
+                <div>MT5 Orders: <strong>{deleteDataModal.preview.mt5OrdersCount}</strong></div>
+                <div>Open Positions: <strong>{deleteDataModal.preview.openPositionsCount}</strong></div>
+                <div>Snapshots: <strong>{deleteDataModal.preview.equitySnapshotsCount}</strong></div>
+              </div>
+
+              <label className="flex items-center gap-2 cursor-pointer">
+                <Checkbox
+                  checked={deleteDataModal.removeConnection}
+                  onCheckedChange={(v) =>
+                    setDeleteDataModal((p) => (p ? { ...p, removeConnection: Boolean(v) } : p))
+                  }
+                />
+                <span>Also remove this MT5 terminal connection entry</span>
+              </label>
+
+              <div className="space-y-1">
+                <Label className="text-xs">
+                  Type <code>DELETE MT5 DATA</code> to confirm
+                </Label>
+                <Input
+                  value={deleteDataModal.confirmPhrase}
+                  onChange={(e) =>
+                    setDeleteDataModal((p) => (p ? { ...p, confirmPhrase: e.target.value } : p))
+                  }
+                  placeholder="DELETE MT5 DATA"
+                  className="h-8 text-xs font-mono"
+                />
+              </div>
+            </div>
+          ) : null}
+
+          <DialogFooter>
+            <Button variant="outline" size="sm" onClick={() => setDeleteDataModal(null)}>Cancel</Button>
+            <Button
+              size="sm"
+              variant="destructive"
+              disabled={
+                deleteDataModal?.loading ||
+                deleteDataModal?.confirmPhrase.trim() !== "DELETE MT5 DATA" ||
+                deviceMutation.isPending
+              }
+              onClick={() => {
+                if (!deleteDataModal) return;
+                deviceMutation.mutate({
+                  id: deleteDataModal.conn.id,
+                  body: {
+                    action: "delete_imported_data",
+                    confirmPhrase: deleteDataModal.confirmPhrase.trim(),
+                    removeConnection: deleteDataModal.removeConnection,
+                  },
+                });
+              }}
+            >
+              Permanently Delete Data
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Assign Prop Challenge Modal */}
+      <Dialog open={Boolean(challengeModal)} onOpenChange={(o) => !o && setChallengeModal(null)}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle className="text-sm">Assign Prop Challenge</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-2 text-xs">
+            <Label className="text-xs">Prop Challenge Tracker</Label>
+            <Select
+              value={challengeModal?.challengeId || ""}
+              onValueChange={(val) =>
+                setChallengeModal((p) => (p ? { ...p, challengeId: val } : p))
+              }
+            >
+              <SelectTrigger className="h-8 text-xs">
+                <SelectValue placeholder="Choose challenge..." />
+              </SelectTrigger>
+              <SelectContent>
+                {propChallenges.map((pc: any) => (
+                  <SelectItem key={pc.id} value={pc.id} className="text-xs">
+                    {pc.name} ({pc.propFirm} · {pc.stage})
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" size="sm" onClick={() => setChallengeModal(null)}>Cancel</Button>
+            <Button
+              size="sm"
+              disabled={!challengeModal?.challengeId || deviceMutation.isPending}
+              onClick={() => {
+                if (!challengeModal) return;
+                deviceMutation.mutate({
+                  id: challengeModal.connectionId,
+                  body: {
+                    action: "assign_prop_challenge",
+                    propChallengeId: challengeModal.challengeId,
+                  },
+                });
+              }}
+            >
+              Assign &amp; Reconcile
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* 6-Step Connection Wizard Dialog */}
       <Dialog open={wizardOpen} onOpenChange={setWizardOpen}>
@@ -628,7 +1303,7 @@ export function Mt5SettingsTab() {
               <span>Connect MetaTrader 5 Terminal (Step {wizardStep} / 6)</span>
             </DialogTitle>
             <DialogDescription className="text-xs">
-              Free native Windows Python connector · Zero broker password storage · Read-only sync.
+              Native Windows read-only connector · Zero broker password storage.
             </DialogDescription>
           </DialogHeader>
 
@@ -637,23 +1312,17 @@ export function Mt5SettingsTab() {
               <div className="p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/30 flex items-start gap-2">
                 <Shield className="h-4 w-4 text-emerald-600 shrink-0 mt-0.5" />
                 <div>
-                  <strong>Read-Only Security Guarantee:</strong> AlphaPips MT5 Connector retrieves positions, orders, deals, equity snapshots, and symbol specs only. It never calls <code>order_send()</code> or alters positions.
+                  <strong>Read-Only Guarantee:</strong> Syncs positions, orders, deals, snapshots, and symbol specs without <code>order_send()</code> or broker passwords.
                 </div>
               </div>
               <div className="p-3 rounded-lg border border-border bg-muted/30 space-y-1.5">
-                <div className="font-semibold text-foreground">Windows Connector Package Location</div>
-                <p className="text-muted-foreground">Run the bundled Windows GUI app (auto-starts continuous sync right after pairing) or run from source on Python 3.10–3.14:</p>
+                <div className="font-semibold text-foreground">Windows Connector Location</div>
                 <pre className="p-2 rounded bg-background border border-border overflow-x-auto text-[11px]">
-{`connectors\\alphapips-mt5\\dist\\AlphaPipsMT5Connector\\AlphaPipsMT5Connector.exe
-
-# Or from source:
-cd connectors\\alphapips-mt5
-pip install -r requirements.txt
-launch_connector.bat`}
+{`connectors\\alphapips-mt5\\dist\\AlphaPipsMT5Connector\\AlphaPipsMT5Connector.exe`}
                 </pre>
               </div>
               <DialogFooter>
-                <Button onClick={() => setWizardStep(2)} size="sm">Next: Launch MT5 Terminal</Button>
+                <Button onClick={() => setWizardStep(2)} size="sm">Next</Button>
               </DialogFooter>
             </div>
           )}
@@ -661,16 +1330,15 @@ launch_connector.bat`}
           {wizardStep === 2 && (
             <div className="space-y-3 text-xs">
               <div className="p-3 rounded-lg border border-border bg-muted/30 space-y-1.5">
-                <div className="font-semibold">Prepare your MT5 session</div>
+                <div className="font-semibold">Prepare MT5</div>
                 <ul className="list-disc pl-4 space-y-1 text-muted-foreground">
-                  <li>Open MetaTrader 5 on Windows and log into your prop firm / broker account as normal.</li>
-                  <li>No broker password is ever entered into AlphaPips — investor/read-only logins also work cleanly.</li>
-                  <li>For multiple prop terminals (e.g., Maven + Neo Nova), run the connector once to auto-discover every installed terminal path cleanly.</li>
+                  <li>Open MetaTrader 5 on Windows and log into your account cleanly.</li>
+                  <li>Run the connector once per workstation to discover all installed terminals.</li>
                 </ul>
               </div>
               <DialogFooter>
                 <Button variant="outline" size="sm" onClick={() => setWizardStep(1)}>Back</Button>
-                <Button size="sm" onClick={() => setWizardStep(3)}>Next: Generate Pairing Code</Button>
+                <Button size="sm" onClick={() => setWizardStep(3)}>Next</Button>
               </DialogFooter>
             </div>
           )}
@@ -695,7 +1363,7 @@ launch_connector.bat`}
               ) : (
                 <div className="p-3 rounded-lg border border-primary/40 bg-primary/5 space-y-2">
                   <div className="flex items-center justify-between">
-                    <span className="font-semibold">Single-Use Code (expires in 10 min):</span>
+                    <span className="font-semibold">Code (10 min expiry):</span>
                     <Button
                       size="sm"
                       variant="ghost"
@@ -719,7 +1387,7 @@ launch_connector.bat`}
 
               {simulationAllowed && (
                 <div className="p-3 rounded-lg border border-dashed border-border space-y-2">
-                  <div className="font-semibold text-[11px]">Local Test / Chrome E2E Synthetic MT5 Adapter</div>
+                  <div className="font-semibold text-[11px]">Test DB Synthetic MT5 Adapter</div>
                   <div className="grid grid-cols-3 gap-2">
                     <Input value={simBrokerCompany} onChange={(e) => setSimBrokerCompany(e.target.value)} placeholder="Broker" className="h-7 text-xs" />
                     <Input value={simServerName} onChange={(e) => setSimServerName(e.target.value)} placeholder="Server" className="h-7 text-xs" />
@@ -733,7 +1401,7 @@ launch_connector.bat`}
                     className="w-full h-8 text-xs gap-1.5"
                   >
                     {overviewActionMutation.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Terminal className="h-3.5 w-3.5" />}
-                    Simulate Windows Connector Pair
+                    Simulate Connector Pair
                   </Button>
                 </div>
               )}
@@ -741,7 +1409,7 @@ launch_connector.bat`}
               <DialogFooter>
                 <Button variant="outline" size="sm" onClick={() => setWizardStep(2)}>Back</Button>
                 <Button size="sm" onClick={async () => { await refetch(); setWizardStep(4); }}>
-                  Next: Confirm Account Mapping
+                  Next: Map Account
                 </Button>
               </DialogFooter>
             </div>
@@ -768,7 +1436,7 @@ launch_connector.bat`}
                 </Select>
               </div>
               <div className="space-y-1.5">
-                <Label className="text-xs">Link to AlphaPips Trading Account</Label>
+                <Label className="text-xs">Link to AlphaPips Account</Label>
                 <Select value={wizardAccountId} onValueChange={setWizardAccountId}>
                   <SelectTrigger className="h-8 text-xs">
                     <SelectValue placeholder="Choose account..." />
@@ -785,7 +1453,7 @@ launch_connector.bat`}
               <DialogFooter>
                 <Button variant="outline" size="sm" onClick={() => setWizardStep(3)}>Back</Button>
                 <Button size="sm" onClick={handleWizardConfirmMapping} disabled={deviceMutation.isPending}>
-                  Confirm Account Mapping
+                  Confirm Mapping
                 </Button>
               </DialogFooter>
             </div>
@@ -804,7 +1472,7 @@ launch_connector.bat`}
                     <SelectItem value="90d" className="text-xs">Last 90 Days (Recommended)</SelectItem>
                     <SelectItem value="180d" className="text-xs">Last 180 Days</SelectItem>
                     <SelectItem value="365d" className="text-xs">Last Year</SelectItem>
-                    <SelectItem value="all" className="text-xs">All Available MT5 History</SelectItem>
+                    <SelectItem value="all" className="text-xs">All Available History</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
@@ -812,26 +1480,26 @@ launch_connector.bat`}
               <div className="space-y-2 pt-1">
                 <label className="flex items-center gap-2 cursor-pointer">
                   <Checkbox checked={wizardAutoCreate} onCheckedChange={(v) => setWizardAutoCreate(Boolean(v))} />
-                  <span>Automatically reconstruct AlphaPips trades from MT5 fills</span>
+                  <span>Auto-reconstruct AlphaPips trades</span>
                 </label>
                 <label className="flex items-center gap-2 cursor-pointer">
                   <Checkbox checked={wizardImportPending} onCheckedChange={(v) => setWizardImportPending(Boolean(v))} />
-                  <span>Track active MT5 pending orders cleanly outside P&amp;L</span>
+                  <span>Track pending orders outside P&amp;L</span>
                 </label>
                 <label className="flex items-center gap-2 cursor-pointer">
                   <Checkbox checked={wizardSyncPositions} onCheckedChange={(v) => setWizardSyncPositions(Boolean(v))} />
-                  <span>Stream live open positions &amp; intraday equity snapshots for Prop Challenge monitoring</span>
+                  <span>Stream live positions &amp; intraday equity</span>
                 </label>
               </div>
 
               <div className="space-y-1.5">
-                <Label className="text-xs">Default Strategy for Auto-Imported Trades (Optional)</Label>
+                <Label className="text-xs">Default Strategy (Optional)</Label>
                 <Select value={wizardDefaultStrategyId} onValueChange={setWizardDefaultStrategyId}>
                   <SelectTrigger className="h-8 text-xs">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="__none" className="text-xs">Leave blank — categorize manually later</SelectItem>
+                    <SelectItem value="__none" className="text-xs">Leave blank</SelectItem>
                     {strategies.map((s: any) => (
                       <SelectItem key={s.id} value={s.id} className="text-xs">{s.name}</SelectItem>
                     ))}
@@ -861,13 +1529,12 @@ launch_connector.bat`}
                 </div>
                 {wizardBackfillResult && wizardBackfillResult.acknowledgedCount != null ? (
                   <p className="text-foreground">
-                    Initial backfill complete: processed {wizardBackfillResult.acknowledgedCount} records, reconstructed{" "}
-                    {wizardBackfillResult.positionsReconstructed} position(s) ({wizardBackfillResult.tradesCreated} new trades,{" "}
-                    {wizardBackfillResult.propChallengesReconciled} Prop Challenge(s) reconciled).
+                    Backfill complete: {wizardBackfillResult.acknowledgedCount} records,{" "}
+                    {wizardBackfillResult.positionsReconstructed} position(s) reconstructed ({wizardBackfillResult.tradesCreated} new).
                   </p>
                 ) : (
                   <p className="text-foreground">
-                    Your account mapping and backfill configuration are saved. If running the desktop app, continuous read-only sync and automatic initial backfill start automatically; for CLI use run <code>alphapips-mt5-cli sync-all</code> (or <code>python -m alphapips_mt5.cli sync-all</code>).
+                    Mapping &amp; initial backfill queued cleanly.
                   </p>
                 )}
               </div>
@@ -936,7 +1603,7 @@ launch_connector.bat`}
           <DialogHeader>
             <DialogTitle className="text-sm">New Scoped Device Token (Shown Once)</DialogTitle>
             <DialogDescription className="text-xs">
-              Update your Windows connector with this rotated token. Never share it publicly.
+              Update your Windows connector with this token. Never share it publicly.
             </DialogDescription>
           </DialogHeader>
           <div className="p-3 rounded bg-muted font-mono text-xs break-all select-all">

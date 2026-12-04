@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useAuth, type AuthUser } from "@/lib/auth-store";
 import { useNav, ALL_APP_VIEWS, type ViewKey } from "@/lib/nav-store";
+import { parseNavUrlSearch, setActiveViewUserScope } from "@/lib/view-state";
 import { useOnboarding } from "@/lib/onboarding-store";
 import { LandingView } from "@/components/views/landing-view";
 import { AuthView } from "@/components/views/auth-view";
@@ -23,6 +24,7 @@ export function ClientHome({ initialUser }: ClientHomeProps) {
   // Synchronize the auth store state synchronously during initial setup
   // so the first hydration render matches the SSR render exactly.
   const [initialUserBound] = useState(() => {
+    setActiveViewUserScope(initialUser?.id ?? null);
     if (initialUser) {
       useAuth.setState({ user: initialUser, loading: false, authChecked: true });
     } else {
@@ -32,9 +34,31 @@ export function ClientHome({ initialUser }: ClientHomeProps) {
   });
 
   const { user, fetchUser, authChecked } = useAuth();
-  const { view, navigate } = useNav();
+  const { view, navigate, hydrateFromUrl, applyPopState, bindUser } = useNav();
   const setState = useOnboarding((s) => s.setState);
   const bootstrappedRef = useRef<string | null>(null);
+
+  // Scope session persistence to active authenticated user & restore URL query state
+  useEffect(() => {
+    bindUser(user?.id ?? null);
+  }, [user?.id, bindUser]);
+
+  useEffect(() => {
+    hydrateFromUrl();
+    const onPopState = (e: PopStateEvent) => {
+      const stateNav = (e.state as any)?.alphapipsNav;
+      if (stateNav?.view) {
+        applyPopState(stateNav.view, stateNav.params || {}, stateNav.selectedAccountId || "");
+        return;
+      }
+      const parsed = parseNavUrlSearch(window.location.search);
+      if (parsed.view) {
+        applyPopState(parsed.view, parsed.params, parsed.selectedAccountId);
+      }
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, [hydrateFromUrl, applyPopState]);
 
   // Background silent revalidation of session
   useEffect(() => {

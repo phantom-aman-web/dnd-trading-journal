@@ -304,6 +304,7 @@ def cmd_worker(args: argparse.Namespace) -> None:
         signing_secret=creds["signingSecret"],
         terminal_path=args.terminal_path,
         connection_id=init_conn_id,
+        on_revoked=vault.clear,
     )
 
     logger.info("Worker starting for terminal=%s connection=%s", args.terminal_path, init_conn_id)

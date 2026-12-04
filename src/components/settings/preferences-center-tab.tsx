@@ -21,6 +21,7 @@ import {
   type DndFontSize,
 } from "@/components/theme-provider";
 import { usePrivacyStore, PRIVACY_MASK } from "@/lib/privacy-store";
+import { usePersistedViewState } from "@/lib/view-state";
 import { useWorkspaceStore, type WorkspaceLayoutType } from "@/lib/workspace-store";
 import { useSyncStore, syncEngine } from "@/lib/offline-sync-engine";
 import { SHORTCUTS_LIST } from "@/components/keyboard-shortcuts-dialog";
@@ -185,7 +186,10 @@ export function PreferencesCenterTab() {
   const { isOnline, status: syncStatus, pendingCount, triggerSync } = useSyncStore();
 
   const [shortcutSearch, setShortcutSearch] = useState("");
-  const [selectedSubSection, setSelectedSubSection] = useState<string>("all");
+  const [selectedSubSection, setSelectedSubSection] = usePersistedViewState<string>(
+    "settings:preferences:section",
+    "all",
+  );
 
   // Regional settings state
   const [timezone, setTimezone] = useState<string>("UTC");

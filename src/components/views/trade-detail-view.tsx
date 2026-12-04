@@ -2,6 +2,7 @@
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNav } from "@/lib/nav-store";
+import { usePersistedViewState } from "@/lib/view-state";
 import { useFavorites } from "@/lib/favorites-store";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -132,7 +133,10 @@ export function TradeDetailView({ tradeId, onBack }: { tradeId?: string; onBack?
   const [telegramComposerOpen, setTelegramComposerOpen] = useState(false);
   const [duplicating, setDuplicating] = useState(false);
   const [archiving, setArchiving] = useState(false);
-  const [evidenceViewMode, setEvidenceViewMode] = useState<"timeframe" | "stage" | "compare">("timeframe");
+  const [evidenceViewMode, setEvidenceViewMode] = usePersistedViewState<"timeframe" | "stage" | "compare">(
+    `tradeDetail:${id || "current"}:evidenceView`,
+    "timeframe",
+  );
   const [selectedBeforeMediaId, setSelectedBeforeMediaId] = useState<string>("");
   const [selectedAfterMediaId, setSelectedAfterMediaId] = useState<string>("");
   const [editingMedia, setEditingMedia] = useState<{ id: string; stage: string; caption: string } | null>(null);

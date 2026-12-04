@@ -228,6 +228,13 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
     }
   }
 
+  if (trade.sourceType === "mt5" && body.allowBrokerFactOverride === true) {
+    await audit("trade.mt5_broker_override", "trade", id, {
+      reason: "explicit_user_broker_fact_override",
+      fields: Object.keys(body),
+    });
+  }
+
   // If executions or financial/result fields changed, validate BEFORE writing executions ledger.
   const hasExecutions = Array.isArray(body.executions);
   const hasManualPnlBody =

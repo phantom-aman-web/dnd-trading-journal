@@ -63,6 +63,7 @@ class TerminalSyncWorker:
         terminal_path: str,
         connection_id: Optional[str] = None,
         overlap_seconds: int = 300,
+        on_revoked: Optional[Any] = None,
     ) -> None:
         self.adapter = adapter
         self.api_client = api_client
@@ -74,6 +75,8 @@ class TerminalSyncWorker:
         self.terminal_key = terminal_path.strip().replace("\\", "/").lower()
         self.connection_id = connection_id
         self.overlap_seconds = max(30, overlap_seconds)
+        self.on_revoked = on_revoked
+        self.revoked = False
 
         self.paused = False
         self.last_position_poll = 0.0
@@ -97,7 +100,13 @@ class TerminalSyncWorker:
         self.order_poll_sec = 3
         self.account_poll_sec = 5
         self.history_poll_sec = 10
+        self.snapshot_interval_sec = 30
         self.backfill_range = "90d"
+        self.sync_live_positions = True
+        self.import_pending_orders = True
+        self.auto_import_historical = True
+        self.excluded_symbols: set[str] = set()
+        self.excluded_magic_numbers: set[str] = set()
         self.should_sync_from_server = False
 
     def initialize_terminal(self) -> bool:
@@ -200,7 +209,19 @@ class TerminalSyncWorker:
             self.order_poll_sec = int(cfg.get("orderPollSec", self.order_poll_sec))
             self.account_poll_sec = int(cfg.get("accountPollSec", self.account_poll_sec))
             self.history_poll_sec = int(cfg.get("historyPollSec", self.history_poll_sec))
+            self.snapshot_interval_sec = int(cfg.get("snapshotIntervalSec", self.snapshot_interval_sec))
             self.backfill_range = str(cfg.get("backfillRange") or self.backfill_range)
+            self.sync_live_positions = bool(cfg.get("syncLivePositions", True))
+            self.import_pending_orders = bool(cfg.get("importPendingOrders", True))
+            self.auto_import_historical = bool(cfg.get("autoImportHistorical", True))
+            self.excluded_symbols = {
+                str(s).strip().upper() for s in (cfg.get("excludedSymbols") or []) if str(s).strip()
+            }
+            self.excluded_magic_numbers = {
+                str(m).strip() for m in (cfg.get("excludedMagicNumbers") or []) if str(m).strip()
+            }
+            if d.get("identityStatus") == "revoked":
+                self._handle_revocation("Connection revoked by AlphaPips server.")
             if self.should_sync_from_server != prev_sync:
                 logger.info(
                     "Sync state transition for terminal=%s connection=%s shouldSync=%s paused=%s",
@@ -271,9 +292,33 @@ class TerminalSyncWorker:
                 self.should_auto_backfill_from_server = False
                 self._initial_backfill_done = True
 
+    def _handle_revocation(self, reason: str) -> None:
+        self.revoked = True
+        self.should_sync_from_server = False
+        self.paused = True
+        self.last_upload_error = reason
+        self.queue.upsert_cursor(self.terminal_key, last_error=reason)
+        if callable(self.on_revoked):
+            try:
+                self.on_revoked()
+            except Exception as exc:
+                logger.warning("Failed executing revocation vault cleanup: %s", exc)
+        logger.warning("MT5 connector credentials revoked and cleared: %s", reason)
+
+    def _is_record_excluded(self, rec: Dict[str, Any]) -> bool:
+        sym = str(rec.get("symbol") or "").strip().upper()
+        if sym and sym in self.excluded_symbols:
+            return True
+        magic = str(rec.get("magicNumber") or "").strip()
+        if magic and magic in self.excluded_magic_numbers:
+            return True
+        return False
+
     def poll_once(self, now_ts: Optional[float] = None, force_all: bool = False) -> Dict[str, Any]:
         """Executes one deterministic read-only poll + queue flush cycle."""
         now = now_ts if now_ts is not None else time.time()
+        if self.revoked:
+            return {"status": "auth_revoked", "error": self.last_upload_error or "Device token revoked"}
         ai_pre = self.adapter.account_info()
         if ai_pre:
             mismatch_pre = self.check_identity_lock(ai_pre)
@@ -292,12 +337,15 @@ class TerminalSyncWorker:
             except BackendTransportError as exc:
                 err_msg = f"Heartbeat failed ({exc.status_code}): {exc.message}"
                 if exc.status_code in (401, 403):
-                    self.should_sync_from_server = False
-                    self.paused = True
                     err_msg = f"Credential rejected (HTTP {exc.status_code}): device token revoked or expired — re-pair terminal in AlphaPips."
+                    self._handle_revocation(err_msg)
+                    return {"status": "auth_revoked", "error": err_msg}
                 self.queue.upsert_cursor(self.terminal_key, last_error=err_msg)
                 self.flush_queue(now)
-                return {"status": "auth_revoked" if exc.status_code in (401, 403) else "heartbeat_error", "error": err_msg}
+                return {"status": "heartbeat_error", "error": err_msg}
+
+        if self.revoked:
+            return {"status": "auth_revoked", "error": self.last_upload_error or "Device token revoked"}
 
         if self.paused or not self.should_sync_from_server or not self.connection_id:
             return {"status": "paused_or_unconfirmed"}
@@ -344,8 +392,8 @@ class TerminalSyncWorker:
         has_payload = False
         symbols_needed: set[str] = set()
 
-        if force_all or (now - self.last_position_poll >= self.position_poll_sec):
-            positions = self.adapter.positions_get()
+        if self.sync_live_positions and (force_all or (now - self.last_position_poll >= self.position_poll_sec)):
+            positions = [p for p in self.adapter.positions_get() if not self._is_record_excluded(p)]
             enriched_positions: List[Dict[str, Any]] = []
             for p in positions:
                 symbols_needed.add(p["symbol"])
@@ -362,8 +410,8 @@ class TerminalSyncWorker:
             self.last_position_poll = now
             has_payload = True
 
-        if force_all or (now - self.last_order_poll >= self.order_poll_sec):
-            pending = self.adapter.orders_get()
+        if self.import_pending_orders and (force_all or (now - self.last_order_poll >= self.order_poll_sec)):
+            pending = [o for o in self.adapter.orders_get() if not self._is_record_excluded(o)]
             for o in pending:
                 symbols_needed.add(o["symbol"])
             batch["pendingOrders"] = pending
@@ -371,8 +419,10 @@ class TerminalSyncWorker:
             self.last_order_poll = now
             has_payload = True
 
-        if force_all or (now - self.last_account_poll >= self.account_poll_sec):
-            open_pos = batch["openPositions"] if "openPositions" in batch else self.adapter.positions_get()
+        if force_all or (now - self.last_account_poll >= max(self.account_poll_sec, 2)):
+            open_pos = batch["openPositions"] if "openPositions" in batch else [
+                p for p in self.adapter.positions_get() if not self._is_record_excluded(p)
+            ]
             open_lots = sum(float(p.get("volumeCurrent", 0) or 0) for p in open_pos)
             batch["accountSnapshot"] = {
                 "recordedAtUtc": now_iso,
@@ -393,7 +443,7 @@ class TerminalSyncWorker:
             has_payload = True
 
         cursor_row = self.queue.get_cursor(self.terminal_key) or {}
-        if force_all or (now - self.last_history_poll >= self.history_poll_sec):
+        if self.auto_import_historical and (force_all or (now - self.last_history_poll >= self.history_poll_sec)):
             raw_last_deal = cursor_row.get("last_deal_cursor_utc")
             since_dt = (
                 datetime.fromisoformat(raw_last_deal.replace("Z", "+00:00")) - timedelta(seconds=self.overlap_seconds)
@@ -401,8 +451,16 @@ class TerminalSyncWorker:
                 else now_dt - timedelta(days=7)
             )
             # Upper bound uses +12h margin so broker server timezone offsets never clip newly closed deals
-            deals = self.adapter.history_deals_get(since_dt, now_dt + timedelta(hours=12))
-            hist_orders = self.adapter.history_orders_get(since_dt, now_dt + timedelta(hours=12))
+            deals = [
+                d
+                for d in self.adapter.history_deals_get(since_dt, now_dt + timedelta(hours=12))
+                if not self._is_record_excluded(d)
+            ]
+            hist_orders = [
+                ho
+                for ho in self.adapter.history_orders_get(since_dt, now_dt + timedelta(hours=12))
+                if not self._is_record_excluded(ho)
+            ]
             for d in deals:
                 if d.get("symbol"):
                     symbols_needed.add(d["symbol"])
@@ -497,6 +555,7 @@ class TerminalSyncWorker:
                 "connectionId": self.connection_id,
                 "accountIdentity": self.build_account_identity_payload(ai),
                 "sentAtUtc": _iso_utc_z(datetime.now(timezone.utc)),
+                "terminalPollAtUtc": _iso_utc_z(datetime.now(timezone.utc)),
                 "historicalOrders": orders,
                 "deals": deals,
                 "symbolSpecs": specs,
@@ -589,9 +648,10 @@ class TerminalSyncWorker:
                 if exc.status_code in (401, 403, 409):
                     self.should_sync_from_server = False
                     if exc.status_code in (401, 403):
-                        self.paused = True
                         err_txt = f"Credential rejected (HTTP {exc.status_code}): device token revoked or expired — re-pair terminal in AlphaPips."
-                    self.queue.upsert_cursor(self.terminal_key, last_error=err_txt)
+                        self._handle_revocation(err_txt)
+                    else:
+                        self.queue.upsert_cursor(self.terminal_key, last_error=err_txt)
                     retried += 1
                     break
                 self.queue.upsert_cursor(self.terminal_key, last_error=err_txt)

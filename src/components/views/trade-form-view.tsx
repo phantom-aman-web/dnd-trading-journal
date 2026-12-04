@@ -62,6 +62,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Checkbox } from "@/components/ui/checkbox";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import {
@@ -145,6 +146,7 @@ import { useAppTimezone } from "@/lib/use-app-timezone";
 import {
   CANONICAL_SESSIONS,
   classifyTradingSession,
+  formatInstantInTimezone,
   formatTimezoneDisplayLabel,
   getSessionLabel,
   getZonedDateTimeParts,
@@ -299,6 +301,7 @@ function isClosedResultMode(status: string, mode: TradeResultEntryMode): TradeRe
 
 export function TradeFormView() {
   const { params, navigate } = useNav();
+  const hasNavHydrated = useNav((s) => s._hasHydrated);
   const confirm = useConfirm();
   const qc = useQueryClient();
   const editingId = params.id;
@@ -338,14 +341,25 @@ export function TradeFormView() {
       : [];
 
   /* ---------- Existing trade (edit mode) ---------- */
-  const { data: existing } = useQuery({
+  const {
+    data: existing,
+    isLoading: isExistingLoading,
+    isError: isExistingError,
+    error: existingError,
+    refetch: refetchExisting,
+  } = useQuery({
     queryKey: ["trade", editingId],
     queryFn: async () => {
       const res = await fetch(`/api/trades/${editingId}`, { cache: "no-store" });
-      if (!res.ok) return null;
+      if (!res.ok) {
+        const errBody = await res.json().catch(() => null);
+        throw new Error(errBody?.error || `Failed to load trade details (HTTP ${res.status})`);
+      }
       return res.json();
     },
     enabled: !!editingId,
+    retry: 1,
+    staleTime: 0,
   });
 
   const { data: telegramSettingsData } = useQuery({
@@ -478,6 +492,14 @@ export function TradeFormView() {
 
   const [entryMode, setEntryMode] = useState<"quick" | "advanced">(editingId ? "advanced" : "quick");
   const [activeStep, setActiveStep] = useState<StepKey>("trade-info");
+  const [allowBrokerOverride, setAllowBrokerOverride] = useState(false);
+
+  useEffect(() => {
+    if (editingId) {
+      setEntryMode("advanced");
+    }
+    setAllowBrokerOverride(false);
+  }, [editingId]);
   const [saving, setSaving] = useState(false);
   const [saveStatus, setSaveStatus] = useState<"idle" | "saving" | "saved" | "error">("idle");
   const [saveErrorMsg, setSaveErrorMsg] = useState<string | null>(null);
@@ -903,14 +925,16 @@ export function TradeFormView() {
       ? parseAnswers(latestEval.rawAnswersJson)
       : {};
 
-    const setup = safeJsonParse(existing.setupJson, {
+    const parsedSetup = safeJsonParse(existing.setupJson, {});
+    const setup = {
       htfContext: { weeklyBias: "bullish", dailyBias: "bullish" },
       liquidity: [],
       structure: [],
       entryModel: "FVG",
       session: existing.session ?? "ny_am",
       timeframe: "5m",
-    });
+      ...(parsedSetup && typeof parsedSetup === "object" ? parsedSetup : {}),
+    };
 
     const entryTime = existing.entryTime
       ? new Date(existing.entryTime)
@@ -1073,11 +1097,13 @@ export function TradeFormView() {
       lessons: existing.lessons ?? "",
       psychBefore: safeJsonParse(existing.psychBeforeJson, f.psychBefore),
       psychAfter: safeJsonParse(existing.psychAfterJson, f.psychAfter),
-      // Load plan adherence from the stored JSON blob
+      // Load plan adherence from the stored JSON blob; never hide actuals on executed/MT5 trades
       followedPlan:
-        storedPlanAdherence.followedPlan !== false &&
-        !setup?.activeStopPrice &&
-        !(restoredActualQty && restoredActualQty !== restoredPlannedQty),
+        existing.sourceType === "mt5" || existingExecs.length > 0
+          ? storedPlanAdherence.followedPlan === true
+          : storedPlanAdherence.followedPlan !== false &&
+            !setup?.activeStopPrice &&
+            !(restoredActualQty && restoredActualQty !== restoredPlannedQty),
       actualTargetPrice: storedPlanAdherence.actualTargetPrice ?? "",
       actualLotSize: restoredActualQty,
       setup,
@@ -1202,7 +1228,7 @@ export function TradeFormView() {
 
   // Autosave draft (new trades only).
   useEffect(() => {
-    if (editingId) return;
+    if (!hasNavHydrated || editingId) return;
     if (initialAutosaveSkipRef.current) {
       initialAutosaveSkipRef.current = false;
       return;
@@ -1231,7 +1257,7 @@ export function TradeFormView() {
 
   // Restore draft on mount (new trades only).
   useEffect(() => {
-    if (editingId) return;
+    if (!hasNavHydrated || editingId) return;
     const key = getDraftKey(meta?.user?.id, editingId);
     let saved = localStorage.getItem(key);
     if (!saved) {
@@ -2349,7 +2375,10 @@ export function TradeFormView() {
       const manualAmountNum = parseFloat(String(form.manualPnlAmount ?? "").trim());
       const manualAmountCents = Number.isFinite(manualAmountNum) ? Math.round(manualAmountNum * 100) : null;
 
-      const isMt5SyncedEdit = Boolean(editingId && existing?.sourceType === "mt5");
+      const isMt5SyncedEdit = Boolean(
+        editingId && (existing?.sourceType === "mt5" || existing?.sourceType === "mt5_sync"),
+      );
+      const canSendBrokerFacts = !isMt5SyncedEdit || allowBrokerOverride;
       const payload: any = {
         publishToTelegram: asDraft ? false : publishToTelegram,
         ...(telegramRequestId ? { telegramRequestId } : {}),
@@ -2363,7 +2392,8 @@ export function TradeFormView() {
               },
             }
           : {}),
-        ...(!isMt5SyncedEdit
+        ...(isMt5SyncedEdit && allowBrokerOverride ? { allowBrokerFactOverride: true } : {}),
+        ...(canSendBrokerFacts
           ? {
               accountId: form.accountId,
               instrumentSymbol: normalizeSymbol(form.instrumentSymbol),
@@ -2709,10 +2739,57 @@ export function TradeFormView() {
 
   const reqAdherenceDisplayPct = evaluation.requiredAdherencePct;
   const confluenceDisplayPct = evaluation.confluenceScorePct;
+  const isMt5SyncedRecord = Boolean(
+    editingId && existing && (existing.sourceType === "mt5" || existing.sourceType === "mt5_sync"),
+  );
+  const brokerFactsLocked = isMt5SyncedRecord && !allowBrokerOverride;
+  const mt5MetaView = (existing?.setupJson ? safeJsonParse(existing.setupJson, {}) : {})?._mt5Meta ?? null;
 
   /* ------------------------------------------------------------------ */
   /* Render                                                              */
   /* ------------------------------------------------------------------ */
+
+  if (editingId && isExistingLoading && !existing) {
+    return (
+      <div className="p-4 md:p-6 max-w-4xl mx-auto space-y-4">
+        <div className="flex items-center gap-3">
+          <Button variant="ghost" size="icon" onClick={() => navigate("tradesLog")}>
+            <ArrowLeft className="h-4 w-4" />
+          </Button>
+          <Skeleton className="h-8 w-44 rounded-lg" />
+        </div>
+        <Skeleton className="h-24 w-full rounded-xl" />
+        <Skeleton className="h-96 w-full rounded-xl" />
+      </div>
+    );
+  }
+
+  if (editingId && (isExistingError || (!isExistingLoading && !existing))) {
+    return (
+      <div className="p-4 md:p-6 max-w-4xl mx-auto space-y-4">
+        <Button variant="ghost" size="sm" onClick={() => navigate("tradesLog")} className="gap-1.5">
+          <ArrowLeft className="h-4 w-4" /> Back to Trades Log
+        </Button>
+        <Card className="p-6 border-loss/30 bg-loss/5 space-y-3">
+          <div className="flex items-center gap-2 text-loss font-semibold text-sm">
+            <AlertTriangle className="h-4 w-4 shrink-0" />
+            <span>Unable to load trade for editing</span>
+          </div>
+          <p className="text-xs text-muted-foreground">
+            {(existingError as any)?.message || "The requested trade could not be loaded."}
+          </p>
+          <div className="flex gap-2">
+            <Button size="sm" variant="outline" onClick={() => refetchExisting()}>
+              Retry
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => navigate("tradesLog")}>
+              Return to Log
+            </Button>
+          </div>
+        </Card>
+      </div>
+    );
+  }
 
   return (
     <div className="p-4 md:p-6 max-w-4xl mx-auto space-y-4">
@@ -2785,6 +2862,123 @@ export function TradeFormView() {
           </div>
         )}
       </div>
+
+      {/* MT5 Broker-Synchronized Source Ownership & Execution Ledger */}
+      {isMt5SyncedRecord && (
+        <Card className="border-emerald-500/30 bg-emerald-500/[0.04] p-4 space-y-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div className="space-y-0.5">
+              <div className="flex items-center gap-2 flex-wrap">
+                <Badge variant="outline" className="text-[10px] font-semibold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30 gap-1">
+                  <Lock className="h-3 w-3" /> MT5 Broker Record
+                </Badge>
+                <span className="text-xs font-semibold text-foreground">
+                  {mt5MetaView?.brokerCompany || existing?.account?.broker || "MT5 Terminal"}
+                  {mt5MetaView?.accountLogin ? ` · #${mt5MetaView.accountLogin}` : ""}
+                  {mt5MetaView?.positionId ? ` · Pos #${mt5MetaView.positionId}` : ""}
+                </span>
+              </div>
+              <p className="text-[11px] text-muted-foreground">
+                {brokerFactsLocked
+                  ? "Broker facts (executions, prices, volume, timestamps, commissions, swap, P&L) are locked. Edit your setup, plan, notes, tags, emotions, and screenshots freely."
+                  : "Broker fact override unlocked — changes will be recorded in the audit log."}
+              </p>
+            </div>
+            <Button
+              type="button"
+              size="sm"
+              variant={allowBrokerOverride ? "destructive" : "outline"}
+              className="h-7 text-[11px] shrink-0 gap-1"
+              onClick={async () => {
+                if (!allowBrokerOverride) {
+                  const ok = await confirm({
+                    title: "Override Locked MT5 Broker Facts?",
+                    description: "Broker executions and P&L are normally read-only from MT5. Unlock only if you need to manually correct a broker discrepancy.",
+                    confirmText: "Unlock Broker Facts",
+                    cancelText: "Keep Locked",
+                    variant: "destructive",
+                  });
+                  if (!ok) return;
+                  setAllowBrokerOverride(true);
+                } else {
+                  setAllowBrokerOverride(false);
+                }
+              }}
+            >
+              <Lock className="h-3 w-3" />
+              {allowBrokerOverride ? "Relock Broker Facts" : "Override Broker Facts (Audited)"}
+            </Button>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-2 text-[11px] pt-2 border-t border-border/60">
+            <div>
+              <div className="text-[10px] uppercase text-muted-foreground">Net P&amp;L</div>
+              <div className={cn("font-mono font-semibold", existing.netPnlCents >= 0 ? "text-profit" : "text-loss")}>
+                {formatSignedCents(existing.netPnlCents, accountCurrency).text}
+              </div>
+            </div>
+            <div>
+              <div className="text-[10px] uppercase text-muted-foreground">Actual R</div>
+              <div className="font-mono font-semibold text-foreground">
+                {existing.actualR ? `${existing.actualR}R` : "Unavailable"}
+              </div>
+            </div>
+            <div>
+              <div className="text-[10px] uppercase text-muted-foreground">Comm / Swap / Fee</div>
+              <div className="font-mono text-foreground">
+                {((existing.commissionCents || 0) / 100).toFixed(2)} / {((existing.swapCents || 0) / 100).toFixed(2)} / {((existing.feesCents || 0) / 100).toFixed(2)}
+              </div>
+            </div>
+            <div>
+              <div className="text-[10px] uppercase text-muted-foreground">Entry / Exit Avg</div>
+              <div className="font-mono text-foreground">
+                {existing.entryPriceAvg || "—"} → {existing.exitPriceAvg || "Open"}
+              </div>
+            </div>
+            <div>
+              <div className="text-[10px] uppercase text-muted-foreground">Volume</div>
+              <div className="font-mono text-foreground">{existing.positionSize || "—"}</div>
+            </div>
+            <div>
+              <div className="text-[10px] uppercase text-muted-foreground">Initial Risk</div>
+              <div className="font-mono text-foreground">
+                {form.lockedInitialRiskSnapshot
+                  ? `SL ${form.lockedInitialRiskSnapshot.initialStopPrice}`
+                  : "Not captured"}
+              </div>
+            </div>
+          </div>
+
+          {Array.isArray(existing.executions) && existing.executions.length > 0 && (
+            <div className="rounded-lg border border-border/70 bg-background/80 overflow-x-auto">
+              <table className="w-full text-[11px]">
+                <thead className="bg-muted/50 text-[10px] uppercase text-muted-foreground">
+                  <tr>
+                    <th className="px-2.5 py-1.5 text-left">Leg</th>
+                    <th className="px-2.5 py-1.5 text-right">Price</th>
+                    <th className="px-2.5 py-1.5 text-right">Qty</th>
+                    <th className="px-2.5 py-1.5 text-left">Ticket</th>
+                    <th className="px-2.5 py-1.5 text-right">Time</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {existing.executions.map((ex: any, idx: number) => (
+                    <tr key={ex.id || idx} className="border-t border-border/50">
+                      <td className="px-2.5 py-1.5 capitalize font-medium">{ex.kind}</td>
+                      <td className="px-2.5 py-1.5 text-right font-mono">{ex.price}</td>
+                      <td className="px-2.5 py-1.5 text-right font-mono">{ex.quantity}</td>
+                      <td className="px-2.5 py-1.5 font-mono text-muted-foreground">{ex.externalTicket || "—"}</td>
+                      <td className="px-2.5 py-1.5 text-right text-muted-foreground">
+                        {ex.timestamp ? formatInstantInTimezone(ex.timestamp, appTimezone) : "—"}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Card>
+      )}
 
       {/* Restored Draft Banner */}
       {restoredDraftInfo && !editingId && (
@@ -4037,7 +4231,7 @@ export function TradeFormView() {
             <div className="grid sm:grid-cols-2 gap-4">
               <div className="space-y-2" id="field-account">
                 <FieldLabel required>Trading Account</FieldLabel>
-                <Select value={form.accountId || "__none"} onValueChange={(v) => setField("accountId", v === "__none" ? "" : v)}>
+                <Select disabled={brokerFactsLocked} value={form.accountId || "__none"} onValueChange={(v) => setField("accountId", v === "__none" ? "" : v)}>
                   <SelectTrigger><SelectValue placeholder="Select an account" /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="__none">—</SelectItem>
@@ -4074,6 +4268,7 @@ export function TradeFormView() {
                   Symbol / Pair
                 </FieldLabel>
                 <InstrumentSelector
+                  disabled={brokerFactsLocked}
                   value={form.instrumentSymbol}
                   onChange={(sym) => setField("instrumentSymbol", sym)}
                   placeholder="Select instrument…"
@@ -4117,9 +4312,10 @@ export function TradeFormView() {
               <div className="space-y-2">
                 <FieldLabel required>Direction</FieldLabel>
                 <RadioGroup
+                  disabled={brokerFactsLocked}
                   className="grid grid-cols-2 gap-2"
                   value={form.direction}
-                  onValueChange={(v) => setField("direction", v)}
+                  onValueChange={(v) => !brokerFactsLocked && setField("direction", v)}
                 >
                   <label className={cn(
                     "flex items-center gap-2 px-3 py-2 rounded-md border cursor-pointer transition-colors",
@@ -4144,7 +4340,7 @@ export function TradeFormView() {
 
               <div className="space-y-2">
                 <FieldLabel required>Trade Status</FieldLabel>
-                <Select value={form.status} onValueChange={(v) => setField("status", v)}>
+                <Select disabled={brokerFactsLocked} value={form.status} onValueChange={(v) => setField("status", v)}>
                   <SelectTrigger><SelectValue /></SelectTrigger>
                   <SelectContent>
                     {STATUSES.map((s) => (
@@ -4156,9 +4352,10 @@ export function TradeFormView() {
 
               <div className="space-y-2 sm:col-span-2">
                 <FieldLabel required>Trade Outcome</FieldLabel>
+                <div className={cn(brokerFactsLocked && "pointer-events-none opacity-80")}>
                 <TradeOutcomeSelector
                   value={form.outcome}
-                  onChange={(val) => setField("outcome", val)}
+                  onChange={(val) => !brokerFactsLocked && setField("outcome", val)}
                   lifecycle={form.status}
                   hasRealizedPnl={
                     form.status === "closed" &&
@@ -4192,6 +4389,7 @@ export function TradeFormView() {
                     setField("manualPnlAmount", "");
                   }}
                 />
+                </div>
               </div>
 
               <div className="space-y-2">
@@ -5684,11 +5882,12 @@ export function TradeFormView() {
               {/* Plan Adherence Inputs */}
             {(form.status === "closed" || form.status === "partial" || form.status === "open" || !form.followedPlan || Boolean(form.lockedInitialRiskSnapshot)) && (
               <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-1">
-                {(!form.followedPlan || Boolean(form.lockedInitialRiskSnapshot)) && (
+                {(!form.followedPlan || Boolean(form.lockedInitialRiskSnapshot) || Boolean(editingId && existing?.sourceType === "mt5")) && (
                   <>
                     <div className="space-y-1">
                       <label className="text-xs text-muted-foreground">Actual Entry</label>
                       <Input
+                        disabled={brokerFactsLocked}
                         type="number"
                         step="any"
                         inputMode="decimal"
@@ -5701,6 +5900,7 @@ export function TradeFormView() {
                     <div className="space-y-1">
                       <label className="text-xs text-muted-foreground">Actual Lot Size</label>
                       <Input
+                        disabled={brokerFactsLocked}
                         type="number"
                         step="any"
                         inputMode="decimal"
@@ -5797,6 +5997,7 @@ export function TradeFormView() {
                       </div>
                     </div>
                     <Input
+                      disabled={brokerFactsLocked}
                       type="number"
                       step="any"
                       inputMode="decimal"

@@ -690,7 +690,7 @@ export function PropChallengesSection({ accounts: rawAccounts, hideHeader = fals
           <span className="text-xs text-muted-foreground font-medium">
             Active Challenges: {challenges.length}
           </span>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
             <Button onClick={() => setWizardOpen(true)} variant="outline" size="sm" className="gap-1.5 cursor-pointer">
               <BookOpenCheck className="h-4 w-4 text-primary" /> Rulebook Setup Wizard
             </Button>
