@@ -38,6 +38,7 @@ import {
   Bell,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { ActionButton } from "@/components/ui/action-button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
@@ -58,6 +59,8 @@ import {
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { useNav } from "@/lib/nav-store";
+import { useAuth } from "@/lib/auth-store";
+import { QUERY_POLICIES } from "@/lib/query-policies";
 
 interface Subtask {
   id: string;
@@ -95,6 +98,7 @@ const LIST_OPTIONS = ["Inbox", "Watchlist", "Research", "Execution", "Routine"];
 export function TradingTodoView() {
   const qc = useQueryClient();
   const { navigate } = useNav();
+  const { user } = useAuth();
 
   // View Mode & Custom Lists
   const [viewMode, setViewMode] = useState<"list" | "board">("list");
@@ -210,14 +214,16 @@ export function TradingTodoView() {
   // Template pre-fill
   const [selectedTemplate, setSelectedTemplate] = useState<string>("none");
 
-  // Fetch accounts and strategies for optional linking (defensive array normalization)
+  // Fetch accounts and strategies reusing shared canonical cache keys
   const { data: accountsRaw } = useQuery<any>({
-    queryKey: ["trading-todo-accounts"],
+    queryKey: ["accounts", user?.id],
     queryFn: async () => {
       const res = await fetch("/api/accounts", { cache: "no-store" });
-      if (!res.ok) return [];
+      if (!res.ok) return { items: [] };
       return res.json();
     },
+    enabled: Boolean(user?.id),
+    staleTime: QUERY_POLICIES.ACCOUNTS.staleTime,
   });
 
   const accountsList: any[] = useMemo(() => {
@@ -228,12 +234,14 @@ export function TradingTodoView() {
   }, [accountsRaw]);
 
   const { data: strategiesRaw } = useQuery<any>({
-    queryKey: ["trading-todo-strategies"],
+    queryKey: ["strategies"],
     queryFn: async () => {
       const res = await fetch("/api/strategies", { cache: "no-store" });
       if (!res.ok) return [];
-      return res.json();
+      const json = await res.json();
+      return json?.items ?? (Array.isArray(json) ? json : []);
     },
+    staleTime: QUERY_POLICIES.REFERENCE_CATALOG.staleTime,
   });
 
   const strategiesList: any[] = useMemo(() => {
@@ -557,6 +565,9 @@ export function TradingTodoView() {
   }
 
   function handleSaveTask() {
+    if (createTaskMutation.isPending || updateTaskMutation.isPending) {
+      return;
+    }
     if (!formTitle.trim()) {
       toast.error("Task title is required");
       return;
@@ -1169,8 +1180,9 @@ export function TradingTodoView() {
 
                         <button
                           type="button"
+                          disabled={deleteTaskMutation.isPending && deleteTaskMutation.variables === task.id}
                           onClick={() => deleteTaskMutation.mutate(task.id)}
-                          className="p-1.5 rounded-md hover:bg-destructive/10 text-muted-foreground hover:text-destructive transition-colors"
+                          className="p-1.5 rounded-md hover:bg-destructive/10 text-muted-foreground hover:text-destructive transition-all active:scale-[0.95] cursor-pointer disabled:opacity-50"
                           title="Delete task"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
@@ -1237,8 +1249,9 @@ export function TradingTodoView() {
                             <div className="flex items-center gap-1 shrink-0">
                               <button
                                 type="button"
+                                disabled={deleteTaskMutation.isPending && deleteTaskMutation.variables === task.id}
                                 onClick={() => deleteTaskMutation.mutate(task.id)}
-                                className="p-1.5 rounded-md hover:bg-destructive/10 text-muted-foreground hover:text-destructive transition-colors"
+                                className="p-1.5 rounded-md hover:bg-destructive/10 text-muted-foreground hover:text-destructive transition-all active:scale-[0.95] cursor-pointer disabled:opacity-50"
                                 title="Delete task"
                               >
                                 <Trash2 className="h-3.5 w-3.5" />
@@ -1503,9 +1516,14 @@ export function TradingTodoView() {
             <Button variant="outline" onClick={() => setModalOpen(false)} className="h-8 text-xs">
               Cancel
             </Button>
-            <Button onClick={handleSaveTask} className="h-8 text-xs">
+            <ActionButton
+              onClick={handleSaveTask}
+              pending={createTaskMutation.isPending || updateTaskMutation.isPending}
+              pendingLabel={editingTask ? "Saving…" : "Creating…"}
+              className="h-8 text-xs"
+            >
               {editingTask ? "Save Changes" : "Create Task"}
-            </Button>
+            </ActionButton>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -1535,9 +1553,9 @@ export function TradingTodoView() {
             <Button variant="outline" onClick={() => setNewListModalOpen(false)} className="h-8 text-xs">
               Cancel
             </Button>
-            <Button onClick={handleCreateCustomList} className="h-8 text-xs">
+            <ActionButton onClick={handleCreateCustomList} pendingLabel="Creating…" className="h-8 text-xs">
               Create List
-            </Button>
+            </ActionButton>
           </DialogFooter>
         </DialogContent>
       </Dialog>

@@ -118,6 +118,21 @@ async function fetchCalendar(year: number, month: number, accountId?: string): P
 export function CalendarView() {
   const now = useMemo(() => new Date(), []);
   const { navigate, params, selectedAccountId, setParams } = useNav();
+  const calOverride = useMemo(
+    () =>
+      params.tab === "watchlist" || params.tab === "economic"
+        ? {
+            year: now.getFullYear(),
+            month: now.getMonth() + 1,
+            viewMode: (typeof window !== "undefined" && window.innerWidth < 768 ? "list" : "month") as
+              | "month"
+              | "week"
+              | "list",
+            calendarTab: params.tab as "watchlist" | "economic",
+          }
+        : undefined,
+    [now, params.tab],
+  );
   const [calPersist, setCalPersist] = usePersistedViewState<{
     year: number;
     month: number;
@@ -129,14 +144,7 @@ export function CalendarView() {
     viewMode: typeof window !== "undefined" && window.innerWidth < 768 ? "list" : "month",
     calendarTab: "calendar",
   }), {
-    overrideValue: params.tab === "watchlist" || params.tab === "economic"
-      ? {
-          year: now.getFullYear(),
-          month: now.getMonth() + 1,
-          viewMode: typeof window !== "undefined" && window.innerWidth < 768 ? "list" : "month",
-          calendarTab: params.tab as "watchlist" | "economic",
-        }
-      : undefined,
+    overrideValue: calOverride,
   });
   const year = calPersist.year;
   const month = calPersist.month;

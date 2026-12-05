@@ -30,3 +30,4 @@
 1. **New Prisma Models**: Every new user-owned model **must** be added to `USER_OWNED_DATA_MANIFEST` (or `NON_WORKSPACE_SCHEMA_MODELS` with justification) in `src/lib/user-data-deletion.ts`. Verify with `bun test src/lib/user-data-deletion.test.ts`.
 2. **Financial Math**: Never compute P&L or balances in floating-point dollars; route calculations through `src/lib/financial-engine.ts` and `src/lib/money.ts`.
 3. **Database & Git Safety**: Never run `prisma db push --accept-data-loss` or `prisma migrate reset` against shared/production databases; never commit `.env` or secret values.
+4. **UX, Interaction & Performance Compliance**: Every UI feature must adhere to `docs/architecture/ALPHAPIPS_UX_AND_INTERACTION_STANDARDS.md` (mandatory immediate button feedback, Class A–D safety rules, background operation tracking, tiered caching, mobile responsiveness, and concise copy).

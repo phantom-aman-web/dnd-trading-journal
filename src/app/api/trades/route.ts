@@ -136,6 +136,8 @@ const ListQuerySchema = z.object({
   sortBy: z.string().default("entryTime"),
   sortDir: z.enum(["asc", "desc"]).default("desc"),
   includeArchived: z.coerce.boolean().default(false),
+  ids: z.string().optional(),
+  view: z.enum(["full", "summary"]).default("full"),
 });
 
 function buildSearchConditions(token: string): any[] {
@@ -196,6 +198,10 @@ export async function GET(req: NextRequest) {
   // Authorization: enforce userId ownership on every query (spec section 100/101)
   const where: any = { userId: user.id };
   if (q.includeArchived === false) where.isArchived = false;
+  if (q.ids) {
+    const idList = q.ids.split(",").map((s) => s.trim()).filter(Boolean).slice(0, 100);
+    if (idList.length > 0) where.id = { in: idList };
+  }
   if (q.accountId) where.accountId = q.accountId;
   if (q.instrumentId) where.instrumentId = q.instrumentId;
   if (q.strategyId) {
@@ -294,19 +300,49 @@ export async function GET(req: NextRequest) {
 
   const [total, trades] = await Promise.all([
     db.trade.count({ where }),
-    db.trade.findMany({
-      where,
-      orderBy,
-      skip: q.cursor ? undefined : skip,
-      take: q.cursor ? limit + 1 : limit,
-      ...(q.cursor ? { skip: 1, cursor: { id: q.cursor } } : {}),
-      include: {
-        executions: { orderBy: { seq: "asc" } },
-        strategy: { select: { id: true, name: true } },
-        strategyVersion: { select: { id: true, versionLabel: true, strategyId: true } },
-        account: { select: { id: true, name: true } },
-      },
-    }),
+    q.view === "summary"
+      ? db.trade.findMany({
+          where,
+          orderBy,
+          skip: q.cursor ? undefined : skip,
+          take: q.cursor ? limit + 1 : limit,
+          ...(q.cursor ? { skip: 1, cursor: { id: q.cursor } } : {}),
+          select: {
+            id: true,
+            accountId: true,
+            instrumentSymbol: true,
+            direction: true,
+            status: true,
+            isDraft: true,
+            setupGrade: true,
+            setupJson: true,
+            netPnlCents: true,
+            actualR: true,
+            plannedRR: true,
+            entryTime: true,
+            exitTime: true,
+            behaviorFlagsJson: true,
+            tagsJson: true,
+            session: true,
+            sourceType: true,
+            strategy: { select: { id: true, name: true } },
+            strategyVersion: { select: { id: true, versionLabel: true, strategyId: true } },
+            account: { select: { id: true, name: true } },
+          },
+        })
+      : db.trade.findMany({
+          where,
+          orderBy,
+          skip: q.cursor ? undefined : skip,
+          take: q.cursor ? limit + 1 : limit,
+          ...(q.cursor ? { skip: 1, cursor: { id: q.cursor } } : {}),
+          include: {
+            executions: { orderBy: { seq: "asc" } },
+            strategy: { select: { id: true, name: true } },
+            strategyVersion: { select: { id: true, versionLabel: true, strategyId: true } },
+            account: { select: { id: true, name: true } },
+          },
+        }),
   ]);
 
   const totalPages = Math.max(1, Math.ceil(total / limit));

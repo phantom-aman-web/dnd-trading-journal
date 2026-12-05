@@ -211,3 +211,102 @@ export function notifyOptimisticFailure(
     duration: 4500,
   });
 }
+
+/**
+ * Safety classifications governing how aggressively a mutation updates the UI:
+ * - "A": Low-risk reversible UI/preferences (optimistic by default)
+ * - "B": Create / update / archive metadata (safe provisional representation, never faking server IDs)
+ * - "C": Financial or compliance-sensitive (immediate pending feedback only; server confirms results)
+ * - "D": Destructive or security-sensitive (requires confirmation before processing)
+ */
+export type ActionSafetyClass = "A" | "B" | "C" | "D";
+
+/** Standardized button & operation feedback lifecycle state. */
+export type ActionFeedbackState = "idle" | "pending" | "success" | "error";
+
+export interface QuerySnapshotEntry {
+  queryKey: readonly unknown[];
+  data: unknown;
+}
+
+/**
+ * Capture current cache snapshots across one or more TanStack Query keys before
+ * applying optimistic writes so failure recovery can restore them cleanly.
+ */
+export function snapshotQueryKeys(
+  queryClient: QueryClient,
+  queryKeys: readonly (readonly unknown[])[],
+): QuerySnapshotEntry[] {
+  const seen = new Set<string>();
+  const snapshots: QuerySnapshotEntry[] = [];
+  for (const key of queryKeys) {
+    const matches = queryClient.getQueriesData({ queryKey: [...key] });
+    for (const [exactKey, data] of matches) {
+      const sig = JSON.stringify(exactKey);
+      if (seen.has(sig)) continue;
+      seen.add(sig);
+      snapshots.push({ queryKey: exactKey, data });
+    }
+  }
+  return snapshots;
+}
+
+/**
+ * Restore captured query snapshots cleanly after a failed optimistic mutation.
+ */
+export function restoreQuerySnapshots(
+  queryClient: QueryClient,
+  snapshots: readonly QuerySnapshotEntry[],
+): void {
+  for (const snap of snapshots) {
+    queryClient.setQueryData([...snap.queryKey], snap.data);
+  }
+}
+
+/**
+ * Guards duplicate rapid submissions AND preserves a deterministic client
+ * idempotency key across failed retries for the exact same logical payload,
+ * rotating cleanly once the payload signature changes or submission succeeds.
+ */
+export class IdempotentSubmitCoordinator {
+  private inFlight = false;
+  private activeSignature: string | null = null;
+  private activeKey: string | null = null;
+
+  isInFlight(): boolean {
+    return this.inFlight;
+  }
+
+  /**
+   * Acquires an in-flight lock and returns the stable idempotency key for this payload.
+   * Returns `null` if another submission is already running.
+   */
+  begin(payloadSignature: string, prefix = "req"): string | null {
+    if (this.inFlight) return null;
+    this.inFlight = true;
+    if (!this.activeKey || this.activeSignature !== payloadSignature) {
+      this.activeSignature = payloadSignature;
+      this.activeKey = `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+    }
+    return this.activeKey;
+  }
+
+  /** Complete the current attempt. Keep the key on failure so retry reuses it safely. */
+  finish(succeeded: boolean): void {
+    this.inFlight = false;
+    if (succeeded) {
+      this.activeKey = null;
+      this.activeSignature = null;
+    }
+  }
+
+  peekKey(): string | null {
+    return this.activeKey;
+  }
+
+  reset(): void {
+    this.inFlight = false;
+    this.activeSignature = null;
+    this.activeKey = null;
+  }
+}

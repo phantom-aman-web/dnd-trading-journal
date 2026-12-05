@@ -6,7 +6,11 @@ import {
   optimisticUpdate,
   optimisticDelete,
   reconcileTempId,
+  IdempotentSubmitCoordinator,
+  snapshotQueryKeys,
+  restoreQuerySnapshots,
 } from "./optimistic";
+import { QueryClient } from "@tanstack/react-query";
 
 describe("Optimistic Mutations & Rollback Isolation", () => {
   describe("Concurrent Edits on Different Items in the Same Cache", () => {
@@ -224,6 +228,71 @@ describe("Optimistic Mutations & Rollback Isolation", () => {
       expect(afterRollback.items.length).toBe(1);
       expect(afterRollback.items[0].id).toBe("existing-1");
       expect(afterRollback.total).toBe(1);
+    });
+  });
+
+  describe("IdempotentSubmitCoordinator & Multi-Query Snapshots", () => {
+    it("prevents duplicate concurrent submissions and reuses key on failure retry", () => {
+      const coord = new IdempotentSubmitCoordinator();
+      expect(coord.isInFlight()).toBe(false);
+
+      const sigA = JSON.stringify({ symbol: "EURUSD", risk: 100 });
+      const key1 = coord.begin(sigA, "trade");
+      expect(key1).toBeTruthy();
+      expect(key1?.startsWith("trade_")).toBe(true);
+      expect(coord.isInFlight()).toBe(true);
+
+      // Duplicate rapid click while in-flight is rejected with null
+      expect(coord.begin(sigA, "trade")).toBeNull();
+
+      // Failed attempt unlocks in-flight guard BUT preserves same key for identical retry
+      coord.finish(false);
+      expect(coord.isInFlight()).toBe(false);
+      expect(coord.peekKey()).toBe(key1);
+
+      const retryKey = coord.begin(sigA, "trade");
+      expect(retryKey).toBe(key1);
+
+      // Payload change rotates the key automatically
+      coord.finish(false);
+      const sigB = JSON.stringify({ symbol: "EURUSD", risk: 200 });
+      const changedKey = coord.begin(sigB, "trade");
+      expect(changedKey).toBeTruthy();
+      expect(changedKey).not.toBe(key1);
+
+      // Success clears the active key so a subsequent identical create gets a fresh key
+      coord.finish(true);
+      expect(coord.peekKey()).toBeNull();
+      const postSuccessKey = coord.begin(sigB, "trade");
+      expect(postSuccessKey).toBeTruthy();
+      expect(postSuccessKey).not.toBe(changedKey);
+      coord.reset();
+    });
+
+    it("captures and restores multi-key TanStack Query snapshots cleanly without duplicates", () => {
+      const qc = new QueryClient();
+      qc.setQueryData(["accounts", "u1"], { items: [{ id: "acc-1", name: "Original" }] });
+      qc.setQueryData(["dashboard", "u1", "thisMonth"], { kpis: { totalTrades: 5 } });
+
+      const snaps = snapshotQueryKeys(qc, [
+        ["accounts"],
+        ["accounts", "u1"], // overlapping prefix should be deduped
+        ["dashboard"],
+      ]);
+      expect(snaps.length).toBe(2);
+
+      // Apply optimistic mutations
+      qc.setQueryData(["accounts", "u1"], { items: [{ id: "acc-1", name: "Renamed Optimistic" }] });
+      qc.setQueryData(["dashboard", "u1", "thisMonth"], { kpis: { totalTrades: 6 } });
+
+      // Roll back
+      restoreQuerySnapshots(qc, snaps);
+      expect(qc.getQueryData(["accounts", "u1"])).toEqual({
+        items: [{ id: "acc-1", name: "Original" }],
+      });
+      expect(qc.getQueryData(["dashboard", "u1", "thisMonth"])).toEqual({
+        kpis: { totalTrades: 5 },
+      });
     });
   });
 });

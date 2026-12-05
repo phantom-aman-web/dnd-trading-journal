@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useRef } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNav, type ViewKey } from "@/lib/nav-store";
 import {
   buildScrollRouteKey,
@@ -9,6 +10,8 @@ import {
   writeScopedScrollPosition,
 } from "@/lib/view-state";
 import { useAuth } from "@/lib/auth-store";
+import { scheduleTier2BackgroundPrefetch } from "@/lib/prefetch-manager";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Sidebar } from "@/components/sidebar";
 import { MobileNav } from "@/components/mobile-nav";
 import { MobileDrawer } from "@/components/mobile-drawer";
@@ -16,28 +19,91 @@ import { TopBar } from "@/components/top-bar";
 import { GlobalBreadcrumbs } from "@/components/navigation/global-breadcrumbs";
 import { CommandPalette } from "@/components/command-palette";
 import { DashboardView } from "@/components/views/dashboard-view";
-import { TradesLogView } from "@/components/views/trades-log-view";
-import { TradeDetailView } from "@/components/views/trade-detail-view";
-import { TradeFormView } from "@/components/views/trade-form-view";
-import { CalendarView } from "@/components/views/calendar-view";
-import { AnalyticsView } from "@/components/views/analytics-view";
-import { PlaybooksView } from "@/components/views/playbooks-view";
-import { AccountsView } from "@/components/views/accounts-view";
-import { PropChallengesView } from "@/components/views/prop-challenges-view";
-import { RiskCalculatorView } from "@/components/views/risk-calculator-view";
-import { TradingTodoView } from "@/components/views/trading-todo-view";
-import { SettingsView } from "@/components/views/settings-view";
-import { BackupView } from "@/components/views/backup-view";
-import { NoTradesView } from "@/components/views/no-trades-view";
-import { ArchivedView } from "@/components/views/archived-view";
 import { NoTradeDialog } from "@/components/no-trades/no-trade-dialog";
-import { MultiPanelWorkspace } from "@/components/workspace/multi-panel-workspace";
 import { Mt5LiveSyncWatcher } from "@/components/mt5/mt5-workspace-panel";
 import { useWorkspaceStore } from "@/lib/workspace-store";
 import dynamic from "next/dynamic";
 import { KeyboardShortcutsDialog } from "@/components/keyboard-shortcuts-dialog";
 import { useGlobalKeyboardShortcuts } from "@/lib/use-keyboard-shortcuts";
 import { cn } from "@/lib/utils";
+
+function ViewLoadingFallback() {
+  return (
+    <div className="p-4 md:p-6 max-w-6xl space-y-4">
+      <div className="flex items-center justify-between gap-4">
+        <Skeleton className="h-8 w-44 rounded-lg" />
+        <Skeleton className="h-9 w-36 rounded-lg" />
+      </div>
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <Skeleton className="h-24 rounded-xl" />
+        <Skeleton className="h-24 rounded-xl" />
+        <Skeleton className="h-24 rounded-xl" />
+      </div>
+      <Skeleton className="h-72 w-full rounded-xl" />
+    </div>
+  );
+}
+
+const TradesLogView = dynamic(
+  () => import("@/components/views/trades-log-view").then((m) => m.TradesLogView),
+  { loading: ViewLoadingFallback },
+);
+const TradeDetailView = dynamic(
+  () => import("@/components/views/trade-detail-view").then((m) => m.TradeDetailView),
+  { loading: ViewLoadingFallback },
+);
+const TradeFormView = dynamic(
+  () => import("@/components/views/trade-form-view").then((m) => m.TradeFormView),
+  { loading: ViewLoadingFallback },
+);
+const CalendarView = dynamic(
+  () => import("@/components/views/calendar-view").then((m) => m.CalendarView),
+  { loading: ViewLoadingFallback },
+);
+const AnalyticsView = dynamic(
+  () => import("@/components/views/analytics-view").then((m) => m.AnalyticsView),
+  { loading: ViewLoadingFallback },
+);
+const PlaybooksView = dynamic(
+  () => import("@/components/views/playbooks-view").then((m) => m.PlaybooksView),
+  { loading: ViewLoadingFallback },
+);
+const AccountsView = dynamic(
+  () => import("@/components/views/accounts-view").then((m) => m.AccountsView),
+  { loading: ViewLoadingFallback },
+);
+const PropChallengesView = dynamic(
+  () => import("@/components/views/prop-challenges-view").then((m) => m.PropChallengesView),
+  { loading: ViewLoadingFallback },
+);
+const RiskCalculatorView = dynamic(
+  () => import("@/components/views/risk-calculator-view").then((m) => m.RiskCalculatorView),
+  { loading: ViewLoadingFallback },
+);
+const TradingTodoView = dynamic(
+  () => import("@/components/views/trading-todo-view").then((m) => m.TradingTodoView),
+  { loading: ViewLoadingFallback },
+);
+const SettingsView = dynamic(
+  () => import("@/components/views/settings-view").then((m) => m.SettingsView),
+  { loading: ViewLoadingFallback },
+);
+const BackupView = dynamic(
+  () => import("@/components/views/backup-view").then((m) => m.BackupView),
+  { loading: ViewLoadingFallback },
+);
+const NoTradesView = dynamic(
+  () => import("@/components/views/no-trades-view").then((m) => m.NoTradesView),
+  { loading: ViewLoadingFallback },
+);
+const ArchivedView = dynamic(
+  () => import("@/components/views/archived-view").then((m) => m.ArchivedView),
+  { loading: ViewLoadingFallback },
+);
+const MultiPanelWorkspace = dynamic(
+  () => import("@/components/workspace/multi-panel-workspace").then((m) => m.MultiPanelWorkspace),
+  { loading: ViewLoadingFallback },
+);
 
 const FloatingWidgetsLayer = dynamic(
   () => import("@/components/floating/floating-widgets-layer").then((m) => m.FloatingWidgetsLayer),
@@ -47,6 +113,7 @@ const FloatingWidgetsLayer = dynamic(
 export function AppShell() {
   const { view, params, selectedAccountId, noTradeFormOpen, setNoTradeFormOpen } = useNav();
   const { user } = useAuth();
+  const qc = useQueryClient();
   const userScope = getViewUserScope(user?.id ?? null);
   const scrollKey = buildScrollRouteKey(view, params, selectedAccountId);
   const { shortcutsOpen, setShortcutsOpen } = useGlobalKeyboardShortcuts();
@@ -56,6 +123,12 @@ export function AppShell() {
   const restoreRef = useRef<string | null>(null);
   const restoredKeyRef = useRef<string | null>(null);
   const userScrolledRef = useRef(false);
+
+  const { data: mt5ConnCount } = useQuery<number>({
+    queryKey: ["mt5-connections-count", user?.id],
+    queryFn: async () => 0,
+    enabled: false,
+  });
 
   // Keep-Alive view cache
   const [visitedViews, setVisitedViews] = useState<Set<ViewKey>>(() => new Set([view]));
@@ -67,6 +140,15 @@ export function AppShell() {
       });
     }
   }, [user?.id]);
+
+  // Tier 2 high-value background preloading gently after initial Dashboard paint
+  useEffect(() => {
+    if (!user?.id || view !== "dashboard") return;
+    return scheduleTier2BackgroundPrefetch(qc, {
+      userId: user.id,
+      accountId: selectedAccountId || undefined,
+    });
+  }, [user?.id, view, selectedAccountId, qc]);
 
   useEffect(() => {
     setVisitedViews((prev) => {
@@ -216,69 +298,77 @@ export function AppShell() {
           ) : (
             <>
               {visitedViews.has("dashboard") && (
-                <div className={cn(view !== "dashboard" && "hidden")}>
+                <div className={cn(view !== "dashboard" ? "hidden" : "alphapips-view-enter")}>
                   <DashboardView />
                 </div>
               )}
               {visitedViews.has("tradesLog") && (
-                <div className={cn(view !== "tradesLog" && "hidden")}>
+                <div className={cn(view !== "tradesLog" ? "hidden" : "alphapips-view-enter")}>
                   <TradesLogView />
                 </div>
               )}
-              {view === "tradeDetail" && <TradeDetailView />}
-              {view === "tradeNew" && <TradeFormView />}
+              {view === "tradeDetail" && (
+                <div className="alphapips-view-enter">
+                  <TradeDetailView />
+                </div>
+              )}
+              {view === "tradeNew" && (
+                <div className="alphapips-view-enter">
+                  <TradeFormView />
+                </div>
+              )}
               {visitedViews.has("calendar") && (
-                <div className={cn(view !== "calendar" && "hidden")}>
+                <div className={cn(view !== "calendar" ? "hidden" : "alphapips-view-enter")}>
                   <CalendarView />
                 </div>
               )}
               {visitedViews.has("analytics") && (
-                <div className={cn(view !== "analytics" && "hidden")}>
+                <div className={cn(view !== "analytics" ? "hidden" : "alphapips-view-enter")}>
                   <AnalyticsView />
                 </div>
               )}
               {visitedViews.has("setups") && (
-                <div className={cn(view !== "setups" && "hidden")}>
+                <div className={cn(view !== "setups" ? "hidden" : "alphapips-view-enter")}>
                   <PlaybooksView />
                 </div>
               )}
               {visitedViews.has("accounts") && (
-                <div className={cn(view !== "accounts" && "hidden")}>
+                <div className={cn(view !== "accounts" ? "hidden" : "alphapips-view-enter")}>
                   <AccountsView />
                 </div>
               )}
               {visitedViews.has("noTrades" as ViewKey) && (
-                <div className={cn(view !== ("noTrades" as ViewKey) && "hidden")}>
+                <div className={cn(view !== ("noTrades" as ViewKey) ? "hidden" : "alphapips-view-enter")}>
                   <NoTradesView />
                 </div>
               )}
               {visitedViews.has("archived" as ViewKey) && (
-                <div className={cn(view !== ("archived" as ViewKey) && "hidden")}>
+                <div className={cn(view !== ("archived" as ViewKey) ? "hidden" : "alphapips-view-enter")}>
                   <ArchivedView />
                 </div>
               )}
               {visitedViews.has("propChallenges") && (
-                <div className={cn(view !== "propChallenges" && "hidden")}>
+                <div className={cn(view !== "propChallenges" ? "hidden" : "alphapips-view-enter")}>
                   <PropChallengesView />
                 </div>
               )}
               {visitedViews.has("riskCalculator") && (
-                <div className={cn(view !== "riskCalculator" && "hidden")}>
+                <div className={cn(view !== "riskCalculator" ? "hidden" : "alphapips-view-enter")}>
                   <RiskCalculatorView />
                 </div>
               )}
               {visitedViews.has("tradingTodo") && (
-                <div className={cn(view !== "tradingTodo" && "hidden")}>
+                <div className={cn(view !== "tradingTodo" ? "hidden" : "alphapips-view-enter")}>
                   <TradingTodoView />
                 </div>
               )}
               {visitedViews.has("settings") && (
-                <div className={cn(view !== "settings" && "hidden")}>
+                <div className={cn(view !== "settings" ? "hidden" : "alphapips-view-enter")}>
                   <SettingsView />
                 </div>
               )}
               {visitedViews.has("backup") && (
-                <div className={cn(view !== "backup" && "hidden")}>
+                <div className={cn(view !== "backup" ? "hidden" : "alphapips-view-enter")}>
                   <BackupView />
                 </div>
               )}
@@ -288,7 +378,9 @@ export function AppShell() {
         <MobileNav />
       </div>
 
-      {user?.id && <Mt5LiveSyncWatcher />}
+      {user?.id && (
+        <Mt5LiveSyncWatcher enabled={(mt5ConnCount ?? 0) > 0 || (view === "settings" && params?.tab === "mt5") || view === "accounts"} />
+      )}
       <FloatingWidgetsLayer />
       <NoTradeDialog open={noTradeFormOpen} onOpenChange={setNoTradeFormOpen} />
       <CommandPalette onOpenShortcuts={() => setShortcutsOpen(true)} />

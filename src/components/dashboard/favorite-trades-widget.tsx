@@ -15,14 +15,24 @@ export function FavoriteTradesWidget() {
   const { navigate } = useNav();
   const { favorites, isFavorite, toggleFavorite, favoriteCount } = useFavorites();
 
+  const favoriteIds = Object.keys(favorites).filter((id) => favorites[id]).sort();
+  const favoriteIdsKey = favoriteIds.join(",");
+
   const { data, isLoading } = useQuery({
-    queryKey: ["dashboard-favorite-trades"],
+    queryKey: ["dashboard-favorite-trades", favoriteIdsKey],
+    enabled: favoriteCount > 0,
     queryFn: async () => {
-      const res = await fetch("/api/trades?limit=100", { cache: "no-store" });
+      const params = new URLSearchParams({
+        ids: favoriteIds.slice(0, 50).join(","),
+        limit: "50",
+        view: "summary",
+      });
+      const res = await fetch(`/api/trades?${params.toString()}`, { cache: "no-store" });
       if (!res.ok) return [];
       const json = await res.json();
       return json.items ?? [];
     },
+    staleTime: 60_000,
   });
 
   const allTrades: any[] = data ?? [];

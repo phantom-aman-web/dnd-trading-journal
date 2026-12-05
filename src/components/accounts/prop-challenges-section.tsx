@@ -59,6 +59,7 @@ import { formatSignedCents, formatProfitFactor } from "@/lib/money";
 import { useNav } from "@/lib/nav-store";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
+import { QUERY_POLICIES } from "@/lib/query-policies";
 import { isRealizedChallengeTrade, type PropChallengeMetrics } from "@/lib/prop-firm-engine";
 import type { PropAccountModel, PropAggregateStatistics } from "@/lib/prop-lifecycle-engine";
 import { getZonedDateTimeParts } from "@/lib/trading-session";
@@ -165,9 +166,8 @@ export function PropChallengesSection({ accounts: rawAccounts, hideHeader = fals
       }
       return res.json();
     },
-    staleTime: 0,
-    refetchOnMount: "always",
-    refetchOnWindowFocus: true,
+    staleTime: QUERY_POLICIES.PROP_CHALLENGES.staleTime,
+    refetchOnWindowFocus: false,
   });
 
   const challenges = data?.items ?? [];

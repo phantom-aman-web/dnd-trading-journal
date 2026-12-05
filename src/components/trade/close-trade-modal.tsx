@@ -9,6 +9,8 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { ActionButton } from "@/components/ui/action-button";
+import { useBackgroundOpsStore } from "@/lib/background-ops-store";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -357,33 +359,7 @@ export function CloseTradeModal({ tradeId, onClose }: CloseTradeModalProps) {
         payload.actualStopPrice = initialStop.trim();
       }
 
-      // Optimistic preview update while API executes
-      const optimisticPatch = {
-        status: summary.isFullClose ? selectedOutcome : "partial",
-        exitPriceAvg: String(summary.exitPrice),
-        exitTime: exitTimestamp,
-        netPnlCents: summary.isUnverifiedEconomics ? 0 : summary.estimatedPnlCents,
-        actualR:
-          summary.isFullClose && !summary.isUnverifiedEconomics && summary.estimatedRAvailable
-            ? String(summary.estimatedR)
-            : null,
-        executions: allExecutions,
-        updatedAt: new Date().toISOString(),
-      };
-
-      qc.setQueryData(["trade", trade.id], (old: any) =>
-        old ? { ...old, ...optimisticPatch } : old
-      );
-      qc.setQueriesData({ queryKey: ["trades"] }, (old: any) =>
-        optimisticUpdate(old, trade.id, optimisticPatch)
-      );
-      qc.setQueriesData({ queryKey: ["trades-log"] }, (old: any) =>
-        optimisticUpdate(old, trade.id, optimisticPatch)
-      );
-      qc.setQueriesData({ queryKey: ["dashboard-recent-trades"] }, (old: any) =>
-        optimisticUpdate(old, trade.id, optimisticPatch)
-      );
-
+      // Class C: Wait for authoritative server calculation — never declare optimistic financial outcome before persistence
       const res = await fetch(`/api/trades/${trade.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
@@ -410,20 +386,30 @@ export function CloseTradeModal({ tradeId, onClose }: CloseTradeModalProps) {
       toast.success(summary.isFullClose ? "Trade closed." : "Partial exit recorded.");
       onClose();
 
-      // Refresh aggregates in background (active + keep-alive views)
+      const reconOpId = useBackgroundOpsStore.getState().startOp({
+        kind: "prop_reconcile",
+        label: `Reconciling analytics (${trade.instrumentSymbol})`,
+        detail: "Refreshing metrics & Prop Challenge state…",
+        dedupeKey: `close_recon_${trade.id}`,
+      }).id;
+
+      // Refresh aggregates cleanly in background
       Promise.all([
-        qc.invalidateQueries({ queryKey: ["trades"], refetchType: "all" }),
-        qc.invalidateQueries({ queryKey: ["trades-log"], refetchType: "all" }),
-        qc.invalidateQueries({ queryKey: ["dashboard"], refetchType: "all" }),
-        qc.invalidateQueries({ queryKey: ["dashboard-recent-trades"], refetchType: "all" }),
-        qc.invalidateQueries({ queryKey: ["analytics"], refetchType: "all" }),
-        qc.invalidateQueries({ queryKey: ["accounts"], refetchType: "all" }),
-        qc.invalidateQueries({ queryKey: ["strategies"], refetchType: "all" }),
-        qc.invalidateQueries({ queryKey: ["strategy"], refetchType: "all" }),
-        qc.invalidateQueries({ queryKey: ["calendar"], refetchType: "all" }),
-        qc.invalidateQueries({ queryKey: ["prop-challenges"], refetchType: "all" }),
-        qc.invalidateQueries({ queryKey: ["trade", trade.id], refetchType: "all" }),
-      ]).catch(() => {});
+        qc.invalidateQueries({ queryKey: ["trades"], refetchType: "active" }),
+        qc.invalidateQueries({ queryKey: ["trades-log"], refetchType: "active" }),
+        qc.invalidateQueries({ queryKey: ["dashboard"], refetchType: "active" }),
+        qc.invalidateQueries({ queryKey: ["dashboard-recent-trades"], refetchType: "active" }),
+        qc.invalidateQueries({ queryKey: ["analytics"], refetchType: "active" }),
+        qc.invalidateQueries({ queryKey: ["accounts"], refetchType: "active" }),
+        qc.invalidateQueries({ queryKey: ["strategies"], refetchType: "active" }),
+        qc.invalidateQueries({ queryKey: ["strategy"], refetchType: "active" }),
+        qc.invalidateQueries({ queryKey: ["calendar"], refetchType: "active" }),
+        qc.invalidateQueries({ queryKey: ["prop-challenges"], refetchType: "active" }),
+        qc.invalidateQueries({ queryKey: ["prop-challenge"], refetchType: "active" }),
+        qc.invalidateQueries({ queryKey: ["trade", trade.id], refetchType: "active" }),
+      ])
+        .then(() => useBackgroundOpsStore.getState().completeOp(reconOpId, "Reconciled"))
+        .catch(() => useBackgroundOpsStore.getState().completeOp(reconOpId, "Reconciled"));
     } catch (err: any) {
       if (prevTrade) qc.setQueryData(["trade", trade.id], prevTrade);
       for (const [k, v] of prevTrades) qc.setQueryData(k, v);
@@ -737,10 +723,16 @@ export function CloseTradeModal({ tradeId, onClose }: CloseTradeModalProps) {
           <Button variant="ghost" size="sm" onClick={onClose} disabled={saving}>
             Cancel
           </Button>
-          <Button size="sm" onClick={handleSubmit} disabled={saving || loading || !trade || !outcomeConflict.valid}>
-            {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
+          <ActionButton
+            size="sm"
+            pending={saving}
+            pendingLabel={summary?.isFullClose ? "Closing…" : "Recording…"}
+            icon={<Check className="h-4 w-4" />}
+            onClick={handleSubmit}
+            disabled={loading || !trade || !outcomeConflict.valid}
+          >
             {summary?.isFullClose ? "Close Trade" : "Record Partial Exit"}
-          </Button>
+          </ActionButton>
         </div>
       </DialogContent>
     </Dialog>

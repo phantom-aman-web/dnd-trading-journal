@@ -8,6 +8,7 @@ Central navigation index for the AlphaPips technical knowledge base. Reviewed: *
 | Title | Purpose | Audience | Location |
 |---|---|---|---|
 | **Master Project Reference** | Complete architectural, product, financial, integration, and security overview | All engineers & AI agents | [ALPHAPIPS_MASTER_PROJECT_REFERENCE.md](../ALPHAPIPS_MASTER_PROJECT_REFERENCE.md) |
+| **Canonical UX & Interaction Standards** | Mandatory UI responsiveness, Class A–D optimistic rules, background ops, splash, prefetch & cache policies | All engineers & AI agents | [ALPHAPIPS_UX_AND_INTERACTION_STANDARDS.md](./architecture/ALPHAPIPS_UX_AND_INTERACTION_STANDARDS.md) |
 | **Repository README** | Concise quick-start & stack summary | New contributors | [README.md](../README.md) |
 
 ## Architecture & Database
@@ -46,3 +47,4 @@ Central navigation index for the AlphaPips technical knowledge base. Reviewed: *
 | **File Storage & Media** | Supabase `media` bucket, magic-byte validation, signed URLs, cleanup retries | Backend & storage engineers | [FILE_STORAGE_AND_MEDIA_REFERENCE.md](./engineering/FILE_STORAGE_AND_MEDIA_REFERENCE.md) |
 | **Project Maintenance & Development Guide** | Startup commands, env variable names (no values), safety rules | All developers | [PROJECT_MAINTENANCE_AND_DEVELOPMENT_GUIDE.md](./maintenance/PROJECT_MAINTENANCE_AND_DEVELOPMENT_GUIDE.md) |
 | **Documentation Cleanup & History** | Complete inventory of deleted, retained, and newly created Markdown documents | Technical documentation auditors | [DOCUMENTATION_CLEANUP_AND_HISTORY.md](./maintenance/DOCUMENTATION_CLEANUP_AND_HISTORY.md) |
+| **Global UX, Performance & Loading Review** | Baseline vs After metrics, Chrome E2E verification results, and defect resolutions | Engineers & QA auditors | [ALPHAPIPS_GLOBAL_UX_PERFORMANCE_AND_LOADING_REVIEW.md](./quality/ALPHAPIPS_GLOBAL_UX_PERFORMANCE_AND_LOADING_REVIEW.md) |

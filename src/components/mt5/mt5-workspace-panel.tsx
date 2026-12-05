@@ -538,14 +538,16 @@ export function Mt5WorkspacePanel({
  * calendar, floating widget, and Prop Challenge queries whenever broker
  * timestamps, balances, open positions, orders, or backfills advance.
  */
-export function Mt5LiveSyncWatcher() {
+export function Mt5LiveSyncWatcher({ enabled = true }: { enabled?: boolean }) {
   const qc = useQueryClient();
   const prevSigRef = useRef<string | null>(null);
 
   const { data } = useQuery({
     queryKey: ["mt5-overview"],
     queryFn: fetchMt5Overview,
+    enabled,
     refetchInterval: (q) => {
+      if (!enabled) return false;
       const d = q.state.data as any;
       const hasAny =
         (Array.isArray(d?.devices) && d.devices.length > 0) ||
@@ -553,8 +555,8 @@ export function Mt5LiveSyncWatcher() {
       return hasAny ? 5000 : false;
     },
     refetchIntervalInBackground: false,
-    refetchOnWindowFocus: true,
-    staleTime: 0,
+    refetchOnWindowFocus: false,
+    staleTime: 4_000,
   });
 
   useEffect(() => {
@@ -591,6 +593,7 @@ export function Mt5LiveSyncWatcher() {
     if (prevSigRef.current !== sig) {
       prevSigRef.current = sig;
       const keys = [
+        ["background-operations"],
         ["accounts"],
         ["trading-accounts"],
         ["trades"],
@@ -613,7 +616,7 @@ export function Mt5LiveSyncWatcher() {
         ["drawdown-monitor-fallback"],
       ];
       for (const queryKey of keys) {
-        qc.invalidateQueries({ queryKey, refetchType: "all" });
+        qc.invalidateQueries({ queryKey, refetchType: "active" });
       }
     }
   }, [data, qc]);

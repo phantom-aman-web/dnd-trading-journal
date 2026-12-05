@@ -8,6 +8,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { ActionButton } from "@/components/ui/action-button";
+import { optimisticUpdate } from "@/lib/optimistic";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
@@ -171,29 +173,35 @@ export function ExecuteTradeModal({ tradeId, onClose }: ExecuteTradeModalProps) 
         }),
       });
 
-      if (!res.ok) {
-        const data = await res.json().catch(() => null);
-        toast.error(data?.error ?? "Failed to execute trade.");
+      const updated = await res.json().catch(() => null);
+      if (!res.ok || !updated) {
+        toast.error(updated?.error ?? "Failed to execute trade.");
         setSaving(false);
         return;
       }
 
+      // Immediately reconcile caches with authoritative server record and close dialog cleanly
+      qc.setQueryData(["trade", trade.id], updated);
+      qc.setQueriesData({ queryKey: ["trades"] }, (old: any) => optimisticUpdate(old, trade.id, updated));
+      qc.setQueriesData({ queryKey: ["trades-log"] }, (old: any) => optimisticUpdate(old, trade.id, updated));
+      qc.setQueriesData({ queryKey: ["dashboard-recent-trades"] }, (old: any) => optimisticUpdate(old, trade.id, updated));
+
       toast.success("Trade executed — now open.");
-
-      // Synchronize all relevant caches synchronously
-      await Promise.all([
-        qc.invalidateQueries({ queryKey: ["trades"], refetchType: "all" }),
-        qc.invalidateQueries({ queryKey: ["trades-log"], refetchType: "all" }),
-        qc.invalidateQueries({ queryKey: ["dashboard"], refetchType: "all" }),
-        qc.invalidateQueries({ queryKey: ["dashboard-recent-trades"], refetchType: "all" }),
-        qc.invalidateQueries({ queryKey: ["accounts"], refetchType: "all" }),
-        qc.invalidateQueries({ queryKey: ["analytics"], refetchType: "all" }),
-        qc.invalidateQueries({ queryKey: ["calendar"], refetchType: "all" }),
-        qc.invalidateQueries({ queryKey: ["prop-challenges"], refetchType: "all" }),
-        qc.invalidateQueries({ queryKey: ["trade", trade.id], refetchType: "all" }),
-      ]);
-
+      setSaving(false);
       onClose();
+
+      // Synchronize dependent aggregates cleanly in background
+      void Promise.all([
+        qc.invalidateQueries({ queryKey: ["trades"], refetchType: "active" }),
+        qc.invalidateQueries({ queryKey: ["trades-log"], refetchType: "active" }),
+        qc.invalidateQueries({ queryKey: ["dashboard"], refetchType: "active" }),
+        qc.invalidateQueries({ queryKey: ["dashboard-recent-trades"], refetchType: "active" }),
+        qc.invalidateQueries({ queryKey: ["accounts"], refetchType: "active" }),
+        qc.invalidateQueries({ queryKey: ["analytics"], refetchType: "active" }),
+        qc.invalidateQueries({ queryKey: ["calendar"], refetchType: "active" }),
+        qc.invalidateQueries({ queryKey: ["prop-challenges"], refetchType: "active" }),
+        qc.invalidateQueries({ queryKey: ["trade", trade.id], refetchType: "active" }),
+      ]).catch(() => {});
     } catch {
       toast.error("Network error while executing trade.");
       setSaving(false);
@@ -413,10 +421,16 @@ export function ExecuteTradeModal({ tradeId, onClose }: ExecuteTradeModalProps) 
           <Button variant="ghost" size="sm" onClick={onClose} disabled={saving}>
             Cancel
           </Button>
-          <Button size="sm" onClick={handleExecute} disabled={saving || loading || !trade}>
-            {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
+          <ActionButton
+            size="sm"
+            pending={saving}
+            pendingLabel="Starting…"
+            icon={<Play className="h-4 w-4" />}
+            onClick={handleExecute}
+            disabled={loading || !trade}
+          >
             Start Trade
-          </Button>
+          </ActionButton>
         </div>
       </DialogContent>
     </Dialog>

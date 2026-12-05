@@ -2,7 +2,8 @@
  * DnD — High-Performance In-Memory Server Cache.
  *
  * Caches heavy database query results and financial aggregations across API routes.
- * Drastically cuts latency over remote database connections (e.g. Supabase across regions).
+ * Includes a micro-cached MT5 version token so parallel API endpoints don't repeat
+ * identical `aggregate` database queries within the same burst.
  */
 
 interface CacheEntry<T> {
@@ -11,8 +12,8 @@ interface CacheEntry<T> {
 }
 
 const memoryStore = new Map<string, CacheEntry<unknown>>();
+const mt5VerStore = new Map<string, { version: string; expiresAt: number }>();
 
-// Cleanup stale entries periodically (every 2 minutes)
 if (typeof setInterval !== "undefined") {
   const timer = setInterval(() => {
     const now = Date.now();
@@ -21,13 +22,15 @@ if (typeof setInterval !== "undefined") {
         memoryStore.delete(key);
       }
     }
+    for (const [userId, entry] of mt5VerStore.entries()) {
+      if (now > entry.expiresAt) {
+        mt5VerStore.delete(userId);
+      }
+    }
   }, 120_000);
   if (timer.unref) timer.unref();
 }
 
-/**
- * Get cached item if present and fresh.
- */
 export function getCached<T>(key: string): T | null {
   const entry = memoryStore.get(key) as CacheEntry<T> | undefined;
   if (!entry) return null;
@@ -38,9 +41,6 @@ export function getCached<T>(key: string): T | null {
   return entry.data;
 }
 
-/**
- * Store item in cache with TTL.
- */
 export function setCached<T>(key: string, data: T, ttlMs = 30_000): T {
   memoryStore.set(key, {
     data,
@@ -49,10 +49,6 @@ export function setCached<T>(key: string, data: T, ttlMs = 30_000): T {
   return data;
 }
 
-/**
- * Invalidate all cache keys matching a prefix or specific key.
- * Typically called on mutations (e.g. `invalidateUserCache(userId)`).
- */
 export function invalidateCache(prefix: string): void {
   const cleanPrefix = prefix.endsWith("*") ? prefix.slice(0, -1) : prefix;
   for (const key of memoryStore.keys()) {
@@ -60,14 +56,28 @@ export function invalidateCache(prefix: string): void {
       memoryStore.delete(key);
     }
   }
+  const userScopedMatch = /^(?:accounts|dashboard|trades|analytics|prop-challenges|calendar|me|trade|bootstrap|mt5-ver):([^:]+)/.exec(cleanPrefix);
+  if (userScopedMatch?.[1]) {
+    mt5VerStore.delete(userScopedMatch[1]);
+  }
+}
+
+export function bumpUserMt5CacheVersion(userId: string): void {
+  mt5VerStore.delete(userId);
+  invalidateCache(`bootstrap:${userId}`);
 }
 
 /**
- * Returns the latest MT5 upload/update timestamp for a user so cached route
- * keys automatically bust across serverless/multi-process deployments when an
- * external MT5 connector ingests new batches on another instance.
+ * Returns the latest MT5 upload/update timestamp for a user, micro-cached for
+ * 2.5s in memory to collapse parallel route bursts into a single DB lookup.
  */
 export async function getUserMt5CacheVersion(dbClient: any, userId: string): Promise<string> {
+  const now = Date.now();
+  const cached = mt5VerStore.get(userId);
+  if (cached && now <= cached.expiresAt) {
+    return cached.version;
+  }
+
   try {
     const agg = await dbClient?.mt5TerminalConnection?.aggregate?.({
       where: { userId, identityStatus: { not: "revoked" } },
@@ -78,9 +88,10 @@ export async function getUserMt5CacheVersion(dbClient: any, userId: string): Pro
       : agg?._max?.updatedAt
         ? new Date(agg._max.updatedAt).getTime()
         : 0;
-    return Number.isFinite(ts) ? String(ts) : "0";
+    const version = Number.isFinite(ts) ? String(ts) : "0";
+    mt5VerStore.set(userId, { version, expiresAt: now + 2_500 });
+    return version;
   } catch {
     return "0";
   }
 }
-

@@ -40,13 +40,14 @@ import {
   Check,
 } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { QUERY_POLICIES } from "@/lib/query-policies";
 import { usePrivacyStore, maskAccountName } from "@/lib/privacy-store";
 import { useTheme, type DndTheme } from "@/components/theme-provider";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { MarketClock } from "@/components/market-clock";
 import { SyncStatusIndicator } from "@/components/offline/sync-status-indicator";
-import { CalendarImportActivityPill } from "@/components/calendar/calendar-import-activity-pill";
+import { BackgroundOperationsPill } from "@/components/navigation/background-operations-pill";
 import { useWorkspaceStore } from "@/lib/workspace-store";
 import { useFloatingWidgetsStore } from "@/lib/floating-widgets-store";
 
@@ -76,6 +77,7 @@ export function TopBar({ onOpenMobileNav, onOpenShortcuts }: TopBarProps) {
     queryKey: ["accounts", user?.id],
     queryFn: fetchAccounts,
     enabled: !!user?.id,
+    staleTime: QUERY_POLICIES.ACCOUNTS.staleTime,
   });
   const accounts: any[] = Array.isArray(accountsData)
     ? accountsData
@@ -99,7 +101,7 @@ export function TopBar({ onOpenMobileNav, onOpenShortcuts }: TopBarProps) {
   return (
     <header
       data-app-header="true"
-      className="sticky top-0 z-30 h-14 border-b border-border bg-card/95 backdrop-blur-md flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 pt-safe"
+      className="sticky top-0 z-30 h-14 border-b border-border bg-card/95 backdrop-blur-md flex items-center gap-1 sm:gap-2 px-2 sm:px-4 pt-safe min-w-0"
     >
       <button
         className="md:hidden p-1 text-muted-foreground"
@@ -110,7 +112,7 @@ export function TopBar({ onOpenMobileNav, onOpenShortcuts }: TopBarProps) {
       </button>
 
       <Select value={accountFilter} onValueChange={setAccountFilter}>
-        <SelectTrigger className="flex w-auto max-w-[110px] sm:max-w-none sm:min-w-[160px] h-9 text-xs sm:text-sm font-medium border-input bg-card shrink-0">
+        <SelectTrigger className="flex w-auto max-w-[92px] sm:max-w-none sm:min-w-[160px] h-8 sm:h-9 px-2 sm:px-3 text-xs sm:text-sm font-medium border-input bg-card shrink-0">
           <SelectValue placeholder="All Accounts" />
         </SelectTrigger>
         <SelectContent>
@@ -130,7 +132,7 @@ export function TopBar({ onOpenMobileNav, onOpenShortcuts }: TopBarProps) {
       {/* Mobile Search Button — always fully visible, properly aligned, never clipped */}
       <button
         onClick={() => setCommandOpen(true)}
-        className="sm:hidden flex items-center justify-center h-9 w-9 rounded-md border border-input bg-muted/50 text-muted-foreground hover:bg-muted hover:text-foreground shrink-0 transition-colors"
+        className="sm:hidden flex items-center justify-center h-8 w-8 rounded-md border border-input bg-muted/50 text-muted-foreground hover:bg-muted hover:text-foreground shrink-0 transition-colors"
         aria-label="Search"
         title="Open Command Palette (⌘K or /)"
       >
@@ -159,8 +161,8 @@ export function TopBar({ onOpenMobileNav, onOpenShortcuts }: TopBarProps) {
         {/* Local Offline & Synchronization Status */}
         <SyncStatusIndicator />
 
-        {/* Unobtrusive Active Economic Calendar JSON Import Progress */}
-        <CalendarImportActivityPill />
+        {/* Unified Global Background Operations Center */}
+        <BackgroundOperationsPill />
 
         {/* Multi-Panel Workspace Toggle */}
         <Button

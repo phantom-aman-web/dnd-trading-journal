@@ -243,25 +243,59 @@ export function usePersistedViewState<T>(
     options?.overrideValue !== undefined ? options.overrideValue : resolvedDefault(),
   );
   const hydratedKeyRef = useRef<string | null>(null);
+  const lastOverrideRef = useRef<{ key: string; sig: string } | null>(null);
+  const latestOverrideValueRef = useRef<T | undefined>(options?.overrideValue);
+  latestOverrideValueRef.current = options?.overrideValue;
   const fullStorageKey = `${scope}:${stateKey}`;
+
+  const hasOverride = options?.overrideValue !== undefined;
+  let overrideSig: string | undefined;
+  if (hasOverride) {
+    try {
+      overrideSig = JSON.stringify(options.overrideValue);
+    } catch {
+      overrideSig = String(options.overrideValue);
+    }
+  }
 
   useEffect(() => {
     if (!enabled) {
       hydratedKeyRef.current = fullStorageKey;
       return;
     }
-    if (options?.overrideValue !== undefined) {
-      setValue(options.overrideValue);
-      writeScopedSessionValue(stateKey, options.overrideValue, scope);
+    if (hasOverride && overrideSig !== undefined) {
+      const prevApplied = lastOverrideRef.current;
+      if (prevApplied && prevApplied.key === fullStorageKey && prevApplied.sig === overrideSig) {
+        return;
+      }
+      lastOverrideRef.current = { key: fullStorageKey, sig: overrideSig };
+      const nextVal = latestOverrideValueRef.current as T;
+      setValue((prev) => {
+        try {
+          if (Object.is(prev, nextVal) || JSON.stringify(prev) === overrideSig) return prev;
+        } catch {
+          if (Object.is(prev, nextVal)) return prev;
+        }
+        return nextVal;
+      });
+      writeScopedSessionValue(stateKey, nextVal, scope);
       hydratedKeyRef.current = fullStorageKey;
       return;
     }
+    lastOverrideRef.current = null;
     const stored = readScopedSessionValue<T>(stateKey, scope);
     if (stored !== null) {
-      setValue(stored);
+      setValue((prev) => {
+        try {
+          if (Object.is(prev, stored) || JSON.stringify(prev) === JSON.stringify(stored)) return prev;
+        } catch {
+          if (Object.is(prev, stored)) return prev;
+        }
+        return stored;
+      });
     }
     hydratedKeyRef.current = fullStorageKey;
-  }, [fullStorageKey, stateKey, scope, enabled, options?.overrideValue]);
+  }, [fullStorageKey, stateKey, scope, enabled, hasOverride, overrideSig]);
 
   const setPersisted = useCallback(
     (next: T | ((prev: T) => T)) => {

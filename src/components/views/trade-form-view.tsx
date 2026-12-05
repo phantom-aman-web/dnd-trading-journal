@@ -56,6 +56,8 @@ import {
   getTimeframeLabel,
 } from "@/lib/timeframes";
 import { Button } from "@/components/ui/button";
+import { ActionButton } from "@/components/ui/action-button";
+import { useBackgroundOpsStore } from "@/lib/background-ops-store";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -1554,6 +1556,17 @@ export function TradeFormView() {
         next.sessionMode = "manual";
         next.setup = { ...(next.setup || {}), session: value };
       }
+      if ((path === "lotSize" || path === "actualLotSize") && next.status === "closed") {
+        const nextEffQty = String(next.actualLotSize || next.lotSize || "").trim();
+        if (nextEffQty !== "") {
+          if (Array.isArray(next.actualExitFills) && next.actualExitFills.length === 1) {
+            next.actualExitFills = [{ ...next.actualExitFills[0], quantity: nextEffQty }];
+          }
+          if (Array.isArray(next.actualEntryFills) && next.actualEntryFills.length === 1) {
+            next.actualEntryFills = [{ ...next.actualEntryFills[0], quantity: nextEffQty }];
+          }
+        }
+      }
       if (path === "status") {
         if (value === "open" || value === "planned" || value === "partial" || value === "draft" || value === "cancelled") {
           next.outcome = "pending";
@@ -2676,17 +2689,12 @@ export function TradeFormView() {
             userId: meta?.user?.id || "local",
             status: asDraft
               ? "draft"
-              : form.status === "closed"
-                ? form.outcome
+              : form.status === "open"
+                ? "open"
                 : form.status,
-            netPnlCents:
-              !asDraft && (form.status === "closed" || isPartial) && quickMetrics?.previewStatus === "verified" && quickRealizedCents != null
-                ? quickRealizedCents
-                : 0,
-            actualR:
-              !asDraft && (form.status === "closed" || isPartial) && quickMetrics?.previewStatus === "verified"
-                ? (quickMetrics.metrics?.actualR ?? null)
-                : null,
+            // Never fabricate realized financial results before server confirmation
+            netPnlCents: 0,
+            actualR: null,
             account: selectedAccObj ? { id: selectedAccObj.id, name: selectedAccObj.name } : null,
             strategy: selectedStratObj ? { id: selectedStratObj.id, name: selectedStratObj.name } : null,
             setupJson: JSON.stringify({
@@ -2837,22 +2845,42 @@ export function TradeFormView() {
         toast.success(asDraft ? "Draft saved." : "Trade saved.");
       }
 
-      // Trigger non-blocking background invalidation across ALL observers (active + keep-alive views)
+      // Track challenge & dashboard reconciliation gently in Global Operations Center
+      let reconOpId: string | null = null;
+      if (!asDraft && payloadWithMedia.accountId && (form.status === "closed" || isPartial)) {
+        reconOpId = useBackgroundOpsStore.getState().startOp({
+          kind: "prop_reconcile",
+          label: `Updating metrics & challenge status (${form.instrumentSymbol})`,
+          detail: "Syncing Dashboard, Analytics & Prop rules…",
+          dedupeKey: `trade_recon_${persistedId}`,
+          targetView: "tradeDetail",
+          targetParams: { id: persistedId },
+        }).id;
+      }
+
+      // Trigger non-blocking background invalidation cleanly (active views immediately, inactive marked stale)
       Promise.all([
-        qc.invalidateQueries({ queryKey: ["trade", persistedId], refetchType: "all" }),
-        qc.invalidateQueries({ queryKey: ["trades-log"], refetchType: "all" }),
-        qc.invalidateQueries({ queryKey: ["trades"], refetchType: "all" }),
-        qc.invalidateQueries({ queryKey: ["dashboard"], refetchType: "all" }),
-        qc.invalidateQueries({ queryKey: ["dashboard-recent-trades"], refetchType: "all" }),
-        qc.invalidateQueries({ queryKey: ["analytics"], refetchType: "all" }),
-        qc.invalidateQueries({ queryKey: ["accounts"], refetchType: "all" }),
-        qc.invalidateQueries({ queryKey: ["strategies"], refetchType: "all" }),
-        qc.invalidateQueries({ queryKey: ["strategy"], refetchType: "all" }),
-        qc.invalidateQueries({ queryKey: ["calendar"], refetchType: "all" }),
-        qc.invalidateQueries({ queryKey: ["prop-challenges"], refetchType: "all" }),
-        qc.invalidateQueries({ queryKey: ["telegram-trade-post", persistedId], refetchType: "all" }),
-        qc.invalidateQueries({ queryKey: ["me"], refetchType: "all" }),
-      ]).catch(() => {});
+        qc.invalidateQueries({ queryKey: ["trade", persistedId], refetchType: "active" }),
+        qc.invalidateQueries({ queryKey: ["trades-log"], refetchType: "active" }),
+        qc.invalidateQueries({ queryKey: ["trades"], refetchType: "active" }),
+        qc.invalidateQueries({ queryKey: ["dashboard"], refetchType: "active" }),
+        qc.invalidateQueries({ queryKey: ["dashboard-recent-trades"], refetchType: "active" }),
+        qc.invalidateQueries({ queryKey: ["analytics"], refetchType: "active" }),
+        qc.invalidateQueries({ queryKey: ["accounts"], refetchType: "active" }),
+        qc.invalidateQueries({ queryKey: ["strategies"], refetchType: "active" }),
+        qc.invalidateQueries({ queryKey: ["strategy"], refetchType: "active" }),
+        qc.invalidateQueries({ queryKey: ["calendar"], refetchType: "active" }),
+        qc.invalidateQueries({ queryKey: ["prop-challenges"], refetchType: "active" }),
+        qc.invalidateQueries({ queryKey: ["prop-challenge"], refetchType: "active" }),
+        qc.invalidateQueries({ queryKey: ["telegram-trade-post", persistedId], refetchType: "active" }),
+        qc.invalidateQueries({ queryKey: ["me"] }),
+      ])
+        .then(() => {
+          if (reconOpId) useBackgroundOpsStore.getState().completeOp(reconOpId, "Updated");
+        })
+        .catch(() => {
+          if (reconOpId) useBackgroundOpsStore.getState().completeOp(reconOpId, "Updated");
+        });
 
       const dest = navigateTarget ?? (editingId ? "tradeDetail" : "tradesLog");
       if (dest === "tradeDetail") {
@@ -6642,16 +6670,17 @@ export function TradeFormView() {
             <AlertTriangle className="h-4 w-4 shrink-0" />
             <span className="break-words">{saveErrorMsg}</span>
           </div>
-          <Button
+          <ActionButton
             type="button"
             size="sm"
             variant="outline"
-            disabled={saving}
+            pending={saving}
+            pendingLabel="Retrying…"
             onClick={() => submit(false)}
             className="shrink-0 h-7 text-xs border-rose-500/30"
           >
             Retry Save
-          </Button>
+          </ActionButton>
         </div>
       )}
 
@@ -6681,27 +6710,30 @@ export function TradeFormView() {
           </Button>
         ) : (
           <div className="flex items-center gap-2">
-            <Button
+            <ActionButton
               type="button"
               variant="outline"
               size="sm"
+              pending={saving}
+              pendingLabel="Saving…"
+              icon={<Save className="h-3.5 w-3.5 mr-1" />}
               onClick={() => submit(true)}
-              disabled={saving}
               className="text-xs sm:text-sm h-9 px-2.5 sm:px-3"
             >
-              {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin mr-1" /> : <Save className="h-3.5 w-3.5 mr-1" />}
-              <span className="hidden sm:inline">Save</span> Draft
-            </Button>
-            <Button
+              <span><span className="hidden sm:inline">Save </span>Draft</span>
+            </ActionButton>
+            <ActionButton
               type="button"
               size="sm"
+              pending={saving}
+              pendingLabel="Saving…"
+              icon={<Sparkles className="h-3.5 w-3.5 mr-1" />}
               onClick={() => submit(false)}
-              disabled={saving || !canSubmitForm || (hasInvalidStopDistance && !isQualitativeMode && !isManualPnlMode)}
+              disabled={!canSubmitForm || (hasInvalidStopDistance && !isQualitativeMode && !isManualPnlMode)}
               className="bg-primary text-primary-foreground font-semibold text-xs sm:text-sm h-9 px-3"
             >
-              {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin mr-1" /> : <Sparkles className="h-3.5 w-3.5 mr-1" />}
-              <span>{saving ? "Saving..." : "Save Trade"}</span>
-            </Button>
+              <span>Save Trade</span>
+            </ActionButton>
           </div>
         )}
       </div>

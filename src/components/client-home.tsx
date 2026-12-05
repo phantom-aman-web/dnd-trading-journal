@@ -8,11 +8,15 @@ import { useOnboarding } from "@/lib/onboarding-store";
 import { LandingView } from "@/components/views/landing-view";
 import { AuthView } from "@/components/views/auth-view";
 import { AppShell } from "@/components/app-shell";
+import { StartupSplash } from "@/components/brand/startup-splash";
+import { useAppBootstrap } from "@/lib/use-bootstrap";
+import { usePersistedViewState } from "@/lib/view-state";
 import { WelcomeScreen } from "@/components/onboarding/welcome-screen";
 import { SetupWizard } from "@/components/onboarding/setup-wizard";
 import { Tour, TourCompletion } from "@/components/onboarding/tour";
 import { CookieConsent } from "@/components/public/cookie-consent";
 import { LegalDocViewer } from "@/components/public/legal-doc-viewer";
+import { setTheme } from "@/components/theme-provider";
 
 const LEGAL_VIEWS: ViewKey[] = ["terms", "privacy", "cookies"];
 
@@ -33,10 +37,30 @@ export function ClientHome({ initialUser }: ClientHomeProps) {
     return true;
   });
 
-  const { user, fetchUser, authChecked } = useAuth();
-  const { view, navigate, hydrateFromUrl, applyPopState, bindUser } = useNav();
+  const { user, fetchUser, authChecked, signOut } = useAuth();
+  const { view, params, selectedAccountId, navigate, hydrateFromUrl, applyPopState, bindUser } = useNav();
+  const [dashPreset] = usePersistedViewState<string>("dashboard:preset", "thisMonth");
   const setState = useOnboarding((s) => s.setState);
   const bootstrappedRef = useRef<string | null>(null);
+
+  const isSigningOut =
+    typeof window !== "undefined" && sessionStorage.getItem("dnd-signing-out") === "1";
+
+  const {
+    phase: bootstrapPhase,
+    showSplash,
+    exitingSplash,
+    error: bootstrapError,
+    retry: retryBootstrap,
+    bootstrapData,
+  } = useAppBootstrap({
+    user,
+    authChecked,
+    isSigningOut,
+    view,
+    selectedAccountId: selectedAccountId || params.accountId || "",
+    preset: dashPreset || "thisMonth",
+  });
 
   // Scope session persistence to active authenticated user & restore URL query state
   useEffect(() => {
@@ -60,10 +84,17 @@ export function ClientHome({ initialUser }: ClientHomeProps) {
     return () => window.removeEventListener("popstate", onPopState);
   }, [hydrateFromUrl, applyPopState]);
 
-  // Background silent revalidation of session
+  // Silent auth revalidation: skip redundant startup RTT when SSR already provided `initialUser`.
   useEffect(() => {
-    fetchUser();
-  }, [fetchUser]);
+    if (!initialUser) {
+      fetchUser();
+      return;
+    }
+    const timer = setTimeout(() => {
+      fetchUser();
+    }, 60_000);
+    return () => clearTimeout(timer);
+  }, [initialUser, fetchUser]);
 
   // Global Keyboard shortcut: Cmd/Ctrl+K for command palette
   useEffect(() => {
@@ -85,44 +116,34 @@ export function ClientHome({ initialUser }: ClientHomeProps) {
     }
   }, [user, view, navigate]);
 
-  // First-time check: after the user is known, if onboarding hasn't started and
-  // the user has no accounts or trades, transition to the welcome screen.
+  // First-time onboarding resolution from Tier 0 bootstrap (avoids extra /api/me call)
   useEffect(() => {
-    if (!user) return;
+    if (!user || !bootstrapData?.me) return;
     if (bootstrappedRef.current === user.id) return;
     bootstrappedRef.current = user.id;
 
     useOnboarding.getState().bindToUser(user.id);
 
+    const savedTheme = bootstrapData?.settings?.settings?.theme;
+    if (savedTheme) {
+      setTheme(savedTheme);
+    }
+
     const currentState = useOnboarding.getState().state;
     if (currentState !== "not_started") return;
 
-    let cancelled = false;
-    (async () => {
-      try {
-        const res = await fetch("/api/me", { cache: "no-store" });
-        if (!res.ok) return;
-        const data = await res.json();
-        if (cancelled) return;
-        const hasAccounts = (data?.accounts?.length ?? 0) > 0;
-        const hasTrades = (data?.tradeCount ?? 0) > 0;
-        const onboardingVer = Number(data?.onboardingVersion ?? 0);
-        if (onboardingVer >= 2 || hasAccounts || hasTrades) {
-          setState("completed");
-        } else {
-          setState("welcome");
-        }
-      } catch {
-        // On error, leave state alone
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [user, setState]);
+    const me = bootstrapData.me;
+    const hasAccounts = (me?.accounts?.length ?? 0) > 0;
+    const hasTrades = (me?.tradeCount ?? 0) > 0;
+    const onboardingVer = Number(me?.onboardingVersion ?? 0);
+    if (onboardingVer >= 2 || hasAccounts || hasTrades) {
+      setState("completed");
+    } else {
+      setState("welcome");
+    }
+  }, [user, bootstrapData, setState]);
 
   // Sign-out flag clean up
-  const isSigningOut = typeof window !== "undefined" && sessionStorage.getItem("dnd-signing-out") === "1";
   useEffect(() => {
     if (isSigningOut && typeof window !== "undefined") {
       sessionStorage.removeItem("dnd-signing-out");
@@ -131,23 +152,40 @@ export function ClientHome({ initialUser }: ClientHomeProps) {
 
   const isLegalView = LEGAL_VIEWS.includes(view);
 
-  // Authenticated user: render the full application AppShell
+  // Authenticated user: wait cleanly for Tier 0+1 bootstrap readiness so AppShell mounts
+  // pre-warmed without firing duplicate startup waterfalls; StartupSplash guards >80ms waits.
   if (user && !isSigningOut) {
+    const isBootstrapReady = bootstrapPhase === "ready";
     return (
       <>
-        <AppShell />
-        <WelcomeScreen />
-        <SetupWizard />
-        <Tour />
-        <TourCompletion />
-        {isLegalView && <LegalDocViewer view={view} />}
+        {isBootstrapReady ? (
+          <AppShell />
+        ) : (
+          <div className="min-h-screen bg-background" aria-busy="true" />
+        )}
+        <StartupSplash
+          visible={showSplash}
+          exiting={exitingSplash}
+          error={bootstrapError}
+          onRetry={retryBootstrap}
+          onSignOut={() => signOut()}
+        />
+        {isBootstrapReady && (
+          <>
+            <WelcomeScreen />
+            <SetupWizard />
+            <Tour />
+            <TourCompletion />
+            {isLegalView && <LegalDocViewer view={view} />}
+          </>
+        )}
       </>
     );
   }
 
   // During auth check if initialUser was known and not signing out
   if (!authChecked && initialUser && !isSigningOut) {
-    return <AppShell />;
+    return <div className="min-h-screen bg-background" aria-busy="true" />;
   }
 
   // Unauthenticated user: render AuthView or LandingView

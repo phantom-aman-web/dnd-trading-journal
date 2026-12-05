@@ -3,6 +3,10 @@
 import { useState, useMemo } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { notifyOptimisticFailure } from "@/lib/optimistic";
+import { useBackgroundOpsStore } from "@/lib/background-ops-store";
+import { ActionButton } from "@/components/ui/action-button";
+import { useAuth } from "@/lib/auth-store";
+import { QUERY_POLICIES } from "@/lib/query-policies";
 import {
   Trophy,
   ArrowLeft,
@@ -475,17 +479,24 @@ export function PropChallengeDetail({ challengeId, onBack }: PropChallengeDetail
     staleTime: 0,
   });
 
-  // Fetch all user accounts for Account Settings rebind
-  const { data: accountsData } = useQuery({
-    queryKey: ["trading-accounts"],
+  // Fetch all user accounts sharing the canonical ["accounts", user?.id] cache
+  const { user } = useAuth();
+  const { data: accountsRaw } = useQuery({
+    queryKey: ["accounts", user?.id],
     queryFn: async () => {
       const res = await fetch("/api/accounts", { cache: "no-store" });
       if (!res.ok) return [];
       const json = await res.json();
       return Array.isArray(json) ? json : Array.isArray(json?.items) ? json.items : [];
     },
-    staleTime: 0,
+    enabled: Boolean(user?.id),
+    staleTime: QUERY_POLICIES.ACCOUNTS.staleTime,
   });
+  const accountsData = Array.isArray(accountsRaw)
+    ? accountsRaw
+    : Array.isArray((accountsRaw as any)?.items)
+      ? (accountsRaw as any).items
+      : [];
   const availableAccounts = accountsData || [];
   const [selectedAccountId, setSelectedAccountId] = useState<string>("");
 
@@ -508,40 +519,40 @@ export function PropChallengeDetail({ challengeId, onBack }: PropChallengeDetail
       await queryClient.cancelQueries({ queryKey: ["prop-challenges"] });
       const previous = queryClient.getQueryData(["prop-challenge", challengeId]);
 
-      // Optimistically update challenge detail in cache
-      queryClient.setQueryData(["prop-challenge", challengeId], (old: any) => {
-        if (!old) return old;
-        const updated = { ...old, updatedAt: new Date().toISOString() };
-        if (payload.action === "transition_phase") {
-          updated.currentPhase = payload.nextPhase || old.currentPhase;
-        } else if (payload.action === "request_payout") {
-          updated.payouts = [
-            ...(old.payouts || []),
-            { amount: payload.amount, date: new Date().toISOString(), status: "pending" },
-          ];
-        } else if (payload.linkedAccountId !== undefined) {
-          updated.linkedAccountId = payload.linkedAccountId;
-        } else {
-          Object.assign(updated, payload);
-        }
-        return updated;
-      });
+      // Class B safe non-financial optimistic updates (do NOT fake financial phase/payout approval before server confirms)
+      if (
+        payload.action !== "transition_phase" &&
+        payload.action !== "request_payout" &&
+        payload.action !== "record_firm_rejection"
+      ) {
+        queryClient.setQueryData(["prop-challenge", challengeId], (old: any) => {
+          if (!old) return old;
+          const updated = { ...old, updatedAt: new Date().toISOString() };
+          if (payload.linkedAccountId !== undefined) {
+            updated.linkedAccountId = payload.linkedAccountId;
+          } else {
+            Object.assign(updated, payload);
+          }
+          return updated;
+        });
+      }
 
+      return { previous };
+    },
+    onSuccess: (_res, payload: any) => {
       if (payload.action === "transition_phase") {
-        toast.success("Successfully transitioned to next phase!");
+        toast.success("Successfully transitioned to next phase.");
         setIsTransitionModalOpen(false);
       } else if (payload.action === "record_firm_rejection") {
         toast.warning("Firm rejection investigation recorded.");
         setIsDisputeModalOpen(false);
       } else if (payload.action === "request_payout") {
-        toast.success("Payout request submitted successfully!");
+        toast.success("Payout request recorded.");
         setIsPayoutModalOpen(false);
         setPayoutAmount("");
       } else {
         toast.success("Challenge settings updated.");
       }
-
-      return { previous };
     },
     onError: (err: any, _vars: any, context: any) => {
       if (context?.previous) {
@@ -578,7 +589,18 @@ export function PropChallengeDetail({ challengeId, onBack }: PropChallengeDetail
       }
       return res.json();
     },
-    onSuccess: (res: any) => {
+    onMutate: () => {
+      const started = useBackgroundOpsStore.getState().startOp({
+        kind: "prop_reconcile",
+        label: "Recalculating Prop Challenge",
+        detail: "Evaluating eligible trades & drawdown rules…",
+        dedupeKey: `prop_reconcile_${challengeId}`,
+        targetView: "propChallenges",
+        targetParams: { challengeId },
+      });
+      return { opId: started.id };
+    },
+    onSuccess: (res: any, _vars, ctx: any) => {
       queryClient.invalidateQueries({ queryKey: ["prop-challenge", challengeId] });
       queryClient.invalidateQueries({ queryKey: ["prop-challenge-reconcile-preview", challengeId] });
       queryClient.invalidateQueries({ queryKey: ["prop-challenges"] });
@@ -587,12 +609,21 @@ export function PropChallengeDetail({ challengeId, onBack }: PropChallengeDetail
       const statusMsg = res?.statusChanged
         ? ` Status updated: ${res.previousStatus} -> ${res.nextStatus}.`
         : "";
+      if (ctx?.opId) {
+        useBackgroundOpsStore.getState().completeOp(
+          ctx.opId,
+          `${eligibleCount} trade(s) reconciled${statusMsg}`,
+        );
+      }
       toast.success(
         `Reconciled ${eligibleCount} eligible trade${eligibleCount === 1 ? "" : "s"} (${excludedCount} excluded) across ${res?.tradingDaysCount ?? 0} trading day${(res?.tradingDaysCount ?? 0) === 1 ? "" : "s"}.${statusMsg}`,
       );
       setIsReconcileModalOpen(false);
     },
-    onError: (err: any) => {
+    onError: (err: any, _vars, ctx: any) => {
+      if (ctx?.opId) {
+        useBackgroundOpsStore.getState().failOp(ctx.opId, err?.message || "Recalculation failed");
+      }
       toast.error(err?.message || "Failed to recalculate challenge");
     },
   });
@@ -879,16 +910,17 @@ export function PropChallengeDetail({ challengeId, onBack }: PropChallengeDetail
             >
               Inspect History
             </Button>
-            <Button
+            <ActionButton
               type="button"
               size="sm"
+              pending={reconcileMutation.isPending}
+              pendingLabel="Recalculating…"
+              icon={<RefreshCw className="h-3 w-3" />}
               onClick={() => reconcileMutation.mutate()}
-              disabled={reconcileMutation.isPending}
-              className="h-8 text-xs gap-1.5 cursor-pointer"
+              className="h-8 text-xs gap-1.5"
             >
-              <RefreshCw className={cn("h-3 w-3", reconcileMutation.isPending && "animate-spin")} />
               Recalculate
-            </Button>
+            </ActionButton>
           </div>
         </div>
       )}

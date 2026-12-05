@@ -1,8 +1,10 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useNav, type ViewKey } from "@/lib/nav-store";
 import { useAuth } from "@/lib/auth-store";
+import { createIntentPrefetchTrigger, prefetchForViewIntent } from "@/lib/prefetch-manager";
 import { useFavorites } from "@/lib/favorites-store";
 import { Button } from "@/components/ui/button";
 import { BrandLogo } from "@/components/brand/brand-logo";
@@ -32,8 +34,13 @@ const NAV_GROUPS = APP_NAV_GROUPS;
 const COLLAPSED_GROUPS_KEY = "alphapips-collapsed-sidebar-groups";
 
 export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
-  const { view, params, navigate, sidebarCollapsed, toggleSidebar } = useNav();
-  const { signOut } = useAuth();
+  const { view, params, navigate, selectedAccountId, sidebarCollapsed, toggleSidebar } = useNav();
+  const { user, signOut } = useAuth();
+  const qc = useQueryClient();
+  const intentTriggerRef = useRef<ReturnType<typeof createIntentPrefetchTrigger> | null>(null);
+  if (!intentTriggerRef.current) {
+    intentTriggerRef.current = createIntentPrefetchTrigger(90);
+  }
   const favoriteCount = useFavorites((s) => s.favoriteCount);
 
   // Collapsed sidebar groups state persisted in localStorage
@@ -191,6 +198,24 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
                     <button
                       key={item.label}
                       onClick={() => handleNav(item)}
+                      onMouseEnter={() =>
+                        intentTriggerRef.current?.schedule(() =>
+                          prefetchForViewIntent(qc, item.view, {
+                            userId: user?.id,
+                            accountId: selectedAccountId || undefined,
+                          }),
+                        )
+                      }
+                      onFocus={() =>
+                        intentTriggerRef.current?.schedule(() =>
+                          prefetchForViewIntent(qc, item.view, {
+                            userId: user?.id,
+                            accountId: selectedAccountId || undefined,
+                          }),
+                        )
+                      }
+                      onMouseLeave={() => intentTriggerRef.current?.cancel()}
+                      onBlur={() => intentTriggerRef.current?.cancel()}
                       title={sidebarCollapsed ? `${item.label}${item.shortcut ? ` (${item.shortcut})` : ""}` : undefined}
                       data-tour={item.dataTour}
                       className={cn(

@@ -30,6 +30,7 @@ export const DB_DEPENDENT_TEST_FILES = [
   "src/lib/mt5/mt5-integration.test.ts",
   "src/lib/trade-idempotency.test.ts",
   "src/lib/user-data-deletion.test.ts",
+  "src/lib/ux-bootstrap-db.test.ts",
   "src/lib/telegram/custom-composer.test.ts",
   "src/lib/telegram/news-alert-scheduler.test.ts",
   "src/lib/telegram/realworld-multi-image.test.ts",

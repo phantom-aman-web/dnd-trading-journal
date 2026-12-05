@@ -359,34 +359,10 @@ class OfflineSyncEngine {
     }
 
     this.isSyncing = true;
-    useSyncStore.getState().setStatus("synchronizing");
 
     try {
-      // 1. Check live reachability with ping
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 4000);
-      const pingRes = await fetch("/api/me", { cache: "no-store", signal: controller.signal }).catch(() => null);
-      clearTimeout(timeout);
-
-      // Check if browser went offline during fetch
-      if (typeof navigator !== "undefined" && !navigator.onLine) {
-        useSyncStore.getState().setStatus("saved_locally");
-        useSyncStore.setState({ isOnline: false });
-        return;
-      }
-
-      // If ping failed but navigator.onLine is true, do not reset to saved_locally
-      if (!pingRes || !pingRes.ok) {
-        const queueCount = this.currentUserId
-          ? (await offlineDb.getPendingQueue(this.currentUserId).catch(() => [])).length
-          : 0;
-        useSyncStore.getState().setStatus(queueCount > 0 ? "pending_sync" : "synced");
-        return;
-      }
-
       if (!this.currentUserId) {
         useSyncStore.getState().setStatus("synced");
-        useSyncStore.getState().setLastSyncedAt(new Date());
         return;
       }
 
@@ -394,6 +370,25 @@ class OfflineSyncEngine {
       if (queue.length === 0) {
         useSyncStore.getState().setStatus("synced");
         useSyncStore.getState().setLastSyncedAt(new Date());
+        return;
+      }
+
+      useSyncStore.getState().setStatus("synchronizing");
+
+      // 1. Check live reachability only when there are actually queued offline items to flush
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 4000);
+      const pingRes = await fetch("/api/me", { cache: "no-store", signal: controller.signal }).catch(() => null);
+      clearTimeout(timeout);
+
+      if (typeof navigator !== "undefined" && !navigator.onLine) {
+        useSyncStore.getState().setStatus("saved_locally");
+        useSyncStore.setState({ isOnline: false });
+        return;
+      }
+
+      if (!pingRes || !pingRes.ok) {
+        useSyncStore.getState().setStatus("pending_sync");
         return;
       }
 

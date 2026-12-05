@@ -1,8 +1,10 @@
 "use client";
 
-import React, { useEffect } from "react";
+import React, { useEffect, useRef } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useNav, type ViewKey } from "@/lib/nav-store";
 import { useAuth } from "@/lib/auth-store";
+import { createIntentPrefetchTrigger, prefetchForViewIntent } from "@/lib/prefetch-manager";
 import { cn } from "@/lib/utils";
 import { BrandLogo } from "@/components/brand/brand-logo";
 import { APP_NAV_GROUPS } from "@/lib/navigation-config";
@@ -20,8 +22,13 @@ interface MobileDrawerProps {
 const DRAWER_GROUPS = APP_NAV_GROUPS;
 
 export function MobileDrawer({ open, onClose }: MobileDrawerProps) {
-  const { view, params, navigate } = useNav();
+  const { view, params, navigate, selectedAccountId } = useNav();
   const { user, signOut } = useAuth();
+  const qc = useQueryClient();
+  const intentTriggerRef = useRef<ReturnType<typeof createIntentPrefetchTrigger> | null>(null);
+  if (!intentTriggerRef.current) {
+    intentTriggerRef.current = createIntentPrefetchTrigger(80);
+  }
 
   // Prevent background scrolling while drawer is open
   useEffect(() => {
@@ -99,6 +106,20 @@ export function MobileDrawer({ open, onClose }: MobileDrawerProps) {
                     <button
                       key={item.label}
                       onClick={() => handleSelect(item)}
+                      onTouchStart={() =>
+                        prefetchForViewIntent(qc, item.view, {
+                          userId: user?.id,
+                          accountId: selectedAccountId || undefined,
+                        })
+                      }
+                      onFocus={() =>
+                        intentTriggerRef.current?.schedule(() =>
+                          prefetchForViewIntent(qc, item.view, {
+                            userId: user?.id,
+                            accountId: selectedAccountId || undefined,
+                          }),
+                        )
+                      }
                       className={cn(
                         "w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-xs font-medium transition-colors text-left",
                         isItemActive

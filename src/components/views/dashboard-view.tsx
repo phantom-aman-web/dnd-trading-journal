@@ -19,8 +19,11 @@
  * (ref-site-alignment) and is NOT rendered here.
  */
 
-import { useQuery, keepPreviousData } from "@tanstack/react-query";
+import { useQuery, useQueryClient, keepPreviousData } from "@tanstack/react-query";
 import { useState, useMemo } from "react";
+import { useAuth } from "@/lib/auth-store";
+import { QUERY_POLICIES } from "@/lib/query-policies";
+import { prefetchForViewIntent } from "@/lib/prefetch-manager";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -229,6 +232,8 @@ export function DashboardView() {
   const [customizeOpen, setCustomizeOpen] = useState(false);
   const [riskCorrectionTrade, setRiskCorrectionTrade] = useState<TradeRow | null>(null);
   const { navigate, params, selectedAccountId } = useNav();
+  const { user } = useAuth();
+  const qc = useQueryClient();
   const isPrivate = usePrivacyStore((s) => s.isPrivate);
   const { timezone: appTimezone } = useAppTimezone();
   const accountId = selectedAccountId || params.accountId || undefined;
@@ -242,16 +247,20 @@ export function DashboardView() {
     queryKey: ["dashboard", preset, accountId],
     queryFn: () => fetchDashboard(preset, accountId),
     placeholderData: keepPreviousData,
+    staleTime: QUERY_POLICIES.DASHBOARD_METRICS.staleTime,
   });
 
   const { data: accountsData } = useQuery({
-    queryKey: ["accounts"],
+    queryKey: ["accounts", user?.id],
     queryFn: async () => {
       const res = await fetch("/api/accounts", { cache: "no-store" });
-      if (!res.ok) return [];
+      if (!res.ok) return { items: [] };
       const json = await res.json();
-      return Array.isArray(json) ? json : json.items ?? [];
+      const arr = Array.isArray(json) ? json : (json?.items ?? json?.accounts ?? []);
+      return { items: Array.isArray(arr) ? arr : [] };
     },
+    enabled: Boolean(user?.id),
+    staleTime: QUERY_POLICIES.ACCOUNTS.staleTime,
   });
 
   const accountName = useMemo(() => {
@@ -266,6 +275,7 @@ export function DashboardView() {
     queryKey: ["dashboard-recent-trades", accountId],
     queryFn: () => fetchRecentTrades(accountId),
     placeholderData: keepPreviousData,
+    staleTime: QUERY_POLICIES.TRADES_LIST.staleTime,
   });
 
   const { data: behavioralData } = useQuery({
@@ -351,6 +361,8 @@ export function DashboardView() {
               />
               <button
                 type="button"
+                onMouseEnter={() => prefetchForViewIntent(qc, "analytics", { userId: user?.id, accountId })}
+                onFocus={() => prefetchForViewIntent(qc, "analytics", { userId: user?.id, accountId })}
                 onClick={() =>
                   navigate("analytics", {
                     preset,

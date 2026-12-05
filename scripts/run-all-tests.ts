@@ -55,6 +55,7 @@ const OFFLINE_TEST_FILES = [
   "src/lib/trades-filtering.test.ts",
   "src/lib/trades-log-tabs.test.ts",
   "src/lib/trades-pagination-search.test.ts",
+  "src/lib/ux-architecture.test.ts",
   "src/lib/view-state.test.ts",
   "src/lib/watchlist-outcomes.test.ts",
   "src/lib/xlsx-importer.test.ts",

@@ -1,6 +1,8 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
+import { useAuth } from "@/lib/auth-store";
+import { QUERY_POLICIES } from "@/lib/query-policies";
 import { Trophy } from "lucide-react";
 import { PropChallengesSection } from "@/components/accounts/prop-challenges-section";
 import { PropChallengeDetail } from "@/components/accounts/prop-challenge-detail";
@@ -25,10 +27,11 @@ interface TradingAccount {
 
 export function PropChallengesView() {
   const { params, navigate, selectedAccountId, setSelectedAccountId } = useNav();
+  const { user } = useAuth();
   const selectedChallengeId = params.challengeId;
 
   const { data: accountsData, isLoading } = useQuery({
-    queryKey: ["accounts"],
+    queryKey: ["accounts", user?.id],
     queryFn: async () => {
       const res = await fetch("/api/accounts", { cache: "no-store" });
       if (!res.ok) return [];
@@ -36,6 +39,8 @@ export function PropChallengesView() {
       const arr = Array.isArray(json) ? json : (json?.items ?? json?.accounts ?? []);
       return Array.isArray(arr) ? arr : [];
     },
+    enabled: Boolean(user?.id),
+    staleTime: QUERY_POLICIES.ACCOUNTS.staleTime,
   });
 
   const accounts: TradingAccount[] = Array.isArray(accountsData)

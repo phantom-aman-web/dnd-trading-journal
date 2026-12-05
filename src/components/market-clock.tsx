@@ -201,10 +201,10 @@ export function MarketClock() {
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <button
-          className="inline-flex items-center gap-1.5 h-9 px-2.5 rounded-md hover:bg-muted transition-colors"
+          className="inline-flex items-center gap-1 sm:gap-1.5 h-8 sm:h-9 px-1.5 sm:px-2.5 rounded-md hover:bg-muted transition-colors"
           aria-label="New York market clock"
         >
-          <Clock className="h-3.5 w-3.5 text-muted-foreground" />
+          <Clock className="h-3.5 w-3.5 text-muted-foreground hidden sm:inline shrink-0" />
           <div className="flex flex-col items-start leading-none">
             {/* Desktop: full time + seconds. Mobile: compact HH:MM. */}
             <span className="text-[11px] font-mono font-medium tabular-nums text-foreground hidden sm:inline">

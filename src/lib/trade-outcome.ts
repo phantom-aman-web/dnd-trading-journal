@@ -626,6 +626,7 @@ export function getTradeDisplayLifecycleAndOutcome(t: {
   netPnlCents?: number | null;
   isDraft?: boolean | null;
   setupJson?: string | null;
+  _isProvisional?: boolean | null;
   executions?: Array<{ kind: string; price?: string | number | null; quantity?: string | number | null }>;
 }): {
   lifecycleKey: TradeLifecycleState;
@@ -635,6 +636,36 @@ export function getTradeDisplayLifecycleAndOutcome(t: {
   isQualitativeOnly: boolean;
   isUserRecorded: boolean;
 } {
+  if (t._isProvisional) {
+    const provStatus = (t.status || "open").toLowerCase();
+    const lcKey: TradeLifecycleState =
+      t.isDraft || provStatus === "draft"
+        ? "draft"
+        : provStatus === "planned"
+          ? "planned"
+          : provStatus === "partial"
+            ? "partial"
+            : provStatus === "closed"
+              ? "closed"
+              : "open";
+    return {
+      lifecycleKey: lcKey,
+      lifecycleLabel:
+        lcKey === "draft"
+          ? "Draft"
+          : lcKey === "planned"
+            ? "Planned"
+            : lcKey === "partial"
+              ? "Partially Closed"
+              : lcKey === "closed"
+                ? "Saving"
+                : "Open",
+      outcomeKey: "pending",
+      outcomeLabel: "Saving…",
+      isQualitativeOnly: false,
+      isUserRecorded: false,
+    };
+  }
   if (t.isDraft || t.status === "draft") {
     return {
       lifecycleKey: "draft",
@@ -754,6 +785,7 @@ export function getTradeFinancialDisplay(t: {
   plannedRiskAmountCents?: number | null;
   isDraft?: boolean | null;
   setupJson?: string | null;
+  _isProvisional?: boolean | null;
   executions?: Array<{ kind: string; price?: string | number | null; quantity?: string | number | null }>;
 }): TradeFinancialDisplaySummary {
   const display = getTradeDisplayLifecycleAndOutcome(t);
@@ -765,6 +797,27 @@ export function getTradeFinancialDisplay(t: {
       ? t.plannedRiskAmountCents
       : null;
   const unverified = hasUnverifiedEconomics(t);
+
+  if (t._isProvisional) {
+    return {
+      pnlAvailable: false,
+      actualRAvailable: false,
+      isPartialRealized: false,
+      isEstimated: false,
+      isUnverified: false,
+      isQualitativeOnly: false,
+      unavailableReason: "Saving trade to server…",
+      actualRUnavailableReason: "Awaiting server confirmation",
+      provenanceLevel: "pending",
+      provenanceLabel: "Saving…",
+      initialRiskSnapshot,
+      initialRiskSource: initialRiskSnapshot?.source ?? null,
+      isUserEnteredInitialRisk: initialRiskSnapshot?.source === "user_entered",
+      actualInitialRiskCents,
+      plannedRiskCents,
+      actualRBasis: "unavailable",
+    };
+  }
 
   if (display.lifecycleKey === "draft" || display.lifecycleKey === "planned" || display.lifecycleKey === "cancelled") {
     return {

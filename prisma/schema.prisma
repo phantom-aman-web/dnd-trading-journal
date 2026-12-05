@@ -347,6 +347,9 @@ model Trade {
   @@index([session])
   @@index([status])
   @@index([entryTime])
+  @@index([userId, isArchived, exitTime])
+  @@index([userId, isArchived, isDraft, entryTime])
+  @@index([userId, accountId, isArchived])
   @@index([userId, externalConnectionId, externalPositionId])
 }
 

@@ -56,68 +56,70 @@ export async function GET(req: NextRequest) {
       orderBy: { createdAt: "desc" },
     });
 
+    // Batch-load trades ONCE per unique accountId (eliminates N+1 when multiple challenges share an account)
+    const uniqueAccountIds = Array.from(new Set(challenges.map((c) => c.accountId).filter(Boolean)));
+    const tradesByAccount = new Map<string, any[]>();
+    await Promise.all(
+      uniqueAccountIds.map(async (accId) => {
+        const rows = await db.trade.findMany({
+          where: {
+            userId: user.id,
+            accountId: accId,
+            isArchived: false,
+          },
+          select: {
+            id: true,
+            instrumentSymbol: true,
+            direction: true,
+            entryPriceAvg: true,
+            grossPnlCents: true,
+            netPnlCents: true,
+            feesCents: true,
+            commissionCents: true,
+            entryTime: true,
+            exitTime: true,
+            createdAt: true,
+            status: true,
+            isDraft: true,
+            positionSize: true,
+            plannedRiskAmountCents: true,
+            plannedRiskPct: true,
+            newsEvent: true,
+            tagsJson: true,
+            notes: true,
+            setupGrade: true,
+            setupJson: true,
+            executions: {
+              select: {
+                id: true,
+                kind: true,
+                price: true,
+                quantity: true,
+                timestamp: true,
+              },
+              orderBy: { timestamp: "asc" },
+            },
+          },
+          orderBy: [{ exitTime: "asc" }, { entryTime: "asc" }, { createdAt: "asc" }],
+        });
+        tradesByAccount.set(accId, rows);
+      }),
+    );
+
     // Calculate live metrics & lifecycle intelligence for each challenge using strict configured startDate/endDate
     const items = await Promise.all(
       challenges.map(async (c) => {
-        const [accountTrades, siblings] = await Promise.all([
-          db.trade.findMany({
-            where: {
-              userId: user.id,
-              accountId: c.accountId,
-              isArchived: false,
-            },
-            select: {
-              id: true,
-              instrumentSymbol: true,
-              direction: true,
-              entryPriceAvg: true,
-              grossPnlCents: true,
-              netPnlCents: true,
-              feesCents: true,
-              commissionCents: true,
-              entryTime: true,
-              exitTime: true,
-              createdAt: true,
-              status: true,
-              isDraft: true,
-              positionSize: true,
-              plannedRiskAmountCents: true,
-              plannedRiskPct: true,
-              newsEvent: true,
-              tagsJson: true,
-              notes: true,
-              setupGrade: true,
-              setupJson: true,
-              executions: {
-                select: {
-                  id: true,
-                  kind: true,
-                  price: true,
-                  quantity: true,
-                  timestamp: true,
-                },
-                orderBy: { timestamp: "asc" },
-              },
-            },
-            orderBy: [{ exitTime: "asc" }, { entryTime: "asc" }, { createdAt: "asc" }],
-          }),
-          db.propChallenge.findMany({
-            where: {
-              userId: user.id,
-              accountId: c.accountId,
-              id: { not: c.id },
-              status: { not: "expired" },
-            },
-            select: {
-              id: true,
-              name: true,
-              propFirm: true,
-              status: true,
-              startDate: true,
-              endDate: true,
-            },
-          }),
-        ]);
+        const accountTrades = tradesByAccount.get(c.accountId) ?? [];
+        const siblings = challenges
+          .filter((other) => other.accountId === c.accountId && other.id !== c.id && other.status !== "expired")
+          .map((other) => ({
+            id: other.id,
+            name: other.name,
+            propFirm: other.propFirm,
+            status: other.status,
+            startDate: other.startDate,
+            endDate: other.endDate,
+          }));
 
         const recon = computePropChallengeReconciliation(c as any, accountTrades as any, siblings);
 

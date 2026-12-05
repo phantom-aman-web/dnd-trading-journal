@@ -285,7 +285,10 @@ export function EconomicCalendarTab() {
     }
   }, [batches, activeCount, qc]);
 
-  const allEvents: EnrichedEconomicEvent[] = eventsData?.events || [];
+  const allEvents: EnrichedEconomicEvent[] = useMemo(
+    () => eventsData?.events ?? [],
+    [eventsData?.events],
+  );
   const totalStoredCount: number =
     typeof eventsData?.totalStoredCount === "number" ? eventsData.totalStoredCount : allEvents.length;
 
@@ -347,6 +350,10 @@ export function EconomicCalendarTab() {
     () => filteredWeekGroups.flatMap((g) => g.events.map((e) => e.id)),
     [filteredWeekGroups],
   );
+  const filteredWeekEventIdsKey = useMemo(
+    () => filteredWeekEventIds.join(","),
+    [filteredWeekEventIds],
+  );
 
   const filteredWeekHighImpactCount = useMemo(
     () => filteredWeekGroups.reduce((sum, g) => sum + g.highImpactCount, 0),
@@ -383,7 +390,8 @@ export function EconomicCalendarTab() {
 
   // Keep selection strictly scoped to currently visible events in the active week
   useEffect(() => {
-    const visibleSet = new Set(filteredWeekEventIds);
+    const visibleIds = filteredWeekEventIdsKey ? filteredWeekEventIdsKey.split(",") : [];
+    const visibleSet = new Set(visibleIds);
     setSelectedIds((prev) => {
       if (prev.size === 0) return prev;
       let changed = false;
@@ -397,7 +405,7 @@ export function EconomicCalendarTab() {
       }
       return changed ? next : prev;
     });
-  }, [filteredWeekEventIds]);
+  }, [filteredWeekEventIdsKey]);
 
   function goToPreviousWeek() {
     setIsAutoCurrentWeek(false);

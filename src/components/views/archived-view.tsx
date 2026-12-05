@@ -2,8 +2,9 @@
 
 import { useState, useMemo } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { notifyOptimisticFailure } from "@/lib/optimistic";
 import { Card } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
+import { ActionButton } from "@/components/ui/action-button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -52,15 +53,46 @@ export function ArchivedView() {
       if (!res.ok) throw new Error("Failed to restore record");
       return res.json();
     },
+    onMutate: async (vars) => {
+      await queryClient.cancelQueries({ queryKey: ["archived-records"] });
+      const previous = queryClient.getQueryData(["archived-records"]);
+      queryClient.setQueryData(["archived-records"], (old: any) => {
+        if (!old) return old;
+        const field =
+          vars.entityType === "trade"
+            ? "trades"
+            : vars.entityType === "account"
+              ? "accounts"
+              : vars.entityType === "strategy"
+                ? "strategies"
+                : "noTrades";
+        const nextList = Array.isArray(old[field])
+          ? old[field].filter((it: any) => it.id !== vars.id)
+          : [];
+        return {
+          ...old,
+          [field]: nextList,
+          totalArchived: Math.max(0, (old.totalArchived ?? 0) - 1),
+        };
+      });
+      return { previous };
+    },
     onSuccess: (_, vars) => {
       toast.success(`${vars.entityType.toUpperCase()} restored to active workspace.`);
       queryClient.invalidateQueries({ queryKey: ["archived-records"] });
       queryClient.invalidateQueries({ queryKey: ["trades"] });
+      queryClient.invalidateQueries({ queryKey: ["trades-log"] });
+      queryClient.invalidateQueries({ queryKey: ["dashboard"] });
       queryClient.invalidateQueries({ queryKey: ["accounts"] });
       queryClient.invalidateQueries({ queryKey: ["strategies"] });
       queryClient.invalidateQueries({ queryKey: ["no-trades"] });
     },
-    onError: (err: any) => toast.error(err.message || "Failed to restore record"),
+    onError: (err: any, _vars, ctx) => {
+      if (ctx?.previous) {
+        queryClient.setQueryData(["archived-records"], ctx.previous);
+      }
+      notifyOptimisticFailure(err, "Failed to restore record");
+    },
   });
 
   const trades: any[] = data?.trades || [];
@@ -205,16 +237,18 @@ export function ArchivedView() {
                         >
                           {pnl.text}
                         </div>
-                        <Button
+                        <ActionButton
                           variant="outline"
                           size="sm"
+                          pending={restoreMutation.isPending && restoreMutation.variables?.id === t.id}
                           disabled={restoreMutation.isPending}
+                          pendingLabel="Restoring…"
+                          icon={<RotateCcw className="h-3 w-3" />}
                           onClick={() => restoreMutation.mutate({ entityType: "trade", id: t.id })}
                           className="text-xs h-7 gap-1"
                         >
-                          <RotateCcw className="h-3 w-3" />
                           <span>Restore</span>
-                        </Button>
+                        </ActionButton>
                       </div>
                     </div>
                   );
@@ -255,16 +289,18 @@ export function ArchivedView() {
                       </div>
                     </div>
 
-                    <Button
+                    <ActionButton
                       variant="outline"
                       size="sm"
+                      pending={restoreMutation.isPending && restoreMutation.variables?.id === acc.id}
                       disabled={restoreMutation.isPending}
+                      pendingLabel="Restoring…"
+                      icon={<RotateCcw className="h-3 w-3" />}
                       onClick={() => restoreMutation.mutate({ entityType: "account", id: acc.id })}
                       className="text-xs h-7 gap-1 shrink-0 self-start sm:self-auto"
                     >
-                      <RotateCcw className="h-3 w-3" />
                       <span>Restore Account</span>
-                    </Button>
+                    </ActionButton>
                   </div>
                 ))}
               </div>
@@ -300,16 +336,18 @@ export function ArchivedView() {
                       </div>
                     </div>
 
-                    <Button
+                    <ActionButton
                       variant="outline"
                       size="sm"
+                      pending={restoreMutation.isPending && restoreMutation.variables?.id === strat.id}
                       disabled={restoreMutation.isPending}
+                      pendingLabel="Restoring…"
+                      icon={<RotateCcw className="h-3 w-3" />}
                       onClick={() => restoreMutation.mutate({ entityType: "strategy", id: strat.id })}
                       className="text-xs h-7 gap-1 shrink-0 self-start sm:self-auto"
                     >
-                      <RotateCcw className="h-3 w-3" />
                       <span>Restore Setup</span>
-                    </Button>
+                    </ActionButton>
                   </div>
                 ))}
               </div>
@@ -350,16 +388,18 @@ export function ArchivedView() {
                       )}
                     </div>
 
-                    <Button
+                    <ActionButton
                       variant="outline"
                       size="sm"
+                      pending={restoreMutation.isPending && restoreMutation.variables?.id === obs.id}
                       disabled={restoreMutation.isPending}
+                      pendingLabel="Restoring…"
+                      icon={<RotateCcw className="h-3 w-3" />}
                       onClick={() => restoreMutation.mutate({ entityType: "noTrade", id: obs.id })}
                       className="text-xs h-7 gap-1 shrink-0 self-start sm:self-auto"
                     >
-                      <RotateCcw className="h-3 w-3" />
                       <span>Restore Observation</span>
-                    </Button>
+                    </ActionButton>
                   </div>
                 ))}
               </div>

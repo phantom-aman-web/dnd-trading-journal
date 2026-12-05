@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, useEffect } from "react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { ActionButton } from "@/components/ui/action-button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
@@ -23,7 +24,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Plus, ListChecks, ChevronRight, Loader2, Trash2, PencilLine, X, ArrowUp, ArrowDown, GitCompare, ShieldCheck, GitBranch } from "lucide-react";
+import { Plus, ListChecks, ChevronRight, Trash2, PencilLine, X, ArrowUp, ArrowDown, GitCompare, ShieldCheck, GitBranch } from "lucide-react";
 import { toast } from "sonner";
 import { FieldLabel } from "@/components/common/field-label";
 import { cn } from "@/lib/utils";
@@ -518,13 +519,14 @@ function SetupDialog({ open, onOpenChange, strategyId, onSaved }: SetupDialogPro
 
     const prevStrategies = qc.getQueryData(["strategies"]);
     const prevDetail = strategyId ? qc.getQueryData(["strategy", strategyId]) : null;
+    setLoading(true);
 
     if (isEdit && strategyId) {
       const latestLabel = latest?.versionLabel ?? "1.0";
       const [maj, min] = latestLabel.split(".");
       const nextLabel = `${maj}.${Number(min ?? 0) + 1}`;
 
-      // Optimistic update
+      // Class B optimistic preview
       qc.setQueriesData({ queryKey: ["strategies"] }, (old: any) =>
         optimisticUpdate(old, strategyId, {
           name: name.trim(),
@@ -546,66 +548,65 @@ function SetupDialog({ open, onOpenChange, strategyId, onSaved }: SetupDialogPro
         };
       });
 
-      toast.success(
-        !isUpgrade
-          ? `Saved changes to current version v${latestLabel}.`
-          : `Upgraded setup to version v${nextLabel} (v${latestLabel} preserved).`
-      );
-      onSaved();
-      onOpenChange(false);
+      try {
+        if (!isUpgrade) {
+          const patchRes = await fetch(`/api/strategies/${strategyId}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              name: name.trim(),
+              market,
+              description: description.trim() || null,
+              updateCurrentVersion: true,
+              rules: cleanItems,
+              changeReason: "Updated checklist in place",
+              changeSummary: `Saved checklist edits to v${latestLabel}`,
+            }),
+          });
+          if (!patchRes.ok) throw new Error("Failed to update setup.");
+        } else {
+          const patchRes = await fetch(`/api/strategies/${strategyId}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              name: name.trim(),
+              market,
+              description: description.trim() || null,
+            }),
+          });
+          if (!patchRes.ok) throw new Error("Failed to update setup metadata.");
 
-      (async () => {
-        try {
-          if (!isUpgrade) {
-            const patchRes = await fetch(`/api/strategies/${strategyId}`, {
-              method: "PATCH",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                name: name.trim(),
-                market,
-                description: description.trim() || null,
-                updateCurrentVersion: true,
-                rules: cleanItems,
-                changeReason: "Updated checklist in place",
-                changeSummary: `Saved checklist edits to v${latestLabel}`,
-              }),
-            });
-            if (!patchRes.ok) throw new Error("Failed to update setup.");
-          } else {
-            const patchRes = await fetch(`/api/strategies/${strategyId}`, {
-              method: "PATCH",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                name: name.trim(),
-                market,
-                description: description.trim() || null,
-              }),
-            });
-            if (!patchRes.ok) throw new Error("Failed to update setup metadata.");
-
-            const versionRes = await fetch(`/api/strategies/${strategyId}`, {
-              method: "PUT",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                versionLabel: nextLabel,
-                changeReason: "Updated checklist",
-                changeSummary: "Edited setup checklist from the Setups view.",
-                rules: cleanItems,
-              }),
-            });
-            if (!versionRes.ok) throw new Error("Failed to save checklist version.");
-          }
-
-          qc.invalidateQueries({ queryKey: ["strategies"] });
-          qc.invalidateQueries({ queryKey: ["strategy", strategyId] });
-        } catch (err: any) {
-          if (prevStrategies) qc.setQueriesData({ queryKey: ["strategies"] }, prevStrategies);
-          if (prevDetail) qc.setQueryData(["strategy", strategyId], prevDetail);
-          notifyOptimisticFailure(err, "Failed to update setup.");
+          const versionRes = await fetch(`/api/strategies/${strategyId}`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              versionLabel: nextLabel,
+              changeReason: "Updated checklist",
+              changeSummary: "Edited setup checklist from the Setups view.",
+              rules: cleanItems,
+            }),
+          });
+          if (!versionRes.ok) throw new Error("Failed to save checklist version.");
         }
-      })();
+
+        qc.invalidateQueries({ queryKey: ["strategies"] });
+        qc.invalidateQueries({ queryKey: ["strategy", strategyId] });
+        toast.success(
+          !isUpgrade
+            ? `Saved changes to current version v${latestLabel}.`
+            : `Upgraded setup to version v${nextLabel} (v${latestLabel} preserved).`
+        );
+        onSaved();
+        onOpenChange(false);
+      } catch (err: any) {
+        if (prevStrategies) qc.setQueriesData({ queryKey: ["strategies"] }, prevStrategies);
+        if (prevDetail) qc.setQueryData(["strategy", strategyId], prevDetail);
+        notifyOptimisticFailure(err, "Failed to update setup. Your form input was preserved.");
+      } finally {
+        setLoading(false);
+      }
     } else {
-      // Create new strategy with temporary ID
+      // Create new strategy with provisional ID (never declare created before server confirms)
       const tempId = generateTempId("strategy");
       const optimisticItem: any = {
         id: tempId,
@@ -613,6 +614,7 @@ function SetupDialog({ open, onOpenChange, strategyId, onSaved }: SetupDialogPro
         description: description.trim() || null,
         market,
         rules: cleanItems,
+        _isProvisional: true,
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
       };
@@ -620,35 +622,35 @@ function SetupDialog({ open, onOpenChange, strategyId, onSaved }: SetupDialogPro
       qc.setQueriesData({ queryKey: ["strategies"] }, (old: any) =>
         optimisticInsert(old, optimisticItem)
       );
-      toast.success("Setup created.");
-      onSaved();
-      onOpenChange(false);
 
-      (async () => {
-        try {
-          const res = await fetch("/api/strategies", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              name: name.trim(),
-              description: description.trim() || undefined,
-              market,
-              rules: cleanItems,
-            }),
-          });
-          if (!res.ok) throw new Error("Failed to create setup.");
-          const data = await res.json();
-          if (data?.id) {
-            qc.setQueriesData({ queryKey: ["strategies"] }, (old: any) =>
-              reconcileTempId(old, tempId, data)
-            );
-          }
-          qc.invalidateQueries({ queryKey: ["strategies"] });
-        } catch (err: any) {
-          rollbackOptimisticInsert(qc, ["strategies"], tempId);
-          notifyOptimisticFailure(err, "Failed to create setup.");
+      try {
+        const res = await fetch("/api/strategies", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            name: name.trim(),
+            description: description.trim() || undefined,
+            market,
+            rules: cleanItems,
+          }),
+        });
+        if (!res.ok) throw new Error("Failed to create setup.");
+        const data = await res.json();
+        if (data?.id) {
+          qc.setQueriesData({ queryKey: ["strategies"] }, (old: any) =>
+            reconcileTempId(old, tempId, data)
+          );
         }
-      })();
+        qc.invalidateQueries({ queryKey: ["strategies"] });
+        toast.success("Setup created.");
+        onSaved();
+        onOpenChange(false);
+      } catch (err: any) {
+        rollbackOptimisticInsert(qc, ["strategies"], tempId);
+        notifyOptimisticFailure(err, "Failed to create setup. Your form input was preserved.");
+      } finally {
+        setLoading(false);
+      }
     }
   }
 
@@ -785,36 +787,40 @@ function SetupDialog({ open, onOpenChange, strategyId, onSaved }: SetupDialogPro
 
           {isEdit ? (
             <div className="flex flex-col sm:flex-row gap-2 pt-2">
-              <Button
+              <ActionButton
                 type="button"
                 variant="secondary"
                 onClick={() => submit(false)}
-                disabled={loading}
+                pending={loading}
+                pendingLabel="Saving…"
+                icon={<ShieldCheck className="h-4 w-4 text-primary shrink-0" />}
                 className="flex-1 gap-1.5 font-medium cursor-pointer text-xs"
               >
-                {loading && <Loader2 className="h-4 w-4 animate-spin mr-1" />}
-                <ShieldCheck className="h-4 w-4 text-primary shrink-0" />
                 Save Changes to Current Version (v{latest?.versionLabel ?? "1.0"})
-              </Button>
-              <Button
+              </ActionButton>
+              <ActionButton
                 type="button"
                 onClick={() => submit(true)}
-                disabled={loading}
+                pending={loading}
+                pendingLabel="Upgrading…"
+                icon={<GitBranch className="h-4 w-4 shrink-0" />}
                 className="flex-1 gap-1.5 bg-primary text-primary-foreground font-semibold cursor-pointer text-xs"
               >
-                {loading && <Loader2 className="h-4 w-4 animate-spin mr-1" />}
-                <GitBranch className="h-4 w-4 shrink-0" />
                 Upgrade to New Version (v{(() => {
                   const [maj, min] = (latest?.versionLabel ?? "1.0").split(".");
                   return `${maj}.${Number(min ?? 0) + 1}`;
                 })()})
-              </Button>
+              </ActionButton>
             </div>
           ) : (
-            <Button onClick={() => submit(false)} disabled={loading} className="w-full cursor-pointer">
-              {loading && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
+            <ActionButton
+              onClick={() => submit(false)}
+              pending={loading}
+              pendingLabel="Creating…"
+              className="w-full cursor-pointer"
+            >
               Create Setup
-            </Button>
+            </ActionButton>
           )}
         </div>
       </DialogContent>

@@ -47,6 +47,10 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { toast } from "sonner";
+import { notifyOptimisticFailure } from "@/lib/optimistic";
+import { useBackgroundOpsStore } from "@/lib/background-ops-store";
+import { QUERY_KEYS } from "@/lib/query-policies";
+import { useAuth } from "@/lib/auth-store";
 import { cn } from "@/lib/utils";
 import { formatSignedCents } from "@/lib/money";
 import { formatInstantInTimezone } from "@/lib/trading-session";
@@ -86,6 +90,7 @@ const MT5_SECTIONS: Array<{ key: Mt5SectionKey; label: string }> = [
 export function Mt5SettingsTab() {
   const qc = useQueryClient();
   const { timezone } = useAppTimezone();
+  const { user } = useAuth();
   const { params, setParams, navigate } = useNav();
 
   const [section, setSectionState] = usePersistedViewState<Mt5SectionKey>(
@@ -204,12 +209,13 @@ export function Mt5SettingsTab() {
 
   const invalidateAll = () => {
     qc.invalidateQueries({ queryKey: ["mt5-overview"] });
-    qc.invalidateQueries({ queryKey: ["accounts"] });
-    qc.invalidateQueries({ queryKey: ["trades"] });
-    qc.invalidateQueries({ queryKey: ["trades-log"] });
-    qc.invalidateQueries({ queryKey: ["dashboard"] });
-    qc.invalidateQueries({ queryKey: ["dashboard-recent-trades"] });
-    qc.invalidateQueries({ queryKey: ["prop-challenges"] });
+    qc.invalidateQueries({ queryKey: QUERY_KEYS.backgroundOps(user?.id) });
+    qc.invalidateQueries({ queryKey: ["accounts"], refetchType: "active" });
+    qc.invalidateQueries({ queryKey: ["trades"], refetchType: "active" });
+    qc.invalidateQueries({ queryKey: ["trades-log"], refetchType: "active" });
+    qc.invalidateQueries({ queryKey: ["dashboard"], refetchType: "active" });
+    qc.invalidateQueries({ queryKey: ["dashboard-recent-trades"], refetchType: "active" });
+    qc.invalidateQueries({ queryKey: ["prop-challenges"], refetchType: "active" });
   };
 
   const generateCodeMutation = useMutation({
@@ -240,6 +246,47 @@ export function Mt5SettingsTab() {
       const json = await res.json();
       if (!res.ok) throw new Error(json?.error || "Failed updating MT5 device/connection");
       return json;
+    },
+    onMutate: async (vars) => {
+      await qc.cancelQueries({ queryKey: ["mt5-overview"] });
+      const prevOverview = qc.getQueryData(["mt5-overview"]);
+      const action = vars.body.action;
+      // Class A low-risk reversible optimistic updates
+      if (
+        action === "rename_device" ||
+        action === "pause_device" ||
+        action === "resume_device" ||
+        action === "update_connection"
+      ) {
+        qc.setQueryData(["mt5-overview"], (old: any) => {
+          if (!old) return old;
+          const next = { ...old };
+          if (action === "rename_device" && Array.isArray(old.devices)) {
+            next.devices = old.devices.map((d: any) =>
+              d.id === vars.id ? { ...d, name: vars.body.name } : d,
+            );
+          } else if (action === "pause_device" || action === "resume_device") {
+            const pause = action === "pause_device";
+            if (Array.isArray(old.connections)) {
+              next.connections = old.connections.map((c: any) =>
+                c.deviceId === vars.id ? { ...c, syncPaused: pause } : c,
+              );
+            }
+          } else if (action === "update_connection" && Array.isArray(old.connections)) {
+            next.connections = old.connections.map((c: any) =>
+              c.id === vars.id
+                ? {
+                    ...c,
+                    ...(vars.body.accountLabel !== undefined ? { accountLabel: vars.body.accountLabel } : {}),
+                    ...(vars.body.syncPaused !== undefined ? { syncPaused: vars.body.syncPaused } : {}),
+                  }
+                : c,
+            );
+          }
+          return next;
+        });
+      }
+      return { prevOverview };
     },
     onSuccess: (res, vars) => {
       invalidateAll();
@@ -275,7 +322,12 @@ export function Mt5SettingsTab() {
         toast.success("MT5 settings updated.");
       }
     },
-    onError: (e: any) => toast.error(e.message),
+    onError: (e: any, _vars, ctx: any) => {
+      if (ctx?.prevOverview) {
+        qc.setQueryData(["mt5-overview"], ctx.prevOverview);
+      }
+      notifyOptimisticFailure(e, "Failed updating MT5 settings.");
+    },
   });
 
   const deleteDeviceEntryMutation = useMutation({
@@ -303,8 +355,39 @@ export function Mt5SettingsTab() {
       if (!res.ok) throw new Error(json?.error || "MT5 action failed");
       return json;
     },
-    onSuccess: () => invalidateAll(),
-    onError: (e: any) => toast.error(e.message),
+    onMutate: (body) => {
+      if (body.action === "trigger_backfill") {
+        const started = useBackgroundOpsStore.getState().startOp({
+          kind: "mt5_backfill",
+          label: `MT5 Backfill (${String(body.rangePreset || "90d").toUpperCase()})`,
+          status: "queued",
+          detail: "Queued for MT5 terminal worker…",
+          dedupeKey: `mt5_backfill_trigger_${body.connectionId}`,
+          targetView: "settings",
+          targetParams: { tab: "mt5", mt5Section: "diagnostics" },
+        });
+        return { opId: started.id };
+      }
+      return {};
+    },
+    onSuccess: (_res, body, ctx: any) => {
+      if (ctx?.opId) {
+        if (body.action === "trigger_backfill") {
+          // Retire the temporary optimistic placeholder so the durable server Mt5BackfillRun
+          // takes over cleanly in BackgroundOperationsPill without duplicate cards.
+          useBackgroundOpsStore.getState().dismissOp(ctx.opId);
+        } else {
+          useBackgroundOpsStore.getState().completeOp(ctx.opId, "Completed");
+        }
+      }
+      invalidateAll();
+    },
+    onError: (e: any, _body, ctx: any) => {
+      if (ctx?.opId) {
+        useBackgroundOpsStore.getState().failOp(ctx.opId, e?.message || "MT5 action failed");
+      }
+      toast.error(e.message);
+    },
   });
 
   const openDeletePreviewModal = async (conn: any) => {

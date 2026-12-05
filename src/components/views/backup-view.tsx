@@ -13,8 +13,12 @@
 import { useRef, useState, useMemo } from "react";
 import { useQueryClient, useQuery } from "@tanstack/react-query";
 import { useNavStore } from "@/lib/nav-store";
+import { useAuth } from "@/lib/auth-store";
+import { QUERY_POLICIES } from "@/lib/query-policies";
+import { useBackgroundOpsStore } from "@/lib/background-ops-store";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { Button } from "@/components/ui/button";
+import { ActionButton } from "@/components/ui/action-button";
 import { Badge } from "@/components/ui/badge";
 import {
   Select,
@@ -171,16 +175,19 @@ export function BackupView() {
   const [restoreMode, setRestoreMode] = useState<"merge" | "replace">("merge");
   const [restoreResult, setRestoreResult] = useState<any>(null);
 
-  // Fetch accounts for CSV import target (normalized to array so shared ["accounts"] cache stays shape-consistent)
+  // Fetch accounts sharing canonical ["accounts", user?.id] cache
+  const { user } = useAuth();
   const { data: accountsData = [] } = useQuery<any>({
-    queryKey: ["accounts"],
+    queryKey: ["accounts", user?.id],
     queryFn: async () => {
       const res = await fetch("/api/accounts", { cache: "no-store" });
-      if (!res.ok) return [];
+      if (!res.ok) return { items: [] };
       const json = await res.json();
       const arr = Array.isArray(json) ? json : (json?.items ?? json?.accounts ?? []);
-      return Array.isArray(arr) ? arr : [];
+      return { items: Array.isArray(arr) ? arr : [] };
     },
+    enabled: Boolean(user?.id),
+    staleTime: QUERY_POLICIES.ACCOUNTS.staleTime,
   });
   const accounts: any[] = Array.isArray(accountsData)
     ? accountsData
@@ -260,6 +267,13 @@ export function BackupView() {
   // --- Export -------------------------------------------------------------
   async function handleExport() {
     setExporting(true);
+    const { id: opId } = useBackgroundOpsStore.getState().startOp({
+      kind: "backup_export",
+      label: "Exporting Full AlphaPips Backup",
+      detail: "Generating backup snapshot & archive…",
+      targetView: "backup",
+      dedupeKey: "backup_export",
+    });
     try {
       const res = await fetch("/api/backups", {
         method: "POST",
@@ -267,7 +281,9 @@ export function BackupView() {
       });
       if (!res.ok) {
         const errBody = await res.json().catch(() => null);
-        toast.error(errBody?.error ?? "Export failed. Please try again.");
+        const msg = errBody?.error ?? "Export failed. Please try again.";
+        useBackgroundOpsStore.getState().failOp(opId, msg);
+        toast.error(msg);
         return;
       }
       const backup = await res.json();
@@ -275,7 +291,9 @@ export function BackupView() {
       const fullRes = await fetch("/api/exports?format=json&type=all");
       if (!fullRes.ok) {
         const errBody = await fullRes.json().catch(() => null);
-        toast.error(errBody?.error ?? "Export download failed. Please try again.");
+        const msg = errBody?.error ?? "Export download failed. Please try again.";
+        useBackgroundOpsStore.getState().failOp(opId, msg);
+        toast.error(msg);
         return;
       }
       const data = await fullRes.json();
@@ -290,9 +308,11 @@ export function BackupView() {
       a.click();
       document.body.removeChild(a);
       URL.revokeObjectURL(url);
+      useBackgroundOpsStore.getState().completeOp(opId, "Backup archive downloaded");
       toast.success("Complete institutional backup archive exported successfully.");
     } catch (err) {
       console.error(err);
+      useBackgroundOpsStore.getState().failOp(opId, "Export failed");
       toast.error("Export failed. Please try again.");
     } finally {
       setExporting(false);
@@ -344,6 +364,13 @@ export function BackupView() {
   async function handleExecuteRestore() {
     if (!backupPayload) return;
     setRestoring(true);
+    const { id: opId } = useBackgroundOpsStore.getState().startOp({
+      kind: "backup_restore",
+      label: `Restoring Backup (${restoreMode})`,
+      detail: "Validating & importing archive cleanly…",
+      targetView: "backup",
+      dedupeKey: "backup_restore",
+    });
     try {
       const res = await fetch("/api/backups", {
         method: "PUT",
@@ -356,17 +383,24 @@ export function BackupView() {
       });
       const data = await res.json();
       if (!res.ok) {
-        toast.error(data?.error || "Restore failed. Changes were rolled back safely.");
+        const msg = data?.error || "Restore failed. Changes were rolled back safely.";
+        useBackgroundOpsStore.getState().failOp(opId, msg);
+        toast.error(msg);
         return;
       }
 
       setRestoreResult(data);
+      useBackgroundOpsStore.getState().completeOp(
+        opId,
+        `${data.restoredTrades} trade(s), ${data.restoredStrategies} setup(s) restored`,
+      );
       toast.success(
         `Restore completed! Restored ${data.restoredTrades} trades, ${data.restoredStrategies} setups (${data.skippedDuplicates} duplicate trades skipped).`
       );
       qc.invalidateQueries();
     } catch (err) {
       console.error(err);
+      useBackgroundOpsStore.getState().failOp(opId, "Network error during restore");
       toast.error("Network error during restore. Changes were safely rolled back.");
     } finally {
       setRestoring(false);
@@ -492,6 +526,13 @@ export function BackupView() {
   async function handleConfirmCsvImport() {
     if (!activeImport) return;
     setCsvImporting(true);
+    const { id: opId } = useBackgroundOpsStore.getState().startOp({
+      kind: "broker_import",
+      label: `Importing ${activeImport.filename}`,
+      detail: `Processing ${activeImport.rowCount} broker row(s)…`,
+      targetView: "backup",
+      dedupeKey: `broker_import_${activeImport.id}`,
+    });
     try {
       const res = await fetch(`/api/imports/${activeImport.id}`, {
         method: "PATCH",
@@ -504,10 +545,13 @@ export function BackupView() {
       });
       const data = await res.json();
       if (!res.ok) {
-        toast.error(data?.error ?? "Failed to import trades.");
+        const msg = data?.error ?? "Failed to import trades.";
+        useBackgroundOpsStore.getState().failOp(opId, msg);
+        toast.error(msg);
         return;
       }
       setCsvImportResult(data);
+      useBackgroundOpsStore.getState().completeOp(opId, `Imported ${data.imported} trade(s)`);
       toast.success(`Successfully imported ${data.imported} trades into your trading journal!`);
       refetchImports();
       qc.invalidateQueries({ queryKey: ["trades"] });
@@ -515,6 +559,7 @@ export function BackupView() {
       qc.invalidateQueries({ queryKey: ["accounts"] });
       qc.invalidateQueries({ queryKey: ["analytics"] });
     } catch {
+      useBackgroundOpsStore.getState().failOp(opId, "Network error during trade import");
       toast.error("Network error during trade import.");
     } finally {
       setCsvImporting(false);
@@ -568,18 +613,15 @@ export function BackupView() {
             <div className="min-w-0 flex-1 space-y-4">
               <SectionHeading>Export Complete Archive (.JSON)</SectionHeading>
               <div>
-                <Button
+                <ActionButton
                   onClick={handleExport}
-                  disabled={exporting}
+                  pending={exporting}
+                  pendingLabel="Exporting…"
+                  icon={<Download className="h-4 w-4" />}
                   className="bg-primary text-primary-foreground hover:bg-primary/90 rounded-lg shadow-sm"
                 >
-                  {exporting ? (
-                    <Loader2 className="h-4 w-4 animate-spin mr-2" />
-                  ) : (
-                    <Download className="h-4 w-4 mr-2" />
-                  )}
                   Export Backup JSON
-                </Button>
+                </ActionButton>
               </div>
             </div>
           </div>
@@ -716,10 +758,11 @@ export function BackupView() {
 
                     {/* Actions */}
                     <div className="flex items-center gap-3 pt-2">
-                      <Button
+                      <ActionButton
                         size="sm"
                         onClick={handleExecuteRestore}
-                        disabled={restoring}
+                        pending={restoring}
+                        pendingLabel={restoreMode === "replace" ? "Replacing…" : "Merging…"}
                         className={cn(
                           "text-xs font-semibold",
                           restoreMode === "replace"
@@ -727,9 +770,8 @@ export function BackupView() {
                             : "bg-primary text-primary-foreground hover:bg-primary/90"
                         )}
                       >
-                        {restoring ? <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" /> : null}
                         Confirm &amp; Execute {restoreMode === "replace" ? "Replace" : "Merge"}
-                      </Button>
+                      </ActionButton>
                       <Button
                         variant="ghost"
                         size="sm"
@@ -936,15 +978,16 @@ export function BackupView() {
 
                   {/* Actions */}
                   <div className="flex items-center gap-3 pt-2">
-                    <Button
+                    <ActionButton
                       size="sm"
                       onClick={handleValidateMapping}
+                      pending={csvValidating}
                       disabled={csvValidating || csvImporting}
+                      pendingLabel="Validating…"
                       className="bg-primary text-primary-foreground text-xs"
                     >
-                      {csvValidating ? <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" /> : null}
                       Validate &amp; Check Duplicates
-                    </Button>
+                    </ActionButton>
                     <Button
                       variant="ghost"
                       size="sm"
@@ -1006,15 +1049,15 @@ export function BackupView() {
 
                       {validationResult.valid > 0 && (
                         <div className="pt-2">
-                          <Button
+                          <ActionButton
                             size="sm"
                             onClick={handleConfirmCsvImport}
-                            disabled={csvImporting}
+                            pending={csvImporting}
+                            pendingLabel="Importing…"
                             className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold"
                           >
-                            {csvImporting ? <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" /> : null}
                             Confirm &amp; Import {validationResult.valid} Trades
-                          </Button>
+                          </ActionButton>
                         </div>
                       )}
                     </div>
